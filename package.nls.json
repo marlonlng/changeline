@@ -229,6 +229,7 @@
 	"config.diff.sideBySide": "Use the side-by-side viewer by default (otherwise unified).",
 	"config.diff.collapseUnchanged": "Collapse unchanged fragments by default.",
 	"config.diff.contextLines": "Context lines kept around changes when unchanged fragments are collapsed.",
+	"config.merge.autoApplyNonConflicting": "Apply non-conflicting changes automatically when the merge window opens (*Automatically apply non-conflicting changes* in JetBrains IDEs).",
 	"config.log.pageSize": "Number of commits loaded at once in the log.",
 	"config.log.order": "Commit order in the log.",
 	"config.log.order.date": "By date (--date-order)",

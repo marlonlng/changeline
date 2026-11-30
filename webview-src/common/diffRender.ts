@@ -121,7 +121,7 @@ export interface DiffData {
 	rightMissing: boolean;
 	binary: boolean;
 	tooLarge: boolean;
-	mode: 'local' | 'staged' | 'unstaged' | 'readonly';
+	mode: 'local' | 'staged' | 'unstaged' | 'compare' | 'readonly';
 	capabilities: { revert: boolean; include: boolean; stage: boolean; unstage: boolean; source: boolean };
 	included: boolean;
 	excluded: string[];
@@ -133,6 +133,25 @@ export interface DiffData {
 	chunkLists?: Record<string, string>;
 	focus?: { change: LineChange; id: number };
 	commit?: { hash: string; subject: string; body: string; author: string; authorEmail: string; authorDate: number; issueRules: IssueRule[] };
+}
+
+/** The same diff with the sides exchanged, like JetBrains' Swap Sides; changes are not applied from this view. */
+export function swapSides(d: DiffData): DiffData {
+	return {
+		...d,
+		left: d.right,
+		right: d.left,
+		leftTitle: d.rightTitle,
+		rightTitle: d.leftTitle,
+		leftMissing: d.rightMissing,
+		rightMissing: d.leftMissing,
+		mode: 'readonly',
+		capabilities: { ...d.capabilities, revert: false, include: false, stage: false, unstage: false },
+		excluded: [],
+		chunkLists: undefined,
+		review: undefined,
+		focus: undefined,
+	};
 }
 
 export interface Model {
@@ -331,7 +350,7 @@ export function renderSides(m: Model, blocks: Block[], d: DiffData, s: Settings,
 	return { left: `<div class="content">${left.join('')}</div>`, right: `<div class="content">${right.join('')}</div>`, actions: actions.join(''), bands };
 }
 
-export function renderUnified(m: Model, blocks: Block[], d: DiffData, s: Settings, current: number): string {
+export function renderUnified(m: Model, blocks: Block[], d: DiffData, s: Settings, current: number, ann?: Annotations): string {
 	const out: string[] = [];
 	const threads = buildThreads(d.review?.comments);
 	const caps = d.capabilities;
@@ -343,7 +362,7 @@ export function renderUnified(m: Model, blocks: Block[], d: DiffData, s: Setting
 				const o = b.oldStart + k;
 				const n = b.newStart + k;
 				const oldNumber = b.oldCount === b.newCount ? `<span class="ln" data-oline="${o + 1}">${o + 1}</span>` : '<span class="ln"></span>';
-				out.push(`<div class="u-line eq">${oldNumber}<span class="ln" data-line="${n + 1}">${n + 1}</span><span class="code">${lineHtml(m, 'new', n)}</span></div>`);
+				out.push(`<div class="u-line eq">${annHtml(ann?.right?.[n], !!ann)}${oldNumber}<span class="ln" data-line="${n + 1}">${n + 1}</span><span class="code">${lineHtml(m, 'new', n)}</span></div>`);
 				if (threads.size) {
 					out.push(threadHtml(threads, 'LEFT', o + 1, o + 1) + threadHtml(threads, 'RIGHT', n + 1, n + 1));
 				}
@@ -373,11 +392,11 @@ export function renderUnified(m: Model, blocks: Block[], d: DiffData, s: Setting
 			}
 			const lines: string[] = [];
 			for (let i = c.oldStart; i < c.oldEnd; i++) {
-				lines.push(`<div class="u-line del"><span class="ln" data-oline="${i + 1}">${i + 1}</span><span class="ln"></span><span class="code">${lineHtml(m, 'old', i, b.index)}</span></div>`);
+				lines.push(`<div class="u-line del">${annHtml(ann?.left?.[i], !!ann)}<span class="ln" data-oline="${i + 1}">${i + 1}</span><span class="ln"></span><span class="code">${lineHtml(m, 'old', i, b.index)}</span></div>`);
 				lines.push(threadHtml(threads, 'LEFT', i + 1, i + 1));
 			}
 			for (let i = c.newStart; i < c.newEnd; i++) {
-				lines.push(`<div class="u-line ins"><span class="ln"></span><span class="ln" data-line="${i + 1}">${i + 1}</span><span class="code">${lineHtml(m, 'new', i, b.index)}</span></div>`);
+				lines.push(`<div class="u-line ins">${annHtml(ann?.right?.[i], !!ann)}<span class="ln"></span><span class="ln" data-line="${i + 1}">${i + 1}</span><span class="code">${lineHtml(m, 'new', i, b.index)}</span></div>`);
 				lines.push(threadHtml(threads, 'RIGHT', i + 1, i + 1));
 			}
 			out.push(

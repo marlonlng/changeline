@@ -115,6 +115,7 @@ export abstract class WebviewPanelBase implements vscode.Disposable {
 		this.panel = vscode.window.createWebviewPanel(viewType, title, { viewColumn: column, preserveFocus: options.preserveFocus }, {
 			...webviewOptions(extensionUri),
 			retainContextWhenHidden: options.retainContextWhenHidden ?? true,
+			enableFindWidget: true,
 		});
 		if (options.iconPath) {
 			this.panel.iconPath = options.iconPath;

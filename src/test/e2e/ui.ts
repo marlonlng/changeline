@@ -166,7 +166,12 @@ test('diff viewer: Show Diff in the change popup of the editor selects that chan
 	const at = (line: number) => ({ originalStartLineNumber: line, originalEndLineNumber: line, modifiedStartLineNumber: line, modifiedEndLineNumber: line });
 	await vscode.commands.executeCommand('changeline.lineStatus.showDiff', uri, [at(21), at(36)], 1);
 	const w = await webview('Diff: code.ts');
-	await w.waitFor(`document.querySelectorAll('.pane.r .ch').length === 2 && document.querySelector('.pane.r .ch.current')?.dataset.chunk === '1'`, 'the change from the popup is selected');
+	try {
+		await w.waitFor(`document.querySelectorAll('.pane.r .ch').length === 2 && document.querySelector('.pane.r .ch.current')?.dataset.chunk === '1'`, 'the change from the popup is selected');
+	} catch (e) {
+		const state = await w.eval(`JSON.stringify({ n: document.querySelectorAll('.pane.r .ch').length, cur: document.querySelector('.pane.r .ch.current')?.dataset.chunk, title: document.querySelector('.titles')?.textContent })`).catch((x) => String(x));
+		throw new Error(`${(e as Error).message} DEBUG ${state} tabs ${JSON.stringify(vscode.window.tabGroups.all.flatMap((g) => g.tabs.map((t) => t.label)))}`);
+	}
 	await closeAll();
 });
 
@@ -211,12 +216,12 @@ test('conflicts dialog and merge window: accept theirs, resolve simple conflicts
 
 	await vscode.commands.executeCommand('changeline.resolveConflicts');
 	const dlg = await webview('Conflicts');
-	await dlg.waitFor(`document.querySelectorAll('.trow').length === 2`, 'two conflicting files');
+	await dlg.waitFor(`document.querySelectorAll('.trow:not(.resolved)').length === 2`, 'two conflicting files');
 	await dlg.clickText('.trow', 'side.txt');
 	await dlg.clickText('.actions .jg-btn', 'Accept Theirs');
 	await waitFor(async () => (await r.refresh(), r.state.conflicts.length === 1), 'side.txt resolved');
 	assert.equal(read('side.txt'), 'side theirs\n');
-	await dlg.waitFor(`document.querySelectorAll('.trow').length === 1`, 'one file left in the dialog');
+	await dlg.waitFor(`document.querySelectorAll('.trow:not(.resolved)').length === 1`, 'one file left in the dialog');
 	await dlg.clickText('.trow', 'merge.txt');
 	await dlg.clickText('.actions .jg-btn', 'Merge');
 
@@ -253,6 +258,60 @@ test('conflicts dialog and merge window: accept theirs, resolve simple conflicts
 	assert.equal(r.state.operation, 'none');
 	assert.equal((await r.getCommit('HEAD')).parents.length, 2);
 	await closeAll();
+});
+
+test('conflicts dialog: resolve simple conflicts, revert resolution, group by directory; merge window: block menu, undo, redo, compare contents', async () => {
+	const r = repo();
+	await commitFile('simple.txt', 'let a = 1;\nkeep\nlet b = 2;\n', 'simple base');
+	await commitFile('hard.txt', 'x\n', 'hard base');
+	await r.checkout('main', { newBranch: 'simple-br' });
+	await commitFile('simple.txt', 'let a = 10;\nkeep\nlet b = 2;\n', 'simple theirs');
+	await commitFile('hard.txt', 'z\n', 'hard theirs');
+	await r.checkout('main');
+	await commitFile('simple.txt', 'let A = 1;\nkeep\nlet b = 2;\n', 'simple ours');
+	await commitFile('hard.txt', 'y\n', 'hard ours');
+	await r.merge('simple-br');
+	await r.refresh();
+	assert.equal(r.state.conflicts.length, 2);
+	try {
+		await vscode.commands.executeCommand('changeline.resolveConflicts');
+		const dlg = await webview('Conflicts');
+		const open = `document.querySelectorAll('.trow:not(.resolved)').length`;
+		await dlg.waitFor(`${open} === 2`, 'two conflicting files');
+		await dlg.clickText('.trow', 'simple.txt');
+		await dlg.clickText('.actions .jg-btn', 'Resolve Simple Conflicts');
+		await waitFor(async () => (await r.refresh(), r.state.conflicts.length === 1), 'simple.txt resolved without the merge window');
+		assert.equal(read('simple.txt'), 'let A = 10;\nkeep\nlet b = 2;\n');
+		await dlg.waitFor(`[...document.querySelectorAll('.trow.resolved')].some((e) => e.textContent.includes('simple.txt'))`, 'simple.txt listed as resolved');
+		await dlg.clickText('.trow.resolved .jg-link', 'Revert Resolution');
+		await waitFor(async () => (await r.refresh(), r.state.conflicts.length === 2), 'conflict restored with git checkout -m');
+		await dlg.waitFor(`${open} === 2`, 'two conflicts listed again');
+		await dlg.click('.footer .jg-check input');
+		await dlg.waitFor(`document.querySelectorAll('.dir-row').length >= 1`, 'files grouped by directory');
+		await dlg.clickText('.trow', 'hard.txt');
+		await dlg.clickText('.actions .jg-btn', 'Merge');
+
+		const m = await webview('Merge: hard.txt');
+		const counter = `document.querySelector('.jg-toolbar .counter')?.textContent ?? ''`;
+		await m.waitFor(`/1 change left/.test(${counter})`, 'one conflict');
+		await m.eval(`document.querySelector('.pane.c .ch').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 60 }))`);
+		await m.clickText('.jg-menu .item', 'Resolve using Right');
+		await m.waitFor(`${counter} === 'All changes have been processed'`, 'resolved with the right side');
+		assert.equal(await m.eval(`document.querySelector('.pane.c textarea').value`), 'z');
+		await m.key('z', { meta: true, ctrl: true });
+		await m.waitFor(`/1 change left/.test(${counter})`, 'undo takes the resolution back');
+		await m.key('z', { meta: true, ctrl: true, shift: true });
+		await m.waitFor(`${counter} === 'All changes have been processed'`, 'redo applies it again');
+		await m.clickText('.jg-toolbar .jg-btn', 'Compare Contents');
+		await m.clickText('.jg-menu .item', 'with Base Version');
+		const d = await webview('Diff: hard.txt');
+		await d.waitFor(`document.querySelectorAll('.pane.r .ch').length === 1`, 'left side compared with the base');
+	} finally {
+		await r.abortOperation().catch(() => undefined);
+		await r.run(['branch', '-D', 'simple-br']).catch(() => undefined);
+		await r.refresh();
+		await closeAll();
+	}
 });
 
 test('commit message view: inspections, options, commit button, amend, message history, commit template', async () => {

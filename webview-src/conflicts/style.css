@@ -101,3 +101,26 @@
 .conflicts .footer .spacer {
 	flex: 1;
 }
+
+.conflicts .dir-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 8px;
+	color: var(--jg-muted);
+	font-size: 0.9em;
+}
+
+.conflicts .resolved-title {
+	padding: 6px 8px 3px;
+	font-size: 0.9em;
+	border-top: 1px solid var(--jg-border);
+}
+
+.conflicts .trow.resolved {
+	color: var(--jg-muted);
+}
+
+.conflicts .trow.resolved .jg-link {
+	justify-self: start;
+}

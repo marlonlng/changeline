@@ -1,8 +1,11 @@
+import * as fs from 'fs';
 import * as vscode from 'vscode';
 import { literalPath, Repository } from '../git/repository';
 import { services } from '../services';
+import { splitLines } from '../shared/diff';
+import { resolveSimpleFile } from '../shared/diff3';
 import type { ConflictInfo } from '../shared/types';
-import { showError } from '../util';
+import { plural, samePath, showError } from '../util';
 import { RpcHandlers, WebviewPanelBase } from './host';
 import { conflictTitles, openGitConflictMerge } from './mergePanel';
 
@@ -23,6 +26,31 @@ export async function acceptSide(repo: Repository, conflicts: ConflictInfo[], si
 	if (remove.length) {
 		await repo.rm(remove);
 	}
+}
+
+/** Resolves the given conflicts like JetBrains' "Resolve simple conflicts" without opening the merge window; returns the files that still need a decision. */
+export async function resolveSimpleConflicts(repo: Repository, conflicts: ConflictInfo[]): Promise<string[]> {
+	const left: string[] = [];
+	for (const c of conflicts) {
+		if (c.ours === 'deleted' || c.theirs === 'deleted') {
+			left.push(c.path);
+			continue;
+		}
+		const [base, ours, theirs] = await Promise.all([':1', ':2', ':3'].map((stage) => repo.getContentOrEmpty(stage, c.path, { filters: true })));
+		const merged = resolveSimpleFile(splitLines(base?.toString('utf8') ?? ''), splitLines(ours?.toString('utf8') ?? ''), splitLines(theirs?.toString('utf8') ?? ''));
+		if (merged === undefined) {
+			left.push(c.path);
+			continue;
+		}
+		const abs = repo.absolutePath(c.path);
+		const doc = vscode.workspace.textDocuments.find((d) => d.uri.scheme === 'file' && samePath(d.uri.fsPath, abs));
+		if (doc?.isDirty) {
+			await doc.save();
+		}
+		await fs.promises.writeFile(abs, merged, 'utf8');
+		await repo.add([c.path]);
+	}
+	return left;
 }
 
 /** What to do once all conflicts of an operation are resolved. */
@@ -49,6 +77,7 @@ export async function offerContinue(repo: Repository): Promise<void> {
 export class ConflictsPanel extends WebviewPanelBase {
 	private static current?: ConflictsPanel;
 	private hadConflicts = new Set<string>();
+	private readonly seen = new Map<string, Set<string>>();
 
 	static show(): void {
 		if (ConflictsPanel.current && !ConflictsPanel.current.isDisposed) {
@@ -77,8 +106,12 @@ export class ConflictsPanel extends WebviewPanelBase {
 			if (repo.state.conflicts.length) {
 				this.hadConflicts.add(repo.root);
 			}
+			const seen = this.seen.get(repo.root) ?? new Set<string>();
+			repo.state.conflicts.forEach((c) => seen.add(c.path));
+			this.seen.set(repo.root, seen);
+			const open = new Set(repo.state.conflicts.map((c) => c.path));
 			const titles = await conflictTitles(repo);
-			groups.push({ root: repo.root, name: repo.name, title: titles.title, left: titles.left, right: titles.right, files: repo.state.conflicts, operation: repo.state.operation });
+			groups.push({ root: repo.root, name: repo.name, title: titles.title, left: titles.left, right: titles.right, files: repo.state.conflicts, resolved: [...seen].filter((p) => !open.has(p)).sort(), operation: repo.state.operation });
 		}
 		return { groups, multiple: services().repos.repositories.length > 1 };
 	}
@@ -93,6 +126,7 @@ export class ConflictsPanel extends WebviewPanelBase {
 		if (total === 0 && this.hadConflicts.size) {
 			const repos = this.repos();
 			this.hadConflicts.clear();
+			this.seen.clear();
 			this.dispose();
 			for (const r of repos) {
 				await offerContinue(r);
@@ -122,6 +156,29 @@ export class ConflictsPanel extends WebviewPanelBase {
 			acceptTheirs: async (p: { root: string; paths: string[] }) => {
 				try {
 					await acceptSide(this.repo(p.root), pick(p.root, p.paths), 'theirs');
+				} catch (e) {
+					await showError(e);
+				}
+			},
+			resolveSimple: async (p: { root: string; paths: string[] }) => {
+				try {
+					const repo = this.repo(p.root);
+					const conflicts = pick(p.root, p.paths);
+					const left = await resolveSimpleConflicts(repo, conflicts);
+					if (left.length) {
+						void vscode.window.showInformationMessage(
+							plural(left.length, '{0} file has conflicts that need a decision; open it in the merge window.', '{0} files have conflicts that need a decision; open them in the merge window.'),
+						);
+					}
+				} catch (e) {
+					await showError(e);
+				}
+			},
+			revertResolution: async (p: { root: string; path: string }) => {
+				try {
+					const repo = this.repo(p.root);
+					await repo.runOp(['checkout', '-m', '--', literalPath(p.path)]);
+					await repo.refresh();
 				} catch (e) {
 					await showError(e);
 				}

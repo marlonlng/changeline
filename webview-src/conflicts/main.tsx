@@ -2,7 +2,7 @@ import '../common/base.css';
 import './style.css';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { Icon } from '../common/components';
+import { Checkbox, Icon } from '../common/components';
 import { basename, dirname } from '../common/format';
 import { call, on } from '../common/rpc';
 import { plural, t } from '../common/l10n';
@@ -22,6 +22,7 @@ interface Group {
 	right: string;
 	operation: string;
 	files: Conflict[];
+	resolved: string[];
 }
 
 interface Data {
@@ -33,6 +34,7 @@ function App() {
 	const [data, setData] = useState<Data | null>(null);
 	const [selected, setSelected] = useState<{ root: string; paths: string[] }>({ root: '', paths: [] });
 	const [busy, setBusy] = useState(false);
+	const [byDir, setByDir] = useState(false);
 
 	useEffect(() => {
 		call<Data>('ready').then(setData);
@@ -77,9 +79,15 @@ function App() {
 								<span title={g.left}>{t('Yours')}</span>
 								<span title={g.right}>{t('Theirs')}</span>
 							</div>
-							{g.files.map((f) => {
+							{(byDir ? [...g.files].sort((a, b) => dirname(a.path).localeCompare(dirname(b.path)) || a.path.localeCompare(b.path)) : g.files).map((f, k, list) => {
 								const isSel = sel.root === g.root && sel.paths.includes(f.path);
-								return (
+								const dir = dirname(f.path);
+								return [
+									byDir && (k === 0 || dirname(list[k - 1].path) !== dir) ? (
+										<div class="dir-row" key={`d${dir}`}>
+											<Icon name="folder" /> {dir || '/'}
+										</div>
+									) : null,
 									<div
 										class={`jg-row trow${isSel ? ' selected' : ''}`}
 										onClick={(e) => {
@@ -98,9 +106,27 @@ function App() {
 										</span>
 										<span class={`state ${f.ours}`}>{cap(f.ours)}</span>
 										<span class={`state ${f.theirs}`}>{cap(f.theirs)}</span>
-									</div>
-								);
+									</div>,
+								];
 							})}
+							{g.resolved.length > 0 && (
+								<>
+									<div class="resolved-title jg-muted">{t('Resolved')}</div>
+									{g.resolved.map((p) => (
+										<div class="jg-row trow resolved" key={`r${p}`}>
+											<span class="name-cell">
+												<Icon name="check" />
+												<span class="name">{basename(p)}</span>
+												<span class="detail">{dirname(p)}</span>
+											</span>
+											<button class="jg-link" disabled={busy} title={t('Restore the conflict of this file (git checkout -m)')} onClick={() => run('revertResolution', { root: g.root, path: p })}>
+												{t('Revert Resolution')}
+											</button>
+											<span />
+										</div>
+									))}
+								</>
+							)}
 						</div>
 					))}
 				</div>
@@ -114,12 +140,16 @@ function App() {
 					<button class="jg-btn primary" disabled={busy || !canMerge} onClick={() => run('merge', { root: sel.root, path: sel.paths[0] })}>
 						{t('Merge...')}
 					</button>
+					<button class="jg-btn" disabled={busy || !sel.paths.length} title={t('Apply non-conflicting changes and conflicts that merge on word level, without opening the merge window')} onClick={() => run('resolveSimple', sel)}>
+						<Icon name="sparkle" /> {t('Resolve Simple Conflicts')}
+					</button>
 					<button class="jg-btn" disabled={!sel.paths.length} onClick={() => run('open', { root: sel.root, path: sel.paths[0] })}>
 						{t('Open in Editor')}
 					</button>
 				</div>
 			</div>
 			<div class="footer">
+				<Checkbox checked={byDir} onChange={setByDir} label={t('Group by Directory')} />
 				<span class="jg-muted">{t('Double-click a file to open the merge window.')}</span>
 				<span class="spacer" />
 				<button class="jg-btn" onClick={() => call('close')}>

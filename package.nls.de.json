@@ -206,6 +206,7 @@
 	"config.diff.sideBySide": "Standardmäßig die Nebeneinander-Ansicht verwenden (sonst einspaltig).",
 	"config.diff.collapseUnchanged": "Unveränderte Abschnitte standardmäßig einklappen.",
 	"config.diff.contextLines": "Kontextzeilen um Änderungen, wenn unveränderte Abschnitte eingeklappt sind.",
+	"config.merge.autoApplyNonConflicting": "Nicht konfliktbehaftete Änderungen beim Öffnen des Merge-Fensters automatisch übernehmen (*Automatically apply non-conflicting changes* in JetBrains-IDEs).",
 	"config.log.pageSize": "Anzahl der Commits, die das Log auf einmal lädt.",
 	"config.log.order": "Reihenfolge der Commits im Log.",
 	"config.log.order.date": "Nach Datum (--date-order)",

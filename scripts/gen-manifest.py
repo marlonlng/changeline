@@ -468,6 +468,7 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.diff.sideBySide', setting('boolean', True, 'Use the side-by-side viewer by default (otherwise unified).')),
     ('changeline.diff.collapseUnchanged', setting('boolean', False, 'Collapse unchanged fragments by default.')),
     ('changeline.diff.contextLines', setting('number', 4, 'Context lines kept around changes when unchanged fragments are collapsed.')),
+    ('changeline.merge.autoApplyNonConflicting', setting('boolean', False, 'Apply non-conflicting changes automatically when the merge window opens (*Automatically apply non-conflicting changes* in JetBrains IDEs).')),
     ('changeline.log.pageSize', setting('number', 1000, 'Number of commits loaded at once in the log.')),
     ('changeline.log.order', setting('string', 'date', 'Commit order in the log.', enum=['date', 'topo'], enumDescriptions=['By date (--date-order)', 'Topologically (--topo-order)'])),
     ('changeline.log.dateFormat', setting('string', 'relative', 'Initial date format of the log.', enum=['relative', 'absolute'])),

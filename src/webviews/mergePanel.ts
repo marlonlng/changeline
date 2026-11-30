@@ -1,6 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { textUri } from '../content';
+import { openDiff } from '../diff';
 import type { Repository } from '../git/repository';
 import { services } from '../services';
 import type { ConflictInfo } from '../shared/types';
@@ -24,11 +26,19 @@ interface MergeViewSettings {
 	whitespace: 'none' | 'trim' | 'all';
 	highlight: 'words' | 'lines' | 'none';
 	softWrap: boolean;
+	collapse: boolean;
+	autoApply: boolean;
 }
 
 function mergeSettings(): MergeViewSettings {
 	const stored = services().context.globalState.get<Partial<MergeViewSettings>>(SETTINGS_KEY, {});
-	return { whitespace: stored.whitespace ?? 'none', highlight: stored.highlight ?? 'words', softWrap: stored.softWrap ?? config('diff.softWraps', false) };
+	return {
+		whitespace: stored.whitespace ?? 'none',
+		highlight: stored.highlight ?? 'words',
+		softWrap: stored.softWrap ?? config('diff.softWraps', false),
+		collapse: stored.collapse ?? true,
+		autoApply: stored.autoApply ?? config('merge.autoApplyNonConflicting', false),
+	};
 }
 
 export class MergePanel extends WebviewPanelBase {
@@ -64,6 +74,16 @@ export class MergePanel extends WebviewPanelBase {
 				leftTitle: this.req.leftTitle,
 				rightTitle: this.req.rightTitle,
 			}),
+			compareContents: async (p: { left: string; right: string; leftTitle: string; rightTitle: string }) => {
+				const repo = services().repos.getRepository(vscode.Uri.file(this.req.path));
+				if (repo) {
+					const rel = repo.relativePath(this.req.path);
+					await openDiff({ targets: [{ repo, path: rel, status: 'M', left: { kind: 'text', text: p.left }, right: { kind: 'text', text: p.right }, leftTitle: p.leftTitle, rightTitle: p.rightTitle, mode: 'readonly' }], index: 0 });
+				} else {
+					const name = path.basename(this.req.path);
+					await vscode.commands.executeCommand('vscode.diff', textUri(p.left, name, 'left'), textUri(p.right, name, 'right'), `${p.leftTitle} ↔ ${p.rightTitle}`);
+				}
+			},
 			saveSettings: async (p: Partial<MergeViewSettings>) => {
 				const state = services().context.globalState;
 				await state.update(SETTINGS_KEY, { ...state.get<Partial<MergeViewSettings>>(SETTINGS_KEY, {}), ...p });

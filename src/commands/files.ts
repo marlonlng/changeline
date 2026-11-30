@@ -50,7 +50,18 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 	});
 	ctx.register('changeline.compareWithRevision', async (arg?: unknown) => {
 		const f = repoFile(arg);
-		if (!f || f.isDir) {
+		if (!f) {
+			return;
+		}
+		if (f.isDir) {
+			const commits = await f.repo.log({ revisions: ['HEAD'], paths: [f.rel || '.'], limit: 300 });
+			const picked = await vscode.window.showQuickPick(
+				commits.map((c) => ({ label: `$(git-commit) ${shortHash(c.hash)}`, description: c.subject, detail: `${c.author} · ${formatDate(c.authorDate)}`, commit: c })),
+				{ title: vscode.l10n.t('Compare {0} with Revision', f.rel || f.repo.name), matchOnDescription: true, matchOnDetail: true },
+			);
+			if (picked) {
+				await ComparePanel.show({ repo: f.repo, title: vscode.l10n.t('Compare {0} with {1}', f.rel || f.repo.name, shortHash(picked.commit.hash)), left: picked.commit.hash, right: undefined, leftLabel: shortHash(picked.commit.hash), rightLabel: vscode.l10n.t('Local'), paths: f.rel ? [f.rel] : undefined });
+			}
 			return;
 		}
 		const history = await f.repo.fileHistory(f.rel, { limit: 300 });

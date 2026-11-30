@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { HighlightMode, WhitespaceMode } from '../../src/shared/diff';
 import { chunkForLineChange, LineChange } from '../../src/shared/lineChanges';
 import { linkIssues } from '../../src/shared/issueLinks';
-import { Annotations, buildBlocks, buildModel, DiffData, markClass, renderSides, renderUnified, Settings } from '../common/diffRender';
+import { Annotations, buildBlocks, buildModel, DiffData, markClass, renderSides, renderUnified, Settings, swapSides } from '../common/diffRender';
 import { Checkbox, Icon, IconButton, PopupMenu, useKeys } from '../common/components';
 import { basename, dirname, fullDate } from '../common/format';
 import { call, on } from '../common/rpc';
@@ -14,7 +14,9 @@ import { LinkedPanes } from '../common/linkedPanes';
 import { measureMarks, OverviewRuler } from '../common/overview';
 
 function App() {
-	const [data, setData] = useState<DiffData | null>(null);
+	const [raw, setData] = useState<DiffData | null>(null);
+	const [swapped, setSwapped] = useState(false);
+	const data = useMemo(() => (raw && swapped ? swapSides(raw) : raw), [raw, swapped]);
 	const [error, setError] = useState<string | null>(null);
 	const [settings, setSettings] = useState<Settings | null>(null);
 	const [current, setCurrent] = useState(0);
@@ -67,15 +69,16 @@ function App() {
 		if (!model || !data || !s) {
 			return '';
 		}
-		return s.sideBySide ? renderSides(model, blocks, data, s, current, s.annotate ? annotations ?? {} : undefined) : renderUnified(model, blocks, data, s, current);
+		const ann = s.annotate ? (swapped ? { left: annotations?.right, right: annotations?.left } : annotations ?? {}) : undefined;
+		return s.sideBySide ? renderSides(model, blocks, data, s, current, ann) : renderUnified(model, blocks, data, s, current, ann);
 	}, [model, blocks, data, s?.sideBySide, current, s?.annotate, annotations]);
 
 	useEffect(() => {
 		setAnnotations(undefined);
-		if (s?.annotate && data && !data.binary && !data.tooLarge) {
+		if (s?.annotate && raw && !raw.binary && !raw.tooLarge) {
 			call<Annotations>('blame').then(setAnnotations, () => undefined);
 		}
-	}, [s?.annotate, data?.path, data?.fileIndex, data?.right, data?.left]);
+	}, [s?.annotate, raw?.path, raw?.fileIndex, raw?.right, raw?.left]);
 
 	const placeActions = () => {
 		const links = linksRef.current;
@@ -161,6 +164,11 @@ function App() {
 		}
 	};
 
+	const sourceLine = () => {
+		const c = model?.chunks[current];
+		return c ? (swapped ? c.oldStart : c.newStart) + 1 : 1;
+	};
+
 	const scrollToChunk = (i: number) => {
 		linksRef.current?.reveal(i);
 	};
@@ -227,7 +235,7 @@ function App() {
 				}
 			} else if (e.key === 'F4' || (e.key === 'ArrowDown' && (e.metaKey || e.ctrlKey))) {
 				e.preventDefault();
-				void call('openSource', { line: model && model.chunks[current] ? model.chunks[current].newStart + 1 : 1 });
+				void call('openSource', { line: sourceLine() });
 			}
 		},
 	);
@@ -287,9 +295,9 @@ function App() {
 	const onBodyDblClick = (e: MouseEvent) => {
 		const element = e.target as HTMLElement;
 		const line = element.closest('.line, .u-line') as HTMLElement | null;
-		const ln = line?.querySelector('[data-line]') as HTMLElement | null;
+		const ln = line?.querySelector(swapped ? '[data-oline]' : '[data-line]') as HTMLElement | null;
 		if (ln && data?.capabilities.source) {
-			void call('openSource', { line: Number(ln.dataset.line) });
+			void call('openSource', { line: Number(ln.dataset.line ?? ln.dataset.oline) });
 		}
 	};
 
@@ -347,6 +355,7 @@ function App() {
 					<option value="chars">{t('Highlight characters')}</option>
 					<option value="none">{t('Do not highlight')}</option>
 				</select>
+				<IconButton icon="arrow-swap" title={t('Swap Sides')} active={swapped} onClick={() => setSwapped(!swapped)} />
 				<IconButton icon="fold" title={t('Collapse unchanged fragments')} active={s.collapse} onClick={() => update({ collapse: !s.collapse })} />
 				<IconButton
 					icon="settings-gear"
@@ -361,7 +370,7 @@ function App() {
 					<Checkbox checked={data.included} onChange={(v) => act('includeFile', { included: v })} label={t('Include into commit')} />
 				)}
 				<span class="jg-muted counter">{data.binary ? t('binary') : identical ? t('no differences') : plural(chunkCount, '{0} difference', '{0} differences')}</span>
-				<IconButton icon="go-to-file" title={t('Jump to Source (F4)')} disabled={!data.capabilities.source} onClick={() => call('openSource', { line: model && model.chunks[current] ? model.chunks[current].newStart + 1 : 1 })} />
+				<IconButton icon="go-to-file" title={t('Jump to Source (F4)')} disabled={!data.capabilities.source} onClick={() => call('openSource', { line: sourceLine() })} />
 				<IconButton icon="history" title={t('Show History')} onClick={() => call('showHistory')} />
 				<IconButton icon="split-horizontal" title={t('Open in VS Code Diff Editor')} onClick={() => call('openNative')} />
 			</div>
@@ -392,7 +401,7 @@ function App() {
 						</div>
 						<div class="title gutter-title" />
 						<div class="title r" title={file?.path}>
-							<Icon name={data.mode === 'local' || data.mode === 'unstaged' ? 'edit' : 'git-commit'} /> {data.rightMissing ? `${data.rightTitle} (deleted)` : data.rightTitle}
+							<Icon name={data.mode === 'local' || data.mode === 'unstaged' || data.mode === 'compare' ? 'edit' : 'git-commit'} /> {data.rightMissing ? `${data.rightTitle} (deleted)` : data.rightTitle}
 							<span class="jg-muted path"> {data.path}</span>
 						</div>
 					</>
@@ -423,7 +432,7 @@ function App() {
 						<div ref={bodyRef} class="pane r" tabIndex={0} />
 					</div>
 				) : (
-					<div ref={bodyRef} class={`diff-body unified pane jg-code${s.highlight === 'none' ? ' hl-none' : ''}${busy ? ' busy' : ''}${data.review ? ' review' : ''}${s.softWrap ? ' wrap' : ''}${s.lineNumbers === false ? ' no-ln' : ''}${s.showWhitespace ? ' show-ws' : ''}`} style={{ '--lnw': lnWidth } as any} tabIndex={0} />
+					<div ref={bodyRef} class={`diff-body unified pane jg-code${s.highlight === 'none' ? ' hl-none' : ''}${busy ? ' busy' : ''}${data.review ? ' review' : ''}${s.softWrap ? ' wrap' : ''}${s.lineNumbers === false ? ' no-ln' : ''}${s.showWhitespace ? ' show-ws' : ''}${s.annotate ? ' annotate' : ''}`} style={{ '--lnw': lnWidth } as any} tabIndex={0} />
 				)}
 				<OverviewRuler
 					target={bodyRef}

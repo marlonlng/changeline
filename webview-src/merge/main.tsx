@@ -14,6 +14,8 @@ interface MergeSettings {
 	whitespace: 'none' | 'trim' | 'all';
 	highlight: 'words' | 'lines' | 'none';
 	softWrap: boolean;
+	collapse: boolean;
+	autoApply: boolean;
 }
 
 interface MergeData {
@@ -53,6 +55,28 @@ function isResolved(s: BlockState): boolean {
 	return s.edited !== undefined || (s.left !== 'pending' && s.right !== 'pending');
 }
 
+/** Applies the non-conflicting changes of one or both sides that are still pending. */
+function nonConflicting(blocks: MergeBlock[], prev: Map<number, BlockState>, which: 'left' | 'right' | 'all'): Map<number, BlockState> {
+	const next = new Map(prev);
+	blocks.forEach((b, i) => {
+		if (b.type !== 'change' || b.kind === 'conflict') {
+			return;
+		}
+		const s = next.get(i);
+		if (!s || isResolved(s)) {
+			return;
+		}
+		if (b.kind === 'both' && which === 'all') {
+			next.set(i, { left: 'applied', right: 'applied', order: ['left'] });
+		} else if (b.kind === 'left' && which !== 'right') {
+			next.set(i, { ...s, left: 'applied', order: ['left'] });
+		} else if (b.kind === 'right' && which !== 'left') {
+			next.set(i, { ...s, right: 'applied', order: ['right'] });
+		}
+	});
+	return next;
+}
+
 /** Changed characters of each side line against the base, split per line. */
 function sideMarks(base: string[], side: string[]): TextRange[][] {
 	const baseText = base.map(stripEol).join('\n');
@@ -72,6 +96,12 @@ function App() {
 	const [expanded, setExpanded] = useState<Set<number>>(new Set());
 	const [current, setCurrent] = useState(-1);
 	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+	const [blockMenu, setBlockMenu] = useState<{ x: number; y: number; i: number } | null>(null);
+	const [gear, setGear] = useState<{ x: number; y: number } | null>(null);
+	const [compare, setCompare] = useState<{ x: number; y: number } | null>(null);
+	const undoRef = useRef<Map<number, BlockState>[]>([]);
+	const redoRef = useRef<Map<number, BlockState>[]>([]);
+	const lastEdit = useRef(-1);
 	const [busy, setBusy] = useState(false);
 	const [settings, setSettings] = useState<MergeSettings | null>(null);
 	const leftRef = useRef<HTMLDivElement>(null);
@@ -140,7 +170,10 @@ function App() {
 				m.set(i, initialState(b));
 			}
 		});
-		setStates(m);
+		undoRef.current = [];
+		redoRef.current = [];
+		lastEdit.current = -1;
+		setStates(settings?.autoApply ? nonConflicting(model.blocks, m, 'all') : m);
 		const firstConflict = model.blocks.findIndex((b) => b.type === 'change');
 		setCurrent(firstConflict);
 	}, [model]);
@@ -167,13 +200,58 @@ function App() {
 		return withEols(s.order.map((side) => sideText(b, side)), model!.eol);
 	};
 
-	const update = (i: number, fn: (s: BlockState, b: ChangeBlock) => BlockState) => {
+	/** Changes the block states as one step that Undo (⌘Z) takes back; typing in one block counts as one step. */
+	const change = (fn: (prev: Map<number, BlockState>) => Map<number, BlockState>, edit = -1) => {
 		setStates((prev) => {
-			const next = new Map(prev);
-			next.set(i, fn(prev.get(i)!, model!.blocks[i] as ChangeBlock));
+			const next = fn(prev);
+			if (next !== prev && (edit < 0 || lastEdit.current !== edit)) {
+				undoRef.current.push(prev);
+				redoRef.current = [];
+			}
+			lastEdit.current = edit;
 			return next;
 		});
 	};
+
+	const undo = (redo = false) => {
+		const from = redo ? redoRef.current : undoRef.current;
+		const to = redo ? undoRef.current : redoRef.current;
+		const target = from.pop();
+		if (target) {
+			lastEdit.current = -1;
+			setStates((prev) => {
+				to.push(prev);
+				return target;
+			});
+		}
+	};
+
+	const update = (i: number, fn: (s: BlockState, b: ChangeBlock) => BlockState, edit = -1) => {
+		change((prev) => {
+			const next = new Map(prev);
+			next.set(i, fn(prev.get(i)!, model!.blocks[i] as ChangeBlock));
+			return next;
+		}, edit);
+	};
+
+	const resolveWith = (i: number, order: ('left' | 'right')[]) =>
+		update(i, (_s, b) => {
+			if (b.kind === 'both') {
+				return { left: 'applied', right: 'applied', order: order.slice(0, 1) };
+			}
+			const side = (x: 'left' | 'right'): SideState => (b.kind === 'conflict' || b.kind === x ? (order.includes(x) ? 'applied' : 'ignored') : 'none');
+			return { left: side('left'), right: side('right'), order: order.filter((x) => b.kind === 'conflict' || b.kind === x) };
+		});
+
+	const resolveAuto = (i: number) => {
+		const b = model!.blocks[i] as ChangeBlock;
+		const merged = resolveSimpleConflict(model!.base.slice(b.baseStart, b.baseEnd).join(''), sideText(b, 'left'), sideText(b, 'right'));
+		if (merged !== undefined) {
+			update(i, () => ({ left: 'applied', right: 'applied', order: ['left', 'right'], edited: merged }));
+		}
+	};
+
+	const reset = (i: number) => update(i, (_s, b) => initialState(b));
 
 	const apply = (i: number, side: 'left' | 'right') =>
 		update(i, (s, b) => {
@@ -192,34 +270,12 @@ function App() {
 			return { ...s, [side]: 'ignored', order: s.order.filter((x) => x !== side) };
 		});
 
-	const applyNonConflicting = (which: 'left' | 'right' | 'all') => {
-		setStates((prev) => {
-			const next = new Map(prev);
-			model!.blocks.forEach((b, i) => {
-				if (b.type !== 'change' || b.kind === 'conflict') {
-					return;
-				}
-				const s = next.get(i)!;
-				if (isResolved(s)) {
-					return;
-				}
-				if (b.kind === 'both' && which === 'all') {
-					next.set(i, { left: 'applied', right: 'applied', order: ['left'] });
-				} else if (b.kind === 'left' && which !== 'right') {
-					next.set(i, { ...s, left: 'applied', order: ['left'] });
-				} else if (b.kind === 'right' && which !== 'left') {
-					next.set(i, { ...s, right: 'applied', order: ['right'] });
-				}
-			});
-			return next;
-		});
-	};
+	const applyNonConflicting = (which: 'left' | 'right' | 'all') => change((prev) => nonConflicting(model!.blocks, prev, which));
 
 	/** Magic wand: non-conflicting changes plus conflicts that merge on word level. */
-	const resolveSimple = () => {
-		applyNonConflicting('all');
-		setStates((prev) => {
-			const next = new Map(prev);
+	const resolveSimple = () =>
+		change((prev) => {
+			const next = nonConflicting(model!.blocks, prev, 'all');
 			model!.blocks.forEach((b, i) => {
 				if (b.type !== 'change' || b.kind !== 'conflict' || isResolved(next.get(i)!)) {
 					return;
@@ -231,7 +287,6 @@ function App() {
 			});
 			return next;
 		});
-	};
 
 	const composeResult = (): string => {
 		const out: string[] = [];
@@ -336,6 +391,9 @@ function App() {
 			} else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
 				e.preventDefault();
 				void submit();
+			} else if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z' || e.key === 'y') && !(e.target instanceof HTMLTextAreaElement)) {
+				e.preventDefault();
+				undo(e.key === 'y' || e.shiftKey);
 			}
 		},
 	);
@@ -343,6 +401,30 @@ function App() {
 	if (!data || !model || !settings) {
 		return <div class="jg-empty">{t('Loading…')}</div>;
 	}
+
+	const contentTitle = (k: 'left' | 'base' | 'right' | 'result') => (k === 'left' ? data.leftTitle : k === 'right' ? data.rightTitle : k === 'base' ? t('Base Version') : t('Result'));
+	const contentOf = (k: 'left' | 'base' | 'right' | 'result') => (k === 'left' ? data.left : k === 'right' ? data.right : k === 'base' ? data.base : composeResult());
+
+	const blockItems = (i: number) => {
+		const b = model.blocks[i] as ChangeBlock;
+		const items: ({ label: string; onClick: () => void; icon?: string } | 'sep')[] = [];
+		if (b.kind !== 'right') {
+			items.push({ label: t('Resolve using Left'), icon: 'arrow-right', onClick: () => resolveWith(i, ['left']) });
+		}
+		if (b.kind !== 'left') {
+			items.push({ label: t('Resolve using Right'), icon: 'arrow-left', onClick: () => resolveWith(i, ['right']) });
+		}
+		if (b.kind === 'conflict') {
+			items.push({ label: t('Resolve using Left, then Right'), onClick: () => resolveWith(i, ['left', 'right']) });
+			items.push({ label: t('Resolve using Right, then Left'), onClick: () => resolveWith(i, ['right', 'left']) });
+			const base = model.base.slice(b.baseStart, b.baseEnd).join('');
+			if (resolveSimpleConflict(base, sideText(b, 'left'), sideText(b, 'right')) !== undefined) {
+				items.push({ label: t('Resolve Automatically'), icon: 'sparkle', onClick: () => resolveAuto(i) });
+			}
+		}
+		items.push('sep', { label: t('Ignore'), icon: 'close', onClick: () => resolveWith(i, []) }, { label: t('Reset Change'), icon: 'discard', onClick: () => reset(i) });
+		return items;
+	};
 
 	const lnw = `${Math.max(3, String(Math.max(model.left.length, model.right.length)).length) + 1}ch`;
 	const code = (segs: Segment[] | undefined, marks?: TextRange[]) => <span class="code" dangerouslySetInnerHTML={{ __html: renderSegments(segs ?? [], marks) || '&#8203;' }} />;
@@ -365,7 +447,7 @@ function App() {
 					rightRows.push(<div class="line" key={`r${i}-${k}`}><span class="ln">{b.rightStart + k + 1}</span>{code(model.hlRight[b.rightStart + k])}</div>);
 				}
 			};
-			if (n > head + tail + 2 && !expanded.has(i)) {
+			if (settings.collapse && n > head + tail + 2 && !expanded.has(i)) {
 				lines(0, head);
 				const fold = (side: string) => (
 					<div class="fold" key={`f${side}${i}`} onClick={() => setExpanded(new Set([...expanded, i]))}>
@@ -421,7 +503,7 @@ function App() {
 						value={stripTrailingEol(text)}
 						onInput={(e) => {
 							const v = (e.target as HTMLTextAreaElement).value;
-							update(i, (st) => ({ ...st, edited: v.length ? v.replace(/\r?\n/g, model.eol) + model.eol : '' }));
+							update(i, (st) => ({ ...st, edited: v.length ? v.replace(/\r?\n/g, model.eol) + model.eol : '' }), i);
 						}}
 					/>
 				</div>
@@ -483,6 +565,25 @@ function App() {
 					<option value="none">{t('Do not highlight')}</option>
 				</select>
 				<IconButton icon="word-wrap" title={t('Use soft wraps')} active={settings.softWrap} onClick={() => updateSettings({ softWrap: !settings.softWrap })} />
+				<IconButton icon="fold" title={t('Collapse unchanged fragments')} active={settings.collapse} onClick={() => updateSettings({ collapse: !settings.collapse })} />
+				<button
+					class="jg-btn"
+					title={t('Compare Contents')}
+					onClick={(e) => {
+						const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+						setCompare({ x: r.left, y: r.bottom + 2 });
+					}}
+				>
+					<Icon name="diff" /> {t('Compare Contents')} <Icon name="chevron-down" />
+				</button>
+				<IconButton
+					icon="settings-gear"
+					title={t('Merge Settings')}
+					onClick={(e) => {
+						const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+						setGear({ x: Math.max(0, r.right - 300), y: r.bottom + 2 });
+					}}
+				/>
 				<span class="spacer" />
 				<span class="jg-muted counter">
 					{unresolved.length === 0 ? t('All changes have been processed') : `${plural(unresolved.length, '{0} change left', '{0} changes left')} · ${plural(conflictsLeft, '{0} conflict', '{0} conflicts')}`}
@@ -502,6 +603,15 @@ function App() {
 					const el = (e.target as HTMLElement).closest('[data-chunk]') as HTMLElement | null;
 					if (el) {
 						setCurrent(Number(el.dataset.chunk));
+					}
+				}}
+				onContextMenu={(e) => {
+					const el = (e.target as HTMLElement).closest('[data-chunk]') as HTMLElement | null;
+					if (el && !(e.target instanceof HTMLTextAreaElement)) {
+						e.preventDefault();
+						const i = Number(el.dataset.chunk);
+						setCurrent(i);
+						setBlockMenu({ x: e.clientX, y: e.clientY, i });
 					}
 				}}
 			>
@@ -552,6 +662,49 @@ function App() {
 						{ label: t('Apply All Non-Conflicting Changes'), icon: 'wand', onClick: () => applyNonConflicting('all') },
 						{ label: t('Apply Non-Conflicting Changes from the Right Side'), icon: 'arrow-left', onClick: () => applyNonConflicting('right') },
 					]}
+				/>
+			)}
+			{compare && (
+				<PopupMenu
+					x={compare.x}
+					y={compare.y}
+					onClose={() => setCompare(null)}
+					items={(
+						[
+							['left', 'base'],
+							['base', 'right'],
+							['left', 'right'],
+							['left', 'result'],
+							['result', 'right'],
+							['base', 'result'],
+						] as const
+					).map(([a, b]) => ({
+						label: t('{0} with {1}', contentTitle(a), contentTitle(b)),
+						onClick: () => void call('compareContents', { left: contentOf(a), right: contentOf(b), leftTitle: contentTitle(a), rightTitle: contentTitle(b) }),
+					}))}
+				/>
+			)}
+			{gear && (
+				<PopupMenu
+					x={gear.x}
+					y={gear.y}
+					onClose={() => setGear(null)}
+					items={[
+						{ label: t('Automatically apply non-conflicting changes'), icon: settings.autoApply ? 'check' : 'blank', onClick: () => updateSettings({ autoApply: !settings.autoApply }) },
+						{ label: t('Collapse unchanged fragments'), icon: settings.collapse ? 'check' : 'blank', onClick: () => updateSettings({ collapse: !settings.collapse }) },
+						{ label: t('Use soft wraps'), icon: settings.softWrap ? 'check' : 'blank', onClick: () => updateSettings({ softWrap: !settings.softWrap }) },
+						'sep',
+						{ label: t('Undo (⌘Z)'), icon: 'discard', onClick: () => undo() },
+						{ label: t('Redo (⇧⌘Z)'), icon: 'redo', onClick: () => undo(true) },
+					]}
+				/>
+			)}
+			{blockMenu && (
+				<PopupMenu
+					x={blockMenu.x}
+					y={blockMenu.y}
+					onClose={() => setBlockMenu(null)}
+					items={blockItems(blockMenu.i)}
 				/>
 			)}
 		</div>

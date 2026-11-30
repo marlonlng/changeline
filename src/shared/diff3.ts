@@ -147,6 +147,30 @@ export function autoMerge(base: readonly string[], left: readonly string[], righ
 	return { text: out.join(''), conflicts, blocks };
 }
 
+/**
+ * JetBrains' "Resolve simple conflicts" for a whole file: non-conflicting changes are applied and conflicts that
+ * merge on word level are merged. Returns undefined when a conflict still needs a decision.
+ */
+export function resolveSimpleFile(base: readonly string[], left: readonly string[], right: readonly string[], options?: DiffOptions): string | undefined {
+	const out: string[] = [];
+	for (const b of computeMerge(base, left, right, options)) {
+		if (b.type === 'stable') {
+			out.push(...left.slice(b.leftStart, b.leftStart + (b.baseEnd - b.baseStart)));
+		} else if (b.kind === 'left' || b.kind === 'both') {
+			out.push(...left.slice(b.leftStart, b.leftEnd));
+		} else if (b.kind === 'right') {
+			out.push(...right.slice(b.rightStart, b.rightEnd));
+		} else {
+			const merged = resolveSimpleConflict(base.slice(b.baseStart, b.baseEnd).join(''), left.slice(b.leftStart, b.leftEnd).join(''), right.slice(b.rightStart, b.rightEnd).join(''));
+			if (merged === undefined) {
+				return undefined;
+			}
+			out.push(merged);
+		}
+	}
+	return out.join('');
+}
+
 function withEol(lines: string[]): string[] {
 	return lines.map((l) => (l.endsWith('\n') ? l : l + '\n'));
 }

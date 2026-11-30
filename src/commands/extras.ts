@@ -19,8 +19,14 @@ async function compareWithClipboard(arg?: unknown): Promise<void> {
 	}
 	const clip = await vscode.env.clipboard.readText();
 	const rel = repo.relativePath(uri.fsPath);
+	const editor = vscode.window.activeTextEditor;
+	const selection = editor && editor.document.uri.toString() === uri.toString() && !editor.selection.isEmpty ? editor.document.getText(editor.selection) : undefined;
 	await openDiff({
-		targets: [{ repo, path: rel, status: 'M', left: { kind: 'text', text: clip }, right: { kind: 'working', path: rel }, leftTitle: vscode.l10n.t('Clipboard'), rightTitle: basename(rel), mode: 'readonly' }],
+		targets: [
+			selection !== undefined
+				? { repo, path: rel, status: 'M', left: { kind: 'text', text: clip }, right: { kind: 'text', text: selection }, leftTitle: vscode.l10n.t('Clipboard'), rightTitle: vscode.l10n.t('Selection from {0}', basename(rel)), mode: 'readonly' }
+				: { repo, path: rel, status: 'M', left: { kind: 'text', text: clip }, right: { kind: 'working', path: rel }, leftTitle: vscode.l10n.t('Clipboard'), rightTitle: basename(rel), mode: 'compare' },
+		],
 		index: 0,
 	});
 }

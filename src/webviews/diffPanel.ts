@@ -67,20 +67,29 @@ export async function writeWorkingFile(abs: string, text: string): Promise<void>
 
 export class DiffPanel extends WebviewPanelBase {
 	private static current?: DiffPanel;
+	private static readonly panels = new Set<DiffPanel>();
 	private ctx!: DiffContext;
 	private focus?: { change: LineChange; id: number };
 	private static focusCounter = 0;
 	private reloadTimer?: NodeJS.Timeout;
 
-	/** The open diff window, if any. */
+	/** The diff window shown last, if any. */
 	static get open(): DiffPanel | undefined {
 		return DiffPanel.current && !DiffPanel.current.isDisposed ? DiffPanel.current : undefined;
 	}
 
+	/**
+	 * Shows a diff like JetBrains: local changes reuse one preview tab, other comparisons (branches, revisions,
+	 * history, clipboard) open a tab of their own unless the same comparison is already open.
+	 */
 	static show(ctx: DiffContext): void {
-		if (DiffPanel.current && !DiffPanel.current.isDisposed) {
-			DiffPanel.current.setContext(ctx);
-			DiffPanel.current.panel.reveal(undefined, false);
+		const preview = isLocalChanges(ctx);
+		const key = diffKey(ctx.targets[ctx.index]);
+		const reuse = [...DiffPanel.panels].find((p) => !p.isDisposed && (preview ? isLocalChanges(p.ctx) : diffKey(p.target) === key));
+		if (reuse) {
+			reuse.setContext(ctx);
+			reuse.panel.reveal(undefined, false);
+			DiffPanel.current = reuse;
 			return;
 		}
 		DiffPanel.current = new DiffPanel(ctx);
@@ -90,8 +99,14 @@ export class DiffPanel extends WebviewPanelBase {
 		super(services().context.extensionUri, 'changeline.diff', titleOf(ctx), 'diff', null, vscode.ViewColumn.Active, { retainContextWhenHidden: true });
 		this.ctx = ctx;
 		this.focus = ctx.focus && { change: ctx.focus, id: ++DiffPanel.focusCounter };
+		DiffPanel.panels.add(this);
 		const s = services();
 		this.disposables.push(
+			this.panel.onDidChangeViewState((e) => {
+				if (e.webviewPanel.active) {
+					DiffPanel.current = this;
+				}
+			}),
 			s.repos.onDidChangeState((repo) => {
 				if (repo === this.target.repo && this.target.mode !== 'readonly') {
 					this.scheduleReload();
@@ -198,7 +213,7 @@ export class DiffPanel extends WebviewPanelBase {
 			tooLarge,
 			mode: t.mode,
 			capabilities: {
-				revert: (t.mode === 'local' || t.mode === 'unstaged') && canEdit,
+				revert: (t.mode === 'local' || t.mode === 'unstaged' || t.mode === 'compare') && canEdit,
 				include: includeCapable,
 				stage: t.mode === 'unstaged' && canEdit,
 				unstage: t.mode === 'staged' && canEdit,
@@ -350,11 +365,21 @@ export class DiffPanel extends WebviewPanelBase {
 		if (this.reloadTimer) {
 			clearTimeout(this.reloadTimer);
 		}
+		DiffPanel.panels.delete(this);
 		if (DiffPanel.current === this) {
-			DiffPanel.current = undefined;
+			DiffPanel.current = [...DiffPanel.panels].pop();
 		}
 		super.dispose();
 	}
+}
+
+function isLocalChanges(ctx: DiffContext): boolean {
+	return ctx.targets.every((t) => t.mode === 'local' || t.mode === 'staged' || t.mode === 'unstaged' || (t.mode === 'readonly' && t.left.kind === 'empty' && t.right.kind === 'working'));
+}
+
+function diffKey(t: DiffTarget | undefined): string {
+	const side = (x: DiffTarget['left']) => (x.kind === 'git' ? `git:${x.ref}:${x.path}` : x.kind === 'working' ? `working:${x.path}` : x.kind === 'text' ? `text:${x.text.length}:${x.text.slice(0, 64)}` : x.kind);
+	return t ? `${t.repo.root}|${t.path}|${t.mode}|${side(t.left)}|${side(t.right)}` : '';
 }
 
 function titleOf(ctx: DiffContext): string {

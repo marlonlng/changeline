@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { applyChunks, diffInts, diffLines, diffWords, splitChunks, splitLines } from '../../shared/diff';
-import { autoMerge, computeMerge } from '../../shared/diff3';
+import { autoMerge, computeMerge, resolveSimpleFile } from '../../shared/diff3';
 
 function lcsLength(a: number[], b: number[]): number {
 	const dp = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
@@ -100,6 +100,14 @@ test('three way merge detects conflicts and identical changes', () => {
 	const merged = autoMerge(base, left, right);
 	assert.equal(merged.conflicts, 1);
 	assert.ok(merged.text.includes('<<<<<<<'));
+});
+
+test('resolve simple conflicts for a whole file merges word-level conflicts and leaves real ones', () => {
+	const base = splitLines('let a = 1;\nlet b = 2;\nend\n');
+	const left = splitLines('let A = 1;\nlet b = 2;\nend\n');
+	const right = splitLines('let a = 10;\nlet b = 2;\nEND\n');
+	assert.equal(resolveSimpleFile(base, left, right), 'let A = 10;\nlet b = 2;\nEND\n');
+	assert.equal(resolveSimpleFile(splitLines('x\n'), splitLines('y\n'), splitLines('z\n')), undefined);
 });
 
 test('three way merge random consistency', () => {

@@ -41,7 +41,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | Commit / Commit and Push | Buttons, ⌘↩ / ⌥⌘↩ | E, V (Commit button), S 01 |
 | Commit during merge / cherry-pick | Real index commit with MERGE_MSG prefill | I |
 | Rollback with "Delete local copies of added files" | Rollback dialog | I, H |
-| Shelve, Shelve Silently, Unshelve (merging with local changes), Recently Deleted, Import / Create patch | Shelf view | E (shelve, shelve silently, unshelve), S 07 |
+| Shelve, Shelve Silently, Unshelve (merging with local changes, into a changelist with comment and Set active), Recently Deleted, Import / Create patch | Shelf view | E (shelve, shelve silently, unshelve), S 07 |
 | Stash, Unstash (pop / reinstate index / as branch), drop, clear | Stash view and dialogs | I, S 08 |
 | Create Patch, Apply Patch (file selection, 3-way) | Commands, VCS popup | I |
 | Line status gutter markers; change popup with Rollback Lines, Show Diff, Copy, Move to Another Changelist | Quick diff (on when built-in Git is off) with Changeline's actions in the change peek | U, E, V (Show Diff selects the change) |
@@ -51,15 +51,16 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | JetBrains | Changeline | Evidence |
 | --- | --- | --- |
 | Side-by-side viewer with two editors that scroll together and curved bands in the divider, unified viewer, syntax highlighting | Diff viewer | U, V, S 02, H |
-| Highlight words / lines / split changes / characters / do not highlight; do not ignore, trim whitespaces, ignore whitespaces (and empty lines), ignore formatting; collapse unchanged fragments; settings menu with Synchronize Scrolling, Use Soft Wraps, Show Line Numbers, Show White Spaces, Annotate with Git Blame, Open in New Window | Diff toolbar | U, V, H |
+| Highlight words / lines / split changes / characters / do not highlight; do not ignore, trim whitespaces, ignore whitespaces (and empty lines), ignore formatting; collapse unchanged fragments; Swap Sides; settings menu with Synchronize Scrolling, Use Soft Wraps, Show Line Numbers, Show White Spaces, Annotate with Git Blame (side-by-side and unified), Open in New Window; Find (⌘F) | Diff toolbar | U, V, H |
 | » revert chunk, include checkbox, stage / unstage chunk | Diff gutter | V (revert, include), I (stage / unstage index writes), H |
 | Next / previous difference (F7), next / previous file | Toolbar, keys | V, H |
 | Change markers in the scrollbar, click jumps to the change | Overview bar of the diff viewer | U, V, S 02 |
 | Jump to source (F4), open in native diff editor | Toolbar, F4 in Local Changes | E |
 | Commit details (message, author, date, hash) above diffs from the log and file history (2025.1) | Diff viewer header | E |
-| Compare with Clipboard | Editor → Git menu | E |
-| Conflicts dialog (Accept Yours / Theirs, Merge…) | Opens on conflicts | E, V, S 11 |
-| Three-way merge window with three editors that scroll together and bands to the result, »/«/✕, Apply Non-Conflicting Changes, Resolve Simple Conflicts, Accept Left/Right, ignore whitespace, highlight words, soft wraps | Merge window | U, V, S 12, H |
+| Compare with Clipboard (file or selection; » takes changes from the clipboard into the file) | Editor → Git menu | E |
+| Several diffs at once: local changes reuse one preview tab, comparisons with branches, revisions, history and the clipboard open their own tab | Diff tabs | V |
+| Conflicts dialog (Accept Yours / Theirs, Merge…, Resolve Simple Conflicts without the merge window, resolved files with Revert Resolution, Group by Directory) | Opens on conflicts | E, V, S 11 |
+| Three-way merge window with three editors that scroll together and bands to the result, »/«/✕, Apply Non-Conflicting Changes, Resolve Simple Conflicts, Accept Left/Right, ignore whitespace, highlight words, soft wraps, collapse unchanged; per change: Resolve using Left / Right / both, Resolve Automatically, Ignore, Reset; Undo / Redo (⌘Z / ⇧⌘Z); Compare Contents (left, base, right, result); Automatically apply non-conflicting changes | Merge window | U, V, S 12, H |
 
 ## Git tool window: Log
 
@@ -99,7 +100,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | Commit File / Rollback on files and folders from the explorer and editor | Explorer / editor → Git | E, W |
 | Credentials: HTTPS username / password, SSH passphrase | VS Code input boxes via askpass | I |
 | Annotate with Git Blame (age / author colors, name format, annotate previous revision) | Editor gutter | E, S 06 |
-| Show History (file, folder), History for Selection, Show Current Revision, Compare with Revision / Branch | Editor / explorer → Git | I |
+| Show History (file, folder), History for Selection, Show Current Revision, Compare with Revision / Branch (files and folders) | Editor / explorer → Git | I |
 | VCS Operations popup (⌥\`) | Command | V, S 05 |
 
 ## GitHub / GitLab
@@ -119,7 +120,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 
 ## Platforms
 
-All suites run in GitHub Actions on every push (`.github/workflows/ci.yml`): 81 unit and integration tests (including the two checks against the real GitHub and GitLab APIs and the completeness check of the German translation), 25 end-to-end tests through commands, 21 end-to-end tests in the real UI and 2 end-to-end tests with the German display language. The end-to-end tests run with an isolated Git configuration (`GIT_CONFIG_GLOBAL`) and lay VS Code out at a fixed 1280 × 800, so the machine's settings and screen cannot change the results.
+All suites run in GitHub Actions on every push (`.github/workflows/ci.yml`): 82 unit and integration tests (including the two checks against the real GitHub and GitLab APIs and the completeness check of the German translation), 26 end-to-end tests through commands, 22 end-to-end tests in the real UI and 2 end-to-end tests with the German display language. The end-to-end tests run with an isolated Git configuration (`GIT_CONFIG_GLOBAL`) and lay VS Code out at a fixed 1280 × 800, so the machine's settings and screen cannot change the results.
 
 - **Windows (windows-latest):** all suites pass (2026-10-26). The SSH passphrase test is skipped there, because it starts `ssh-agent` on a Unix socket. The path logic (drive letter case, backslashes against git's forward slashes, UNC paths, named pipe for askpass, script paths for Git for Windows' `sh`) is additionally unit-tested with `path.win32` on every platform. Day-to-day use on a Windows desktop has not happened yet.
 - **macOS (macos-latest and locally):** all suites pass locally (2026-11-26), plus the screenshot run.

@@ -12,7 +12,7 @@ export type DiffSide =
 	| { kind: 'empty' }
 	| { kind: 'text'; text: string };
 
-export type DiffMode = 'local' | 'staged' | 'unstaged' | 'readonly';
+export type DiffMode = 'local' | 'staged' | 'unstaged' | 'compare' | 'readonly';
 
 export interface ReviewComment {
 	id: string;
@@ -111,7 +111,7 @@ export function revisionTarget(repo: Repository, left: string, right: string | u
 		repo, path: file.path, status: file.status,
 		left: file.status === 'A' || file.status === '?' ? { kind: 'empty' } : { kind: 'git', ref: left, path: leftPath },
 		right: file.status === 'D' ? { kind: 'empty' } : right === undefined ? { kind: 'working', path: file.path } : { kind: 'git', ref: right, path: file.path },
-		leftTitle: refLabel(left), rightTitle: right === undefined ? vscode.l10n.t('Your version') : refLabel(right), mode: right === undefined ? 'local' : 'readonly',
+		leftTitle: refLabel(left), rightTitle: right === undefined ? vscode.l10n.t('Your version') : refLabel(right), mode: right === undefined ? 'compare' : 'readonly',
 	};
 }
 

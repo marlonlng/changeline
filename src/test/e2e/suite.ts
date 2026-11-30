@@ -569,6 +569,44 @@ test('smart checkout with the shelve policy puts local changes on the shelf and 
 	}
 });
 
+test('compare with branch keeps the excluded chunks of a partially included file', async () => {
+	const s = api._test.services();
+	const repo = mainRepo();
+	const base = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join('\n') + '\n';
+	await commitFile('keep.txt', base, 'add keep');
+	await repo.run(['branch', 'keep-br']);
+	const head = base.replace('line 6\n', 'line six\n');
+	await commitFile('keep.txt', head, 'middle change');
+	const edited = head.replace('line 1\n', 'FIRST\n').replace('line 12\n', 'LAST\n');
+	fs.writeFileSync(repo.absolutePath('keep.txt'), edited);
+	await repo.refresh();
+	const { diffLines, splitLines, chunkKey } = await import('../../shared/diff');
+	const ol = splitLines(head);
+	const nl = splitLines(edited);
+	const keys = diffLines(ol, nl).map((c) => chunkKey(c, ol, nl));
+	assert.equal(keys.length, 2);
+	const abs = repo.absolutePath('keep.txt');
+	s.changelists.setIncluded([abs], true);
+	s.changelists.setChunkInclusion(abs, keys[1], false, keys);
+	assert.ok(s.changelists.getExcludedChunks(abs).has(keys[1]));
+	const restore = stubWindow({ quickPick: (items) => items.find((i) => i.name === 'keep-br') });
+	try {
+		await vscode.commands.executeCommand('changeline.compareWithBranch', vscode.Uri.file(abs));
+		const panel = await waitFor(() => api._test.diffPanel(), 'diff panel');
+		const data = (await panel.request('ready')) as { mode: string; capabilities: { include: boolean; revert: boolean } };
+		assert.equal(data.mode, 'compare');
+		assert.equal(data.capabilities.include, false, 'no include checkboxes against a branch');
+		assert.equal(data.capabilities.revert, true, 'changes can still be taken from the branch');
+		assert.ok(s.changelists.getExcludedChunks(abs).has(keys[1]), 'the excluded chunk is kept');
+	} finally {
+		restore();
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await repo.run(['checkout', '--', 'keep.txt']).catch(() => undefined);
+		await repo.run(['branch', '-D', 'keep-br']).catch(() => undefined);
+		await repo.refresh();
+	}
+});
+
 test('review comments in the editor: threads, review comment, reply, resolve', async () => {
 	const { PrEditorComments } = await import('../../views/prEditorComments');
 	const repo = mainRepo();
