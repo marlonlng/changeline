@@ -47,7 +47,7 @@ It talks to the `git` executable directly and works next to (or instead of) VS C
 | Line status markers with the change popup | Editor gutter: *Rollback Lines*, *Show Diff*, *Copy*, *Move to Another Changelist* in the change peek (with the built-in Git support turned off) |
 | Git tool window → Log (⌘9) | Panel **Git → Log**: all repositories in one log (or one at a time), branches pane, filters (text/hash with regex and case, Branch, User, Date, Paths), commit graph with labels, changed files, commit details and diff preview; view options as in JetBrains (Show, Highlight, Graph Options) |
 | Log context menu | Copy Revision, Create Patch, Cherry-Pick, Checkout Revision, Show Repository at Revision, Compare with Local, Reset Current Branch to Here, Revert, Undo Commit, Edit Commit Message, Fixup, Squash Into, Squash Commits, Drop Commits, Interactively Rebase from Here, Push All up to Here, New Branch, New Tag, Go to Parent/Child, Open in Browser |
-| Changed files context menu in the log | Show Diff, Compare with Local, Edit Source, Open Repository Version, Revert / Cherry-Pick Selected Changes, Show History up to Here, Annotate Revision |
+| Changed files context menu in the log | Show Diff, Compare with Local, Compare Before with Local, Edit Source, Open Repository Version, Revert / Cherry-Pick Selected Changes, Show History up to Here, Annotate Revision |
 | Branches popup (status bar widget) | Status bar branch item or *Branches…*: Recent / Local / Remote / Tags, Group by Prefix folders, favorites (★), incoming/outgoing markers, worktrees, all branch actions (Checkout, Checkout and Update, Checkout in New Worktree, New Branch from…, Checkout and Rebase onto, Compare with, Show Diff with Working Tree, Rebase onto, Merge into, Pull using Rebase/Merge, Update, Push, Rename, Edit Tracking, Delete with *Restore*) |
 | Smart Checkout / Smart Merge | Offered automatically when local changes would be overwritten; local changes are stashed or shelved (setting `changeline.saveChanges`, as in JetBrains) |
 | Update Project (⌘T) with merge or rebase | *Update Project…* with "Clean working tree before update: Using Stash / Using Shelf", summary with *View Commits* / *Show Files* |
@@ -59,7 +59,7 @@ It talks to the `git` executable directly and works next to (or instead of) VS C
 | Interactive rebase dialog | Pick / Edit / Reword / Squash / Fixup / Drop, reordering, message editing for reword and squash groups |
 | Continue / Abort / Skip rebase, merge, cherry-pick | Status bar indicator, Commit Message banner, VCS Operations popup |
 | Shelf (shelve, unshelve with merge, recently deleted, patches) | Shelf view; unshelving merges with local changes (three-way) and opens the merge window on conflicts |
-| Annotate with Git Blame | Editor gutter context menu or *Git → Annotate with Git Blame*; age colors, hover with *Show in Git Log*, *Show Diff*, *Annotate Previous Revision* |
+| Annotate with Git Blame | Editor gutter context menu or *Git → Annotate with Git Blame*; age colors, hover and gutter context menu with *Show in Git Log*, *Show Diff*, *Annotate Previous Revision*, *Open in Browser*, *Hide Revision*; *Annotation Options...* for view, names, options (detect movements) and colors |
 | Show History / History for Selection / Compare with Revision / Compare with Branch / Show Current Revision | Editor and explorer context menu → **Git** |
 | VCS Operations popup (⌥\`) | *VCS Operations Popup…* (⌥\`) |
 | Git console | *Show Git Console* (all commands Changeline runs) |

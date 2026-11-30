@@ -43,6 +43,19 @@ function controllerOf(arg?: LogArg): LogController | undefined {
 	return LogController.get(arg?.logId);
 }
 
+/** The file a file history shows, or undefined for the Git log and for folder histories. */
+function historyFile(c: LogController): string | undefined {
+	const path = c.scope.kind === 'history' ? c.scope.path : undefined;
+	if (!path || !c.repo) {
+		return undefined;
+	}
+	try {
+		return fs.statSync(c.repo.absolutePath(path)).isDirectory() ? undefined : path;
+	} catch {
+		return path;
+	}
+}
+
 /** Selected commits of the log the command came from (newest first). */
 async function selectedCommits(arg?: LogArg): Promise<{ repo: Repository; commits: CommitInfo[]; controller: LogController } | undefined> {
 	const c = controllerOf(arg);
@@ -258,6 +271,13 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 	});
 	ctx.register('changeline.log.compareWithLocal', async (arg?: LogArg) => {
 		const sel = await selectedCommits(arg);
+		const file = sel && historyFile(sel.controller);
+		if (sel && file) {
+			const c = sel.commits[0];
+			const then = c.path ?? file;
+			await openDiff({ targets: [{ ...revisionTarget(sel.repo, c.hash, undefined, { path: file, origPath: then !== file ? then : undefined, status: 'M' }), leftTitle: shortHash(c.hash) }], index: 0 });
+			return;
+		}
 		if (sel) {
 			const hash = sel.commits[0].hash;
 			await ComparePanel.show({ repo: sel.repo, title: vscode.l10n.t('Compare {0} with Local', shortHash(hash)), left: hash, right: undefined, leftLabel: shortHash(hash), rightLabel: vscode.l10n.t('Local') });
@@ -268,9 +288,18 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		if (!sel) {
 			return;
 		}
+		const file = historyFile(sel.controller);
 		const c = sel.commits[0];
+		if (file && sel.commits.length >= 2) {
+			const older = sel.commits[sel.commits.length - 1];
+			const oldPath = older.path ?? file;
+			const newPath = c.path ?? file;
+			await openDiff({ targets: [revisionTarget(sel.repo, older.hash, c.hash, { path: newPath, origPath: oldPath !== newPath ? oldPath : undefined, status: 'M' })], index: 0 });
+			return;
+		}
 		const files = await sel.repo.getCommitFiles(c.hash, c.parents);
-		await openDiff({ targets: files.map((f) => commitFileTarget(sel.repo, c, f)), index: 0 });
+		const own = file ? files.filter((f) => f.path === (c.path ?? file)) : [];
+		await openDiff({ targets: (own.length ? own : files).map((f) => commitFileTarget(sel.repo, c, f)), index: 0 });
 	});
 	ctx.register('changeline.log.showCommitDiff', async (arg: { repo: string; hash: string }) => {
 		const repo = await resolveRepo({ repo: arg.repo });
@@ -536,6 +565,14 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		const a = await fileArg(arg);
 		if (a) {
 			await openDiff({ targets: [revisionTarget(a.repo, a.newest.hash, undefined, { ...a.file, status: a.file.status === 'A' ? 'M' : a.file.status, origPath: undefined })], index: 0 });
+		}
+	});
+	ctx.register('changeline.logFile.compareBeforeWithLocal', async (arg?: LogArg) => {
+		const a = await fileArg(arg);
+		const before = a?.oldest.parents[0];
+		if (a && before) {
+			const then = a.file.origPath ?? a.file.path;
+			await openDiff({ targets: [{ ...revisionTarget(a.repo, before, undefined, { path: a.file.path, origPath: then !== a.file.path ? then : undefined, status: fs.existsSync(a.repo.absolutePath(a.file.path)) ? 'M' : 'D' }), leftTitle: shortHash(before) }], index: 0 });
 		}
 	});
 	ctx.register('changeline.logFile.openRepositoryVersion', async (arg?: LogArg) => {

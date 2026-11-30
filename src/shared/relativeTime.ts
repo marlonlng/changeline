@@ -23,3 +23,20 @@ export function relativeTime(date: Date, language: string, justNow: string, now 
 	}
 	return format.format(-Math.round(days / 365), 'year');
 }
+
+/** Formats a date with a JetBrains-like date pattern (tokens yyyy, yy, MM, M, dd, d, HH, mm) in local time. */
+export function formatDatePattern(unixSeconds: number, pattern: string): string {
+	const d = new Date(unixSeconds * 1000);
+	const two = (n: number) => String(n).padStart(2, '0');
+	const tokens: Record<string, string> = {
+		yyyy: String(d.getFullYear()),
+		yy: two(d.getFullYear() % 100),
+		MM: two(d.getMonth() + 1),
+		M: String(d.getMonth() + 1),
+		dd: two(d.getDate()),
+		d: String(d.getDate()),
+		HH: two(d.getHours()),
+		mm: two(d.getMinutes()),
+	};
+	return pattern.replace(/yyyy|yy|MM|M|dd|d|HH|mm/g, (t) => tokens[t]);
+}

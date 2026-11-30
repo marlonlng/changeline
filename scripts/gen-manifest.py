@@ -147,6 +147,7 @@ for id, t, i in log_cmds:
 logfile_cmds = [
     ('showDiff', 'Show Diff', 'diff'),
     ('compareWithLocal', 'Compare with Local', 'git-compare'),
+    ('compareBeforeWithLocal', 'Compare Before with Local', 'git-compare'),
     ('openRepositoryVersion', 'Open Repository Version', 'file'),
     ('editSource', 'Edit Source', 'go-to-file'),
     ('revertSelectedChanges', 'Revert Selected Changes', 'discard'),
@@ -185,6 +186,12 @@ cmd('changeline.copyText', 'Copy')
 cmd('changeline.openRevisionFile', 'Open Local File')
 cmd('changeline.annotate.showDiff', 'Show Diff of Annotated Commit')
 cmd('changeline.annotate.previous', 'Annotate Previous Revision')
+cmd('changeline.annotate.showInLog', 'Show in Git Log')
+cmd('changeline.annotate.copyRevision', 'Copy Revision')
+cmd('changeline.annotate.openInBrowser', 'Open in Browser')
+cmd('changeline.annotate.hideRevision', 'Hide Revision')
+cmd('changeline.annotate.restoreHidden', 'Restore Hidden Revisions')
+cmd('changeline.annotate.options', 'Annotation Options...', 'settings-gear')
 cmd('changeline.pr.addComment', 'Add Single Comment')
 cmd('changeline.pr.startReview', 'Start Review')
 cmd('changeline.pr.resolveThread', 'Resolve', 'check')
@@ -196,7 +203,7 @@ cmd('changeline.lineStatus.moveToChangelist', 'Move to Another Changelist...', '
 
 hidden_prefix = ('changeline.changes.', 'changeline.shelf.', 'changeline.stash.', 'changeline.log.', 'changeline.logFile.', 'changeline.logBranch.', 'changeline.lineStatus.', 'changeline.pr.')
 palette_visible = {'changeline.changes.refresh', 'changeline.changes.newChangelist', 'changeline.changes.toggleStagingArea', 'changeline.changes.toggleIgnored', 'changeline.changes.rollback', 'changeline.changes.createPatch', 'changeline.changes.groupByDirectory', 'changeline.changes.groupByNone', 'changeline.changes.includeAll', 'changeline.changes.excludeAll', 'changeline.shelf.importPatch', 'changeline.stash.clear'}
-always_hidden = {'changeline.changes.open', 'changeline.copyText', 'changeline.openRevisionFile', 'changeline.annotate.showDiff', 'changeline.annotate.previous'}
+always_hidden = {'changeline.changes.open', 'changeline.copyText', 'changeline.openRevisionFile', 'changeline.annotate.showDiff', 'changeline.annotate.previous', 'changeline.annotate.showInLog', 'changeline.annotate.copyRevision', 'changeline.annotate.openInBrowser', 'changeline.annotate.hideRevision'}
 palette = []
 for c in commands:
     id = c['command']
@@ -205,6 +212,7 @@ for c in commands:
 for id in ['changeline.continueOperation', 'changeline.abortOperation', 'changeline.skipCommit']:
     palette.append(O(command=id, when='changeline.hasRepository'))
 palette.append(O(command='changeline.annotate.close', when='changeline.annotateActive'))
+palette.append(O(command='changeline.annotate.restoreHidden', when='changeline.annotateHidden'))
 
 CH = "view == changeline.changes"
 FILE = "viewItem =~ /^changeline:file/"
@@ -325,6 +333,7 @@ LF = f"{LOGVIEW} && webviewSection == 'logFile'"
 menus['webview/context'] += [
     O(command='changeline.logFile.showDiff', when=LF, group='1_diff@1'),
     O(command='changeline.logFile.compareWithLocal', when=f"{LF} && status != 'D'", group='1_diff@2'),
+    O(command='changeline.logFile.compareBeforeWithLocal', when=f"{LF} && status != 'A' && !multiple", group='1_diff@3'),
     O(command='changeline.logFile.editSource', when=f"{LF} && status != 'D'", group='2_open@1'),
     O(command='changeline.logFile.openRepositoryVersion', when=LF, group='2_open@2'),
     O(command='changeline.logFile.annotate', when=f"{LF} && status != 'D' && !multiple", group='2_open@3'),
@@ -365,7 +374,7 @@ GIT_FILE_ITEMS = [
     ('changeline.compareWithBranch', '2_view@4', None),
     ('changeline.compareWithClipboard', '2_view@5', None),
     ('changeline.showHistory', '3_history@1', None),
-    ('changeline.showHistoryForSelection', '3_history@2', 'editorHasSelection'),
+    ('changeline.showHistoryForSelection', '3_history@2', None),
     ('changeline.showCurrentRevision', '3_history@3', None),
     ('changeline.rollbackFile', '4_rollback@1', None),
     ('changeline.addToGitignore', '4_rollback@2', None),
@@ -383,9 +392,18 @@ menus['changeline.explorerGit'] = [O(command=c, group=g) for c, g, w in GIT_FILE
 menus['editor/context'] = [O(submenu='changeline.editorGit', when='changeline.hasRepository && resourceScheme == file', group='z_changeline@1')]
 menus['explorer/context'] = [O(submenu='changeline.explorerGit', when='changeline.hasRepository', group='7_modification@9')]
 menus['editor/title/context'] = [O(submenu='changeline.editorGit', when='changeline.hasRepository && resourceScheme == file', group='z_changeline@1')]
+AN = 'changeline.annotateActive'
 menus['editor/lineNumber/context'] = [
     O(command='changeline.annotate', when='changeline.hasRepository && !changeline.annotateActive', group='navigation'),
-    O(command='changeline.annotate.close', when='changeline.annotateActive', group='navigation'),
+    O(command='changeline.annotate.close', when=AN, group='navigation'),
+    O(command='changeline.annotate.showDiff', when=AN, group='1_annotation@1'),
+    O(command='changeline.annotate.previous', when=AN, group='1_annotation@2'),
+    O(command='changeline.annotate.showInLog', when=AN, group='1_annotation@3'),
+    O(command='changeline.annotate.copyRevision', when=AN, group='1_annotation@4'),
+    O(command='changeline.annotate.openInBrowser', when=AN, group='1_annotation@5'),
+    O(command='changeline.annotate.hideRevision', when=AN, group='2_hide@1'),
+    O(command='changeline.annotate.restoreHidden', when='changeline.annotateHidden', group='2_hide@2'),
+    O(command='changeline.annotate.options', when=AN, group='3_options@1'),
 ]
 LS = "originalResourceScheme == changeline"
 menus['scm/change/title'] = [
@@ -478,6 +496,10 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.annotate.colors', setting('string', 'age', 'Background of annotations.', enum=['age', 'author', 'none'])),
     ('changeline.annotate.nameFormat', setting('string', 'full', 'How author names are shown in annotations (JetBrains "Names").', enum=['full', 'first', 'last', 'initials', 'email'])),
     ('changeline.annotate.ignoreWhitespace', setting('boolean', False, 'Ignore whitespace changes when annotating (git blame -w).')),
+    ('changeline.annotate.detectMovementsWithinFile', setting('boolean', False, 'Attribute lines moved or copied within the file to their original commit (git blame -M, *Detect Movements Within File*).')),
+    ('changeline.annotate.detectMovementsAcrossFiles', setting('boolean', False, 'Attribute lines moved or copied from other files to their original commit (git blame -C, *Detect Movements Across Files*).')),
+    ('changeline.annotate.showCommitTimestamp', setting('boolean', False, 'Show and color by the commit timestamp instead of the author timestamp (*Show Commit Timestamp*).')),
+    ('changeline.annotate.datePattern', setting('string', '', 'Date pattern of annotations, e.g. `dd.MM.yyyy` or `yy-MM-dd HH:mm` (tokens yyyy, yy, MM, M, dd, d, HH, mm). Empty: ISO date.')),
     ('changeline.saveChanges', setting('string', 'stash', 'How local changes are put aside before smart checkout, update and rebase, like *Save changes* in JetBrains IDEs.', enum=['stash', 'shelve'], enumDescriptions=['Stash', 'Shelve'])),
     ('changeline.update.method', setting('string', 'ask', 'How "Update Project" integrates incoming changes.', enum=['ask', 'merge', 'rebase', 'branchDefault'], enumDescriptions=['Ask with the Update Project dialog', 'Merge', 'Rebase', 'Use the branch configuration (pull.rebase / branch.<name>.rebase)'])),
     ('changeline.update.submodules', setting('boolean', True, 'Update submodules (`git submodule update --init --recursive`) after "Update Project".')),

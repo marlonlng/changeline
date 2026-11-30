@@ -8,17 +8,47 @@ import { config, formatDate, shortHash, showError } from './util';
 import type { CommandContext } from './commands/common';
 import { issueRules } from './issueLinks';
 import { IssueRule, linkIssues } from './shared/issueLinks';
+import { formatDatePattern } from './shared/relativeTime';
+import { openInBrowser } from './commands/history';
 
 interface Annotation {
 	repo: Repository;
 	path: string;
 	revision?: string;
+	revisionHash?: string;
+	hidden: string[];
 	lines: BlameLine[];
 	commits: Map<string, BlameCommit>;
 	rules: IssueRule[];
 }
 
-const ENABLED_COMMANDS = ['changeline.showLog', 'changeline.annotate.showDiff', 'changeline.copyText', 'changeline.annotate.previous', 'changeline.annotate.close'];
+/** What a command on an annotation line or in the annotation tooltip refers to. */
+export interface AnnotationLineArg {
+	repo: string;
+	hash: string;
+	path: string;
+	uri?: string;
+}
+
+const ENABLED_COMMANDS = [
+	'changeline.showLog',
+	'changeline.annotate.showDiff',
+	'changeline.copyText',
+	'changeline.annotate.previous',
+	'changeline.annotate.close',
+	'changeline.annotate.hideRevision',
+	'changeline.annotate.openInBrowser',
+];
+
+function blameOptions(hidden: string[]) {
+	return {
+		ignoreWhitespace: config('annotate.ignoreWhitespace', false),
+		movesWithinFile: config('annotate.detectMovementsWithinFile', false),
+		movesAcrossFiles: config('annotate.detectMovementsAcrossFiles', false),
+		ignoreRevs: hidden,
+	};
+}
+
 
 export class BlameController implements vscode.Disposable {
 	private annotations = new Map<string, Annotation>();
@@ -43,7 +73,9 @@ export class BlameController implements vscode.Disposable {
 	}
 
 	private updateContext(editor = vscode.window.activeTextEditor): void {
-		void vscode.commands.executeCommand('setContext', 'changeline.annotateActive', !!editor && this.annotations.has(editor.document.uri.toString()));
+		const a = editor && this.annotations.get(editor.document.uri.toString());
+		void vscode.commands.executeCommand('setContext', 'changeline.annotateActive', !!a);
+		void vscode.commands.executeCommand('setContext', 'changeline.annotateHidden', !!a?.hidden.length);
 	}
 
 	isActive(uri: vscode.Uri): boolean {
@@ -69,6 +101,58 @@ export class BlameController implements vscode.Disposable {
 		this.updateContext();
 	}
 
+	/** The commit annotated at a line (0-based) of an annotated document. */
+	lineCommit(uri: vscode.Uri, line: number): AnnotationLineArg | undefined {
+		const a = this.annotations.get(uri.toString());
+		const l = a?.lines.find((x) => x.line - 1 === line);
+		const c = l && a?.commits.get(l.hash);
+		return a && c && c.hash !== UNCOMMITTED_HASH ? { repo: a.repo.root, hash: c.hash, path: c.filename || a.path, uri: uri.toString() } : undefined;
+	}
+
+	/** The previous revision of the file at the commit annotated at a line, for "Annotate Previous Revision". */
+	previousOf(uri: vscode.Uri, hash: string): { hash: string; path: string } | undefined {
+		const p = this.annotations.get(uri.toString())?.commits.get(hash)?.previous;
+		return p && { hash: p.hash, path: p.filename };
+	}
+
+	hasHidden(uri: vscode.Uri): boolean {
+		return !!this.annotations.get(uri.toString())?.hidden.length;
+	}
+
+	/** JetBrains' "Hide Revision": annotates again as if the commit did not exist (git blame --ignore-rev). */
+	async hideRevision(uri: vscode.Uri, hash: string): Promise<void> {
+		const a = this.annotations.get(uri.toString());
+		if (a && !a.hidden.includes(hash)) {
+			await this.reblame(uri, { ...a, hidden: [...a.hidden, hash] });
+		}
+	}
+
+	async restoreHidden(uri: vscode.Uri): Promise<void> {
+		const a = this.annotations.get(uri.toString());
+		if (a?.hidden.length) {
+			await this.reblame(uri, { ...a, hidden: [] });
+		}
+	}
+
+	/** Annotates every annotated editor again, e.g. after the annotation options changed. */
+	async refreshAll(): Promise<void> {
+		for (const [key, a] of [...this.annotations]) {
+			await this.reblame(vscode.Uri.parse(key), a);
+		}
+	}
+
+	private async reblame(uri: vscode.Uri, a: Annotation): Promise<void> {
+		const doc = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+		try {
+			const blame = await a.repo.blame(a.path, { contents: !a.revision && doc && doc.uri.scheme === 'file' ? doc.getText() : undefined, revision: a.revision, ...blameOptions(a.hidden) });
+			this.annotations.set(uri.toString(), { ...a, lines: blame.lines, commits: blame.commits });
+			vscode.window.visibleTextEditors.filter((e) => e.document.uri.toString() === uri.toString()).forEach((e) => this.render(e));
+			this.updateContext();
+		} catch (e) {
+			await showError(e, vscode.l10n.t('Annotate failed'));
+		}
+	}
+
 	private async annotate(editor: vscode.TextEditor): Promise<void> {
 		const doc = editor.document;
 		let repo: Repository | undefined;
@@ -92,15 +176,16 @@ export class BlameController implements vscode.Disposable {
 			return;
 		}
 		try {
-			const [blame, rules] = await Promise.all([
+			const [blame, rules, revisionHash] = await Promise.all([
 				repo.blame(path, {
 					contents: !revision && doc.uri.scheme === 'file' ? doc.getText() : undefined,
 					revision,
-					ignoreWhitespace: config('annotate.ignoreWhitespace', false),
+					...blameOptions([]),
 				}),
 				issueRules(repo),
+				revision ? repo.revParse(revision).catch(() => undefined) : undefined,
 			]);
-			this.annotations.set(doc.uri.toString(), { repo, path, revision, lines: blame.lines, commits: blame.commits, rules });
+			this.annotations.set(doc.uri.toString(), { repo, path, revision, revisionHash: revisionHash ?? undefined, hidden: [], lines: blame.lines, commits: blame.commits, rules });
 			for (const e of vscode.window.visibleTextEditors) {
 				if (e.document === doc) {
 					this.render(e);
@@ -125,7 +210,7 @@ export class BlameController implements vscode.Disposable {
 		this.timers.set(key, setTimeout(async () => {
 			this.timers.delete(key);
 			try {
-				const blame = await a.repo.blame(a.path, { contents: doc.getText(), ignoreWhitespace: config('annotate.ignoreWhitespace', false) });
+				const blame = await a.repo.blame(a.path, { contents: doc.getText(), ...blameOptions(a.hidden) });
 				this.annotations.set(key, { ...a, lines: blame.lines, commits: blame.commits });
 				vscode.window.visibleTextEditors.filter((e) => e.document === doc).forEach((e) => this.render(e));
 			} catch {
@@ -142,8 +227,11 @@ export class BlameController implements vscode.Disposable {
 		const showDate = config('annotate.showDate', true);
 		const showHash = config('annotate.showCommitHash', false);
 		const colorMode = config<'age' | 'author' | 'none'>('annotate.colors', 'age');
+		const commitTime = config('annotate.showCommitTimestamp', false);
+		const datePattern = config('annotate.datePattern', '');
+		const time = (c: BlameCommit) => (commitTime ? c.committerTime : c.authorTime);
 		const dark = vscode.window.activeColorTheme.kind !== vscode.ColorThemeKind.Light && vscode.window.activeColorTheme.kind !== vscode.ColorThemeKind.HighContrastLight;
-		const times = [...a.commits.values()].filter((c) => c.hash !== UNCOMMITTED_HASH).map((c) => c.authorTime).sort((x, y) => x - y);
+		const times = [...a.commits.values()].filter((c) => c.hash !== UNCOMMITTED_HASH).map(time).sort((x, y) => x - y);
 		const oldest = times[0] ?? 0;
 		const newest = times[times.length - 1] ?? 1;
 		const authors = [...new Set([...a.commits.values()].map((c) => c.author))];
@@ -158,7 +246,7 @@ export class BlameController implements vscode.Disposable {
 					parts.push(c.hash.slice(0, 8));
 				}
 				if (showDate) {
-					parts.push(formatDate(c.authorTime).slice(0, 10));
+					parts.push(datePattern.trim() ? formatDatePattern(time(c), datePattern) : formatDate(time(c)).slice(0, 10));
 				}
 				if (showAuthor) {
 					parts.push(formatName(c.author, c.authorMail));
@@ -182,13 +270,14 @@ export class BlameController implements vscode.Disposable {
 			previous = line.hash;
 			let bg: string | undefined;
 			if (colorMode === 'age' && commit.hash !== UNCOMMITTED_HASH) {
-				const ratio = newest === oldest ? 1 : (commit.authorTime - oldest) / (newest - oldest);
+				const ratio = newest === oldest ? 1 : (time(commit) - oldest) / (newest - oldest);
 				bg = dark ? `rgba(104, 151, 187, ${(0.06 + ratio * 0.3).toFixed(3)})` : `rgba(70, 120, 200, ${(0.05 + ratio * 0.22).toFixed(3)})`;
 			} else if (colorMode === 'author') {
 				const hue = (authors.indexOf(commit.author) * 67) % 360;
 				bg = `hsla(${hue}, 55%, ${dark ? 40 : 70}%, 0.28)`;
 			}
 			const text = first ? pad(texts.get(line.hash) ?? '', width) : pad('', width);
+			const ofRevision = !!a.revisionHash && commit.hash === a.revisionHash;
 			decorations.push({
 				range: new vscode.Range(idx, 0, idx, 0),
 				hoverMessage: this.hover(a, commit),
@@ -200,7 +289,7 @@ export class BlameController implements vscode.Disposable {
 						backgroundColor: bg,
 						margin: '0 12px 0 0',
 						fontStyle: 'normal',
-						fontWeight: 'normal',
+						fontWeight: ofRevision ? 'bold' : 'normal',
 						textDecoration: 'none; font-family: var(--vscode-editor-font-family); padding-left: 4px; box-sizing: content-box',
 					},
 				},
@@ -219,15 +308,19 @@ export class BlameController implements vscode.Disposable {
 		}
 		const args = (x: unknown) => encodeURIComponent(JSON.stringify(x));
 		md.appendMarkdown(`$(git-commit) \`${shortHash(c.hash)}\` **${escapeMd(c.author)}** ${c.authorMail ? `<${escapeMd(c.authorMail)}>` : ''}  \n`);
-		md.appendMarkdown(`${new Date(c.authorTime * 1000).toLocaleString()}\n\n`);
+		md.appendMarkdown(`${new Date(c.authorTime * 1000).toLocaleString()}${c.committerTime !== c.authorTime ? ` · ${vscode.l10n.t('committed {0}', new Date(c.committerTime * 1000).toLocaleString())}` : ''}\n\n`);
 		md.appendMarkdown(`${linkIssues(c.summary, a.rules).map((p) => (p.url ? `[${escapeMd(p.text)}](${p.url})` : escapeMd(p.text))).join('')}\n\n---\n\n`);
+		const line = { repo: a.repo.root, hash: c.hash, path: c.filename };
+		const link = (icon: string, label: string, command: string, arg?: unknown) => `[$(${icon}) ${escapeMd(label)}](command:${command}${arg === undefined ? '' : `?${args([arg])}`})`;
 		md.appendMarkdown(
 			[
-				`[$(history) Show in Git Log](command:changeline.showLog?${args([{ repo: a.repo.root, hash: c.hash }])})`,
-				`[$(diff) Show Diff](command:changeline.annotate.showDiff?${args([{ repo: a.repo.root, hash: c.hash, path: c.filename }])})`,
-				`[$(copy) Copy Revision](command:changeline.copyText?${args([c.hash])})`,
-				c.previous ? `[$(arrow-left) Annotate Previous Revision](command:changeline.annotate.previous?${args([{ repo: a.repo.root, hash: c.previous.hash, path: c.previous.filename }])})` : '',
-				`[$(close) Close Annotations](command:changeline.annotate.close)`,
+				link('history', vscode.l10n.t('Show in Git Log'), 'changeline.showLog', { repo: a.repo.root, hash: c.hash }),
+				link('diff', vscode.l10n.t('Show Diff'), 'changeline.annotate.showDiff', line),
+				link('copy', vscode.l10n.t('Copy Revision'), 'changeline.copyText', c.hash),
+				c.previous ? link('arrow-left', vscode.l10n.t('Annotate Previous Revision'), 'changeline.annotate.previous', { repo: a.repo.root, hash: c.previous.hash, path: c.previous.filename }) : '',
+				link('link-external', vscode.l10n.t('Open in Browser'), 'changeline.annotate.openInBrowser', line),
+				link('eye-closed', vscode.l10n.t('Hide Revision'), 'changeline.annotate.hideRevision', line),
+				link('close', vscode.l10n.t('Close Annotations'), 'changeline.annotate.close'),
 			].filter(Boolean).join(' · '),
 		);
 		return md;
@@ -282,9 +375,53 @@ export function registerAnnotateCommands(ctx: CommandContext, blame: BlameContro
 			blame.close(editor.document.uri);
 		}
 	});
-	ctx.register('changeline.annotate.showDiff', async (arg: { repo: string; hash: string; path: string }) => {
-		const repo = services().repos.getByRoot(arg.repo);
-		if (!repo) {
+	const lineArg = (arg: unknown): AnnotationLineArg | undefined => {
+		if (arg && typeof arg === 'object' && 'lineNumber' in arg && 'uri' in arg) {
+			const a = arg as { lineNumber: number; uri: vscode.Uri };
+			return blame.lineCommit(a.uri, a.lineNumber - 1);
+		}
+		return arg as AnnotationLineArg | undefined;
+	};
+	const editorUri = (arg: unknown): vscode.Uri | undefined =>
+		arg && typeof arg === 'object' && 'uri' in arg && (arg as { uri: unknown }).uri instanceof vscode.Uri ? (arg as { uri: vscode.Uri }).uri : vscode.window.activeTextEditor?.document.uri;
+	ctx.register('changeline.annotate.showInLog', async (arg?: unknown) => {
+		const l = lineArg(arg);
+		if (l) {
+			await vscode.commands.executeCommand('changeline.showLog', { repo: l.repo, hash: l.hash });
+		}
+	});
+	ctx.register('changeline.annotate.copyRevision', async (arg?: unknown) => {
+		const l = lineArg(arg);
+		if (l) {
+			await vscode.env.clipboard.writeText(l.hash);
+			vscode.window.setStatusBarMessage(vscode.l10n.t('$(copy) Copied to clipboard'), 3000);
+		}
+	});
+	ctx.register('changeline.annotate.openInBrowser', async (arg?: unknown) => {
+		const l = lineArg(arg);
+		const repo = l && services().repos.getByRoot(l.repo);
+		if (l && repo) {
+			await openInBrowser(repo, 'commit', l.hash);
+		}
+	});
+	ctx.register('changeline.annotate.hideRevision', async (arg?: unknown) => {
+		const l = lineArg(arg);
+		const uri = editorUri(arg);
+		if (l && uri) {
+			await blame.hideRevision(uri, l.hash);
+		}
+	});
+	ctx.register('changeline.annotate.restoreHidden', async (arg?: unknown) => {
+		const uri = editorUri(arg);
+		if (uri) {
+			await blame.restoreHidden(uri);
+		}
+	});
+	ctx.register('changeline.annotate.options', () => annotationOptions(blame));
+	ctx.register('changeline.annotate.showDiff', async (raw?: unknown) => {
+		const arg = lineArg(raw);
+		const repo = arg && services().repos.getByRoot(arg.repo);
+		if (!arg || !repo) {
 			return;
 		}
 		const c = await repo.getCommit(arg.hash);
@@ -292,9 +429,14 @@ export function registerAnnotateCommands(ctx: CommandContext, blame: BlameContro
 		const index = Math.max(0, files.findIndex((f) => f.path === arg.path));
 		await openDiff({ targets: files.map((f) => commitFileTarget(repo, c, f)), index });
 	});
-	ctx.register('changeline.annotate.previous', async (arg: { repo: string; hash: string; path: string }) => {
-		const repo = services().repos.getByRoot(arg.repo);
-		if (!repo) {
+	ctx.register('changeline.annotate.previous', async (raw?: unknown) => {
+		let arg = lineArg(raw);
+		if (arg && raw && typeof raw === 'object' && 'lineNumber' in raw) {
+			const prev = blame.previousOf((raw as unknown as { uri: vscode.Uri }).uri, arg.hash);
+			arg = prev && { ...arg, hash: prev.hash, path: prev.path };
+		}
+		const repo = arg && services().repos.getByRoot(arg.repo);
+		if (!arg || !repo) {
 			return;
 		}
 		const editor = await vscode.window.showTextDocument(toGitUri(repo, arg.hash, arg.path), { preview: false });
@@ -302,4 +444,57 @@ export function registerAnnotateCommands(ctx: CommandContext, blame: BlameContro
 			await blame.toggle(editor);
 		}
 	});
+}
+
+/**
+ * The annotation gutter's View, Names, Options and Colors menus of JetBrains IDEs as one picker: choosing an entry
+ * switches it and keeps the picker open.
+ */
+async function annotationOptions(blame: BlameController): Promise<void> {
+	const qp = vscode.window.createQuickPick<vscode.QuickPickItem & { run?: () => Thenable<void> }>();
+	qp.title = vscode.l10n.t('Annotation Options');
+	const cfg = () => vscode.workspace.getConfiguration('changeline.annotate');
+	const set = (key: string, value: unknown) => cfg().update(key, value, vscode.ConfigurationTarget.Global);
+	const toggle = (key: string, fallback: boolean, label: string, reblame = false) => ({
+		label: `${cfg().get(key, fallback) ? '$(check)' : '$(blank)'} ${label}`,
+		run: async () => {
+			await set(key, !cfg().get(key, fallback));
+			if (reblame) {
+				await blame.refreshAll();
+			}
+		},
+	});
+	const choice = (key: string, fallback: string, value: string, label: string) => ({ label: `${cfg().get(key, fallback) === value ? '$(check)' : '$(blank)'} ${label}`, run: () => set(key, value) });
+	const separator = (label: string) => ({ label, kind: vscode.QuickPickItemKind.Separator });
+	const items = () => [
+		separator(vscode.l10n.t('View')),
+		toggle('showAuthor', true, vscode.l10n.t('Author')),
+		toggle('showDate', true, vscode.l10n.t('Date')),
+		toggle('showCommitHash', false, vscode.l10n.t('Commit Hash')),
+		toggle('showCommitTimestamp', false, vscode.l10n.t('Show Commit Timestamp')),
+		separator(vscode.l10n.t('Names')),
+		choice('nameFormat', 'full', 'full', vscode.l10n.t('Full Name')),
+		choice('nameFormat', 'full', 'first', vscode.l10n.t('First Name')),
+		choice('nameFormat', 'full', 'last', vscode.l10n.t('Last Name')),
+		choice('nameFormat', 'full', 'initials', vscode.l10n.t('Initials')),
+		choice('nameFormat', 'full', 'email', vscode.l10n.t('Email')),
+		separator(vscode.l10n.t('Options')),
+		toggle('ignoreWhitespace', false, vscode.l10n.t('Ignore Whitespaces'), true),
+		toggle('detectMovementsWithinFile', false, vscode.l10n.t('Detect Movements Within File'), true),
+		toggle('detectMovementsAcrossFiles', false, vscode.l10n.t('Detect Movements Across Files'), true),
+		separator(vscode.l10n.t('Colors')),
+		choice('colors', 'age', 'age', vscode.l10n.t('Order')),
+		choice('colors', 'age', 'author', vscode.l10n.t('Author')),
+		choice('colors', 'age', 'none', vscode.l10n.t('Hide')),
+	];
+	qp.items = items();
+	qp.onDidAccept(async () => {
+		const picked = qp.selectedItems[0];
+		const index = qp.items.indexOf(picked);
+		await picked?.run?.();
+		qp.items = items();
+		qp.activeItems = [qp.items[index]].filter(Boolean);
+	});
+	qp.onDidHide(() => qp.dispose());
+	qp.show();
 }

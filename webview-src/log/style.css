@@ -299,13 +299,20 @@ body {
 
 .commit-row .author,
 .commit-row .date,
-.commit-row .hash {
+.commit-row .hash,
+.commit-row .td.path {
 	color: var(--jg-muted);
+}
+
+.commit-row .td.path {
+	direction: rtl;
+	text-align: left;
 }
 
 .commit-row.selected .author,
 .commit-row.selected .date,
-.commit-row.selected .hash {
+.commit-row.selected .hash,
+.commit-row.selected .td.path {
 	color: inherit;
 }
 

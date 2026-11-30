@@ -285,6 +285,12 @@ export class LogController implements vscode.Disposable {
 				if (q.follow || q.lineRange) {
 					commits = commits.map((c, i) => ({ ...c, parents: commits[i + 1] ? [commits[i + 1].hash] : [] }));
 				}
+				if (q.follow && this.scope.path) {
+					const scopePath = this.scope.path;
+					const history = await repo.fileHistory(scopePath, { skip: p.skip, limit: p.limit }).catch(() => []);
+					const paths = new Map(history.map((h) => [h.hash, h.files[0]?.path ?? scopePath]));
+					commits = commits.map((c) => ({ ...c, path: paths.get(c.hash) }));
+				}
 				return { commits, hasMore: commits.length >= p.limit };
 			},
 			details: async (p: { hashes: string[]; parentIndex?: number; root?: string }) => {

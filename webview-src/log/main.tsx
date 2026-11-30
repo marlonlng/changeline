@@ -536,7 +536,8 @@ function App() {
 	const showRootCol = allRepos && opts.rootNames;
 	const compact = centerWidth < 640;
 	const rootStrip = allRepos && !showRootCol;
-	const gridCols = `${showRootCol ? '110px ' : rootStrip ? '4px ' : ''}minmax(0, 1fr)${showAuthor ? ` ${opts.colAuthor}px` : ''}${showDate ? ` ${opts.colDate}px` : ''}${showHashCol ? ` ${opts.colHash}px` : ''}`;
+	const showPathCol = new Set(commits.map((c) => c.path).filter(Boolean)).size > 1;
+	const gridCols = `${showRootCol ? '110px ' : rootStrip ? '4px ' : ''}minmax(0, 1fr)${showPathCol ? ' minmax(80px, 0.6fr)' : ''}${showAuthor ? ` ${opts.colAuthor}px` : ''}${showDate ? ` ${opts.colDate}px` : ''}${showHashCol ? ` ${opts.colHash}px` : ''}`;
 	const branchLabel = filters.branches?.length ? filters.branches.join(', ') : undefined;
 
 	const labelsOf = (rowLabels: RefLabel[] | undefined) =>
@@ -689,6 +690,7 @@ function App() {
 						{showRootCol && <div class="th">{t('Repository')}</div>}
 						{rootStrip && <div class="th root-strip" />}
 						<div class="th">{t('Subject')}</div>
+						{showPathCol && <div class="th">{t('Path')}</div>}
 						{showAuthor && (
 							<div class="th">
 								<span class="resizer" onMouseDown={colResize('colAuthor') as any} />
@@ -769,6 +771,7 @@ function App() {
 											)}
 											{!opts.refsLeft && labelsOf(rowLabels)}
 										</div>
+										{showPathCol && <div class="td path" title={c.path}>{c.path}</div>}
 										{showAuthor && <div class="td author">{c.author}</div>}
 										{showDate && <div class="td date">{formatDate(opts.commitTimestamp ? c.commitDate : c.authorDate, opts.dateFormat)}</div>}
 										{showHashCol && <div class="td hash">{c.hash.slice(0, 8)}</div>}

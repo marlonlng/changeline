@@ -125,6 +125,36 @@ test('annotate decorates the editor', async () => {
 	assert.equal(api._test.blame.isActive(editor.document.uri), false);
 });
 
+test('annotate gutter: commands per line, hide and restore a revision, blame options', async () => {
+	const repo = mainRepo();
+	const first = await commitFile('ann.txt', 'alpha\nbeta\ngamma\n', 'ann first');
+	const second = await commitFile('ann.txt', 'alpha\nBETA\ngamma\n', 'ann second');
+	const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(path.join(ws, 'ann.txt')));
+	const uri = editor.document.uri;
+	const blame = api._test.blame;
+	try {
+		await vscode.commands.executeCommand('changeline.annotate');
+		await waitFor(() => blame.lineCommit(uri, 1)?.hash === second, 'line 2 annotated with the second commit');
+		await vscode.commands.executeCommand('changeline.annotate.copyRevision', { lineNumber: 2, uri });
+		assert.equal(await vscode.env.clipboard.readText(), second);
+		await vscode.commands.executeCommand('changeline.annotate.hideRevision', { lineNumber: 2, uri });
+		await waitFor(() => blame.lineCommit(uri, 1)?.hash === first, 'hidden revision skipped (git blame --ignore-rev)');
+		assert.equal(blame.hasHidden(uri), true);
+		await vscode.commands.executeCommand('changeline.annotate.restoreHidden', { lineNumber: 2, uri });
+		await waitFor(() => blame.lineCommit(uri, 1)?.hash === second, 'hidden revisions restored');
+		await setting('annotate.detectMovementsWithinFile', true);
+		await setting('annotate.detectMovementsAcrossFiles', true);
+		await blame.refreshAll();
+		assert.equal(blame.lineCommit(uri, 1)?.hash, second, 'blame with -M and -C still works');
+	} finally {
+		await setting('annotate.detectMovementsWithinFile', undefined);
+		await setting('annotate.detectMovementsAcrossFiles', undefined);
+		await vscode.commands.executeCommand('changeline.annotate.close');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await repo.refresh();
+	}
+});
+
 test('partial changelists: chunks of one file in two changelists are committed separately', async () => {
 	const services = api._test.services;
 	const s = services();

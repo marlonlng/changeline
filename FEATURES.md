@@ -74,7 +74,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | Commit details, changed files tree, merge commit parent selection | Right pane | V, H |
 | Show Diff Preview next to the changed files | Log toolbar | V |
 | Commit context menu (cherry-pick, revert, reset, undo, edit message, fixup, squash into, squash commits, drop, interactive rebase from here, push up to here, new branch / tag, checkout revision, show repository at revision, compare with local, create patch, copy revision, go to parent / child, open in browser) | Right-click on a commit; dialogs open as overlay in the log | I (operations), E, V (menu context of the rows, edit message overlay, reset quick pick), H, S 14 |
-| Changed file context menu (show diff, compare with local, edit source, open repository version, revert / cherry-pick selected changes, history up to here, Get, annotate revision, open in browser) | Right-click on a file | E |
+| Changed file context menu (show diff, compare with local, compare before with local, edit source, open repository version, revert / cherry-pick selected changes, history up to here, Get, annotate revision, open in browser) | Right-click on a file | E |
 | New Log tab | Log toolbar (+), branch → Show in New Log Tab | E |
 | Console | *Show Git Console* | E |
 
@@ -99,8 +99,8 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | Worktrees (2026.1): Checkout in New Worktree, worktrees listed in the branches popup and opened in a new window | Branches popup, log branches pane | I (worktree add / list) |
 | Commit File / Rollback on files and folders from the explorer and editor | Explorer / editor → Git | E, W |
 | Credentials: HTTPS username / password, SSH passphrase | VS Code input boxes via askpass | I |
-| Annotate with Git Blame (age / author colors, name format, annotate previous revision) | Editor gutter | E, S 06 |
-| Show History (file, folder), History for Selection, Show Current Revision, Compare with Revision / Branch (files and folders) | Editor / explorer → Git | I |
+| Annotate with Git Blame (age / author colors, name format, annotate previous revision; per line Show Diff, Show in Git Log, Copy Revision, Open in Browser, Hide Revision / Restore Hidden Revisions; options Ignore Whitespaces, Detect Movements Within File / Across Files, Show Commit Timestamp, date pattern; lines of the annotated revision in bold) | Editor gutter and its context menu, *Annotation Options...* | E, S 06 |
+| Show History (file, folder; path column after renames; Show Diff of two selected revisions), History for Selection (selection or current line), Show Current Revision, Compare with Revision / Branch (files and folders) | Editor / explorer → Git | I, V |
 | VCS Operations popup (⌥\`) | Command | V, S 05 |
 
 ## GitHub / GitLab
@@ -120,7 +120,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 
 ## Platforms
 
-All suites run in GitHub Actions on every push (`.github/workflows/ci.yml`): 82 unit and integration tests (including the two checks against the real GitHub and GitLab APIs and the completeness check of the German translation), 26 end-to-end tests through commands, 22 end-to-end tests in the real UI and 2 end-to-end tests with the German display language. The end-to-end tests run with an isolated Git configuration (`GIT_CONFIG_GLOBAL`) and lay VS Code out at a fixed 1280 × 800, so the machine's settings and screen cannot change the results.
+All suites run in GitHub Actions on every push (`.github/workflows/ci.yml`): 83 unit and integration tests (including the two checks against the real GitHub and GitLab APIs and the completeness check of the German translation), 27 end-to-end tests through commands, 23 end-to-end tests in the real UI and 2 end-to-end tests with the German display language. The end-to-end tests run with an isolated Git configuration (`GIT_CONFIG_GLOBAL`) and lay VS Code out at a fixed 1280 × 800, so the machine's settings and screen cannot change the results.
 
 - **Windows (windows-latest):** all suites pass (2026-10-26). The SSH passphrase test is skipped there, because it starts `ssh-agent` on a Unix socket. The path logic (drive letter case, backslashes against git's forward slashes, UNC paths, named pipe for askpass, script paths for Git for Windows' `sh`) is additionally unit-tested with `path.win32` on every platform. Day-to-day use on a Windows desktop has not happened yet.
 - **macOS (macos-latest and locally):** all suites pass locally (2026-11-26), plus the screenshot run.

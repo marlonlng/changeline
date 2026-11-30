@@ -12,6 +12,8 @@ export interface CommitInfo {
 	parents: string[];
 	/** Repository of the commit in a log that shows several repositories. */
 	root?: string;
+	/** Path of the file at this commit in a file history that follows renames. */
+	path?: string;
 	author: string;
 	authorEmail: string;
 	authorDate: number;

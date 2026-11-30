@@ -572,10 +572,19 @@ export class Repository {
 		return out.stdout.split('\0').filter(Boolean);
 	}
 
-	async blame(relPath: string, opts: { contents?: string; revision?: string; ignoreWhitespace?: boolean } = {}): Promise<ReturnType<typeof P.parseBlamePorcelain>> {
+	async blame(relPath: string, opts: { contents?: string; revision?: string; ignoreWhitespace?: boolean; movesWithinFile?: boolean; movesAcrossFiles?: boolean; ignoreRevs?: string[] } = {}): Promise<ReturnType<typeof P.parseBlamePorcelain>> {
 		const args = ['blame', '--porcelain'];
 		if (opts.ignoreWhitespace) {
 			args.push('-w');
+		}
+		if (opts.movesWithinFile) {
+			args.push('-M');
+		}
+		if (opts.movesAcrossFiles) {
+			args.push('-C');
+		}
+		for (const rev of opts.ignoreRevs ?? []) {
+			args.push('--ignore-rev', rev);
 		}
 		if (opts.contents !== undefined) {
 			args.push('--contents', '-');

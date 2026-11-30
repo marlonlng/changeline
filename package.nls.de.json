@@ -276,5 +276,16 @@
 	"config.branches.groupByPrefix": "Branches mit Präfix (`feature/…`) im Branches-Popup in Ordnern gruppieren, wie *Group by Prefix* in JetBrains-IDEs.",
 	"config.saveChanges": "Wie lokale Änderungen vor Smart Checkout, Update und Rebase beiseitegelegt werden, wie *Save changes* in JetBrains-IDEs.",
 	"config.saveChanges.stash": "Stash",
-	"config.saveChanges.shelve": "Shelf"
+	"config.saveChanges.shelve": "Shelf",
+	"command.annotate.showInLog": "Im Git Log anzeigen",
+	"command.annotate.copyRevision": "Revision kopieren",
+	"command.annotate.openInBrowser": "Im Browser öffnen",
+	"command.annotate.hideRevision": "Revision ausblenden",
+	"command.annotate.restoreHidden": "Ausgeblendete Revisionen wiederherstellen",
+	"command.annotate.options": "Annotate-Optionen...",
+	"config.annotate.detectMovementsWithinFile": "Innerhalb der Datei verschobene oder kopierte Zeilen ihrem ursprünglichen Commit zuordnen (git blame -M, *Detect Movements Within File*).",
+	"config.annotate.detectMovementsAcrossFiles": "Aus anderen Dateien verschobene oder kopierte Zeilen ihrem ursprünglichen Commit zuordnen (git blame -C, *Detect Movements Across Files*).",
+	"config.annotate.showCommitTimestamp": "Den Commit-Zeitstempel statt des Autor-Zeitstempels anzeigen und zum Einfärben verwenden (*Show Commit Timestamp*).",
+	"config.annotate.datePattern": "Datumsmuster der Annotationen, z. B. `dd.MM.yyyy` oder `yy-MM-dd HH:mm` (Platzhalter yyyy, yy, MM, M, dd, d, HH, mm). Leer: ISO-Datum.",
+	"command.logFile.compareBeforeWithLocal": "Vorherige Version mit lokaler vergleichen"
 }

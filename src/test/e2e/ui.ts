@@ -496,6 +496,29 @@ test('log: graph, labels, details, merge parents, text filter, highlight, collap
 	assert.equal(ctx.hash, featureTip);
 });
 
+test('file history: path column after a rename, Show Diff of two selected revisions, compare before with local', async () => {
+	const r = repo();
+	await commitFile('hist-old.txt', 'v1\n', 'hist one');
+	await r.run(['mv', 'hist-old.txt', 'hist-new.txt']);
+	await r.commit({ message: 'hist rename' });
+	await commitFile('hist-new.txt', 'v2\n', 'hist two');
+	const one = (await r.run(['rev-parse', 'HEAD~2'])).stdout.trim();
+	await vscode.commands.executeCommand('changeline.showHistory', vscode.Uri.file(path.join(ws, 'hist-new.txt')));
+	const h = await webview(/^History: hist-new\.txt/);
+	await h.waitFor(`document.querySelectorAll('.commit-row').length === 3`, 'three revisions');
+	await h.waitFor(`[...document.querySelectorAll('.commit-row .td.path')].some((e) => e.textContent === 'hist-old.txt')`, 'path column shows the old name');
+	await h.clickText('.commit-row .text', 'hist two');
+	await h.eval(`[...document.querySelectorAll('.commit-row')].find((e) => e.textContent.includes('hist one')).dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true, ctrlKey: true }))`);
+	await h.waitFor(`document.querySelectorAll('.commit-row.selected').length === 2`, 'two revisions selected');
+	await new Promise((res) => setTimeout(res, 400));
+	const logId = JSON.parse(await h.eval<string>(`document.querySelector('.commit-row.selected').dataset.vscodeContext`)).logId;
+	await vscode.commands.executeCommand('changeline.log.showDiff', { logId });
+	const d = await webview('Diff: hist-new.txt');
+	await d.waitFor(`document.querySelector('.titles .title.l')?.textContent.includes(${JSON.stringify(one.slice(0, 7))})`, 'the older selected revision on the left');
+	await d.waitFor(`document.querySelectorAll('.pane.r .ch').length === 1`, 'one change between the two revisions');
+	await closeAll();
+});
+
 test('log: all repositories in one log with a root column', async () => {
 	const nested = path.join(ws, 'nested-repo');
 	fs.mkdirSync(nested, { recursive: true });

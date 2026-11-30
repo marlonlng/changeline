@@ -889,6 +889,12 @@
 				"icon": "$(git-compare)"
 			},
 			{
+				"command": "changeline.logFile.compareBeforeWithLocal",
+				"title": "%command.logFile.compareBeforeWithLocal%",
+				"category": "Changeline Log",
+				"icon": "$(git-compare)"
+			},
+			{
 				"command": "changeline.logFile.openRepositoryVersion",
 				"title": "%command.logFile.openRepositoryVersion%",
 				"category": "Changeline Log",
@@ -1050,6 +1056,37 @@
 				"command": "changeline.annotate.previous",
 				"title": "%command.annotate.previous%",
 				"category": "Changeline"
+			},
+			{
+				"command": "changeline.annotate.showInLog",
+				"title": "%command.annotate.showInLog%",
+				"category": "Changeline"
+			},
+			{
+				"command": "changeline.annotate.copyRevision",
+				"title": "%command.annotate.copyRevision%",
+				"category": "Changeline"
+			},
+			{
+				"command": "changeline.annotate.openInBrowser",
+				"title": "%command.annotate.openInBrowser%",
+				"category": "Changeline"
+			},
+			{
+				"command": "changeline.annotate.hideRevision",
+				"title": "%command.annotate.hideRevision%",
+				"category": "Changeline"
+			},
+			{
+				"command": "changeline.annotate.restoreHidden",
+				"title": "%command.annotate.restoreHidden%",
+				"category": "Changeline"
+			},
+			{
+				"command": "changeline.annotate.options",
+				"title": "%command.annotate.options%",
+				"category": "Changeline",
+				"icon": "$(settings-gear)"
 			},
 			{
 				"command": "changeline.pr.addComment",
@@ -1349,6 +1386,10 @@
 					"when": "false"
 				},
 				{
+					"command": "changeline.logFile.compareBeforeWithLocal",
+					"when": "false"
+				},
+				{
 					"command": "changeline.logFile.openRepositoryVersion",
 					"when": "false"
 				},
@@ -1473,6 +1514,22 @@
 					"when": "false"
 				},
 				{
+					"command": "changeline.annotate.showInLog",
+					"when": "false"
+				},
+				{
+					"command": "changeline.annotate.copyRevision",
+					"when": "false"
+				},
+				{
+					"command": "changeline.annotate.openInBrowser",
+					"when": "false"
+				},
+				{
+					"command": "changeline.annotate.hideRevision",
+					"when": "false"
+				},
+				{
 					"command": "changeline.pr.addComment",
 					"when": "false"
 				},
@@ -1519,6 +1576,10 @@
 				{
 					"command": "changeline.annotate.close",
 					"when": "changeline.annotateActive"
+				},
+				{
+					"command": "changeline.annotate.restoreHidden",
+					"when": "changeline.annotateHidden"
 				}
 			],
 			"view/title": [
@@ -2032,6 +2093,11 @@
 					"group": "1_diff@2"
 				},
 				{
+					"command": "changeline.logFile.compareBeforeWithLocal",
+					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'logFile' && status != 'A' && !multiple",
+					"group": "1_diff@3"
+				},
+				{
 					"command": "changeline.logFile.editSource",
 					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'logFile' && status != 'D'",
 					"group": "2_open@1"
@@ -2202,8 +2268,7 @@
 				},
 				{
 					"command": "changeline.showHistoryForSelection",
-					"group": "3_history@2",
-					"when": "editorHasSelection"
+					"group": "3_history@2"
 				},
 				{
 					"command": "changeline.showCurrentRevision",
@@ -2359,6 +2424,46 @@
 					"command": "changeline.annotate.close",
 					"when": "changeline.annotateActive",
 					"group": "navigation"
+				},
+				{
+					"command": "changeline.annotate.showDiff",
+					"when": "changeline.annotateActive",
+					"group": "1_annotation@1"
+				},
+				{
+					"command": "changeline.annotate.previous",
+					"when": "changeline.annotateActive",
+					"group": "1_annotation@2"
+				},
+				{
+					"command": "changeline.annotate.showInLog",
+					"when": "changeline.annotateActive",
+					"group": "1_annotation@3"
+				},
+				{
+					"command": "changeline.annotate.copyRevision",
+					"when": "changeline.annotateActive",
+					"group": "1_annotation@4"
+				},
+				{
+					"command": "changeline.annotate.openInBrowser",
+					"when": "changeline.annotateActive",
+					"group": "1_annotation@5"
+				},
+				{
+					"command": "changeline.annotate.hideRevision",
+					"when": "changeline.annotateActive",
+					"group": "2_hide@1"
+				},
+				{
+					"command": "changeline.annotate.restoreHidden",
+					"when": "changeline.annotateHidden",
+					"group": "2_hide@2"
+				},
+				{
+					"command": "changeline.annotate.options",
+					"when": "changeline.annotateActive",
+					"group": "3_options@1"
 				}
 			],
 			"scm/change/title": [
@@ -2788,6 +2893,26 @@
 					"type": "boolean",
 					"default": false,
 					"markdownDescription": "%config.annotate.ignoreWhitespace%"
+				},
+				"changeline.annotate.detectMovementsWithinFile": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.annotate.detectMovementsWithinFile%"
+				},
+				"changeline.annotate.detectMovementsAcrossFiles": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.annotate.detectMovementsAcrossFiles%"
+				},
+				"changeline.annotate.showCommitTimestamp": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.annotate.showCommitTimestamp%"
+				},
+				"changeline.annotate.datePattern": {
+					"type": "string",
+					"default": "",
+					"markdownDescription": "%config.annotate.datePattern%"
 				},
 				"changeline.saveChanges": {
 					"type": "string",

@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { relativeTime } from '../../shared/relativeTime';
+import { formatDatePattern, relativeTime } from '../../shared/relativeTime';
 
 const now = Date.UTC(2026, 0, 31, 12, 0, 0);
 const ago = (seconds: number) => new Date(now - seconds * 1000);
@@ -23,4 +23,10 @@ test('relativeTime: formats in German', () => {
 	assert.equal(relativeTime(ago(3 * 3600), 'de', '', now), 'vor 3 Stunden');
 	assert.equal(relativeTime(ago(86400), 'de', '', now), 'gestern');
 	assert.equal(relativeTime(ago(2 * 86400), 'de', '', now), 'vorgestern');
+});
+
+test('formatDatePattern: JetBrains-like tokens', () => {
+	const t = new Date(2026, 2, 7, 9, 5).getTime() / 1000;
+	assert.equal(formatDatePattern(t, 'dd.MM.yyyy'), '07.03.2026');
+	assert.equal(formatDatePattern(t, 'd.M.yy HH:mm'), '7.3.26 09:05');
 });
