@@ -182,7 +182,9 @@ export async function updateProject(repos: readonly Repository[]): Promise<void>
 	const files = changed.reduce((n, s) => n + s.files, 0);
 	const commits = changed.reduce((n, s) => n + s.commits, 0);
 	const paths = config<string[]>('update.filterPaths', []).filter((p) => p.trim());
-	const choice = await vscode.window.showInformationMessage(vscode.l10n.t('{0} updated in {1}', plural(files, '{0} file', '{0} files'), plural(commits, '{0} commit', '{0} commits')), vscode.l10n.t('View Commits'), vscode.l10n.t('Show Files'));
+	const choice = config('update.showUpdateInfo', false)
+		? vscode.l10n.t('View Commits')
+		: await vscode.window.showInformationMessage(vscode.l10n.t('{0} updated in {1}', plural(files, '{0} file', '{0} files'), plural(commits, '{0} commit', '{0} commits')), vscode.l10n.t('View Commits'), vscode.l10n.t('Show Files'));
 	for (const s of choice ? changed : []) {
 		const title = changed.length > 1 ? vscode.l10n.t('Update Info: {0}', s.repo.name) : vscode.l10n.t('Updated');
 		if (choice === vscode.l10n.t('View Commits')) {

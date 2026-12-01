@@ -340,6 +340,7 @@
 	"config.update.submodules": "Update submodules (`git submodule update --init --recursive`) after \"Update Project\".",
 	"config.branches.showRecent": "Show the recently checked out branches in the branches popup (*Show Recent Branches*).",
 	"config.branches.showTags": "Show tags in the branches popup (*Show Tags*).",
+	"config.update.showUpdateInfo": "Open the commits of an Update Project right away instead of offering them in a notification (*Automatically open the 'Update info' tab*).",
 	"config.update.checkIncoming": "Mark branches with commits on the remote that are not fetched yet in the branches popup, using `git ls-remote` (*Check remote for incoming changes*).",
 	"config.branches.nameCleanupSymbol": "Character that replaces spaces in new branch names (*Branch name cleanup symbol*).",
 	"config.branches.restoreWorkspace": "Restore workspace on branch switching like JetBrains IDEs: the editors open on a branch are closed when another branch is checked out and opened again when the branch is checked out again.",

@@ -408,5 +408,6 @@
 	"command.worktree.prune": "Worktrees bereinigen",
 	"command.worktree.refresh": "Aktualisieren",
 	"view.worktrees": "Worktrees",
-	"view.worktrees.contextualTitle": "Git"
+	"view.worktrees.contextualTitle": "Git",
+	"config.update.showUpdateInfo": "Die Commits eines Update Project sofort öffnen, statt sie in einer Benachrichtigung anzubieten (*Automatically open the 'Update info' tab*)."
 }

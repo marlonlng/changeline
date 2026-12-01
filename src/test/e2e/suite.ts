@@ -2246,6 +2246,86 @@ test('Worktrees tab: worktrees listed, lock and unlock, delete', async () => {
 	}
 });
 
+test('update: Update info opened right away, branch of another worktree fast-forwarded there, Create Worktree options', async () => {
+	const repo = mainRepo();
+	const os = await import('os');
+	const base = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-upd2-'));
+	const bare = path.join(base, 'remote.git');
+	const other = path.join(base, 'other');
+	const wt = path.join(base, 'wt');
+	const wt2 = path.join(base, 'wt2');
+	const original = repo.state.branch!;
+	await repo.run(['init', '--bare', '-q', bare]);
+	await repo.addRemote('upd2', bare);
+	const restore = stubWindow({ info: () => undefined, warning: () => undefined });
+	try {
+		await repo.run(['push', '-q', 'upd2', `HEAD:refs/heads/${original}`, 'HEAD:refs/heads/wt-upd']);
+		await repo.run(['fetch', '-q', 'upd2']);
+		await repo.run(['branch', '--set-upstream-to', `upd2/${original}`, original]);
+		await repo.run(['branch', 'wt-upd', 'upd2/wt-upd']);
+		await repo.run(['branch', '--set-upstream-to', 'upd2/wt-upd', 'wt-upd']);
+		await repo.run(['worktree', 'add', '-q', wt, 'wt-upd']);
+		await api._test.services().git.exec(base, ['clone', '-q', bare, other]);
+		await api._test.services().git.exec(other, ['checkout', '-q', 'wt-upd']);
+		fs.writeFileSync(path.join(other, 'remote-wt.txt'), 'remote\n');
+		await api._test.services().git.exec(other, ['add', 'remote-wt.txt']);
+		await api._test.services().git.exec(other, ['-c', 'user.name=Remote', '-c', 'user.email=r@example.com', 'commit', '-q', '-m', 'remote change for the worktree branch']);
+		await api._test.services().git.exec(other, ['checkout', '-q', original]);
+		fs.writeFileSync(path.join(other, 'remote-main.txt'), 'remote\n');
+		await api._test.services().git.exec(other, ['add', 'remote-main.txt']);
+		await api._test.services().git.exec(other, ['-c', 'user.name=Remote', '-c', 'user.email=r@example.com', 'commit', '-q', '-m', 'remote change for main']);
+		await api._test.services().git.exec(other, ['push', '-q', 'origin', original, 'wt-upd']);
+		await repo.run(['fetch', '-q', 'upd2']);
+		await repo.refresh();
+		await repo.getRefs();
+
+		await vscode.commands.executeCommand('changeline.showLog');
+		const c = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+		await vscode.commands.executeCommand('changeline.logBranch.update', { logId: c.id, ref: 'wt-upd', refType: 'head' });
+		await waitFor(async () => (await api._test.services().git.exec(wt, ['log', '-1', '--format=%s'])).stdout.trim() === 'remote change for the worktree branch', 'the branch was fast-forwarded in its worktree');
+
+		await setting('update.method', 'merge');
+		await setting('update.showUpdateInfo', true);
+		await vscode.commands.executeCommand('changeline.updateProject', repo);
+		await waitFor(() => hasTab('Updated'), 'Update info opened without asking', 20000);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+
+		fs.writeFileSync(path.join(ws, '.worktreeinclude'), '.env.wt\n');
+		fs.writeFileSync(path.join(ws, '.env.wt'), 'secret\n');
+		fs.appendFileSync(path.join(ws, '.git', 'info', 'exclude'), '\n.env.wt\n.worktreeinclude\n');
+		let offered: string[] = [];
+		api._test.setDialogResponder((spec) => {
+			if (spec.title !== 'Create Worktree') {
+				return undefined;
+			}
+			offered = (spec.fields.find((f) => f.id === 'ref') as { options: { label: string }[] }).options.map((o) => o.label);
+			return { button: 'ok', values: { ref: original, createBranch: true, branch: 'wt-dialog', dir: wt2, copyIncludes: false, runScript: false } };
+		});
+		await repo.run(['tag', 'wt-tag']);
+		await repo.getRefs();
+		await vscode.commands.executeCommand('changeline.worktree.new', { type: 'repo', repo });
+		assert.ok(offered.some((l) => l.startsWith('wt-tag')), 'tags can be the source of a worktree');
+		assert.ok(fs.existsSync(wt2), 'worktree created');
+		assert.ok(!fs.existsSync(path.join(wt2, '.env.wt')), 'the files of .worktreeinclude are not copied when the option is off');
+	} finally {
+		restore();
+		api._test.setDialogResponder(undefined);
+		await setting('update.method', undefined);
+		await setting('update.showUpdateInfo', undefined);
+		await repo.run(['branch', '--unset-upstream', original]).catch(() => undefined);
+		for (const dir of [wt, wt2]) {
+			await repo.run(['worktree', 'remove', '--force', dir]).catch(() => undefined);
+		}
+		await repo.run(['branch', '-D', 'wt-upd', 'wt-dialog']).catch(() => undefined);
+		await repo.run(['tag', '-d', 'wt-tag']).catch(() => undefined);
+		await repo.removeRemote('upd2').catch(() => undefined);
+		fs.rmSync(path.join(ws, '.worktreeinclude'), { force: true });
+		fs.rmSync(path.join(ws, '.env.wt'), { force: true });
+		await repo.refresh();
+		fs.rmSync(base, { recursive: true, force: true });
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

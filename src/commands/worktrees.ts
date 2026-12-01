@@ -10,14 +10,18 @@ import { CommandContext, confirm, resolveRepo } from './common';
 
 /** Create Worktree dialog; started for a branch of the branches popup, the branch is checked out in the new worktree. */
 export async function newWorktree(repo: Repository, ref?: string, local = false): Promise<void> {
-	const branches = repo.refs.filter((r) => r.type !== 'tag');
+	const branches = repo.refs;
+	const includes = await repo.worktreeIncludes().catch(() => []);
+	const script = config('worktrees.setupScript', '').trim();
 	const result = await showDialog({
 		title: vscode.l10n.t('Create Worktree'),
 		fields: [
-			{ id: 'ref', type: 'combo', label: vscode.l10n.t('Branch or revision:'), value: ref, options: branches.map((b) => ({ value: b.shortName, label: b.shortName })), required: true, focus: !ref },
+			{ id: 'ref', type: 'combo', label: vscode.l10n.t('Branch, tag or revision:'), value: ref, options: branches.map((b) => ({ value: b.type === 'tag' ? `refs/tags/${b.shortName}` : b.shortName, label: b.type === 'tag' ? `${b.shortName} (${vscode.l10n.t('tag')})` : b.shortName })), required: true, focus: !ref },
 			{ id: 'createBranch', type: 'checkbox', label: vscode.l10n.t('Create a new branch'), value: !local },
 			{ id: 'branch', type: 'text', label: vscode.l10n.t('New branch name:'), visibleWhen: 'createBranch', value: ref && !local ? ref.replace(/^[^/]+\//, '') : undefined },
 			{ id: 'dir', type: 'text', label: vscode.l10n.t('Directory:'), value: path.join(path.dirname(repo.root), `${repo.name}-${(ref ?? 'worktree').replace(/[^\w.-]+/g, '-')}`), required: true, focus: !!ref },
+			{ id: 'copyIncludes', type: 'checkbox', label: includes.length ? vscode.l10n.t('Copy files listed in .worktreeinclude ({0})', includes.length) : vscode.l10n.t('Copy files listed in .worktreeinclude (none found)'), value: includes.length > 0 },
+			{ id: 'runScript', type: 'checkbox', label: script ? vscode.l10n.t('Run setup script: {0}', script) : vscode.l10n.t('Run setup script (set changeline.worktrees.setupScript)'), value: !!script },
 		],
 		okLabel: vscode.l10n.t('Create'),
 		width: 620,
@@ -32,15 +36,14 @@ export async function newWorktree(repo: Repository, ref?: string, local = false)
 	const dir = String(v.dir).trim();
 	const newBranch = v.createBranch ? String(v.branch ?? '').trim() || undefined : undefined;
 	await repo.addWorktree(dir, String(v.ref).trim(), newBranch);
-	for (const rel of await repo.worktreeIncludes().catch(() => [])) {
+	for (const rel of v.copyIncludes === false ? [] : includes) {
 		const target = path.join(dir, rel);
 		if (!fs.existsSync(target)) {
 			await fs.promises.mkdir(path.dirname(target), { recursive: true });
 			await fs.promises.copyFile(repo.absolutePath(rel), target).catch(() => undefined);
 		}
 	}
-	const script = config('worktrees.setupScript', '').trim();
-	if (script) {
+	if (script && v.runScript !== false) {
 		const terminal = vscode.window.createTerminal({ name: vscode.l10n.t('Worktree setup'), cwd: dir });
 		terminal.show(true);
 		terminal.sendText(script);

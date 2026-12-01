@@ -765,6 +765,26 @@ async function updateBranch(repo: Repository, ref: RefInfo): Promise<void> {
 	}
 	const [remote, ...rest] = ref.upstream!.split('/');
 	const remoteBranch = rest.join('/');
+	const elsewhere = (await repo.listWorktrees().catch(() => [])).find((w) => w.branch === ref.shortName);
+	if (elsewhere) {
+		const updated = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Updating {0}...', ref.shortName) }, async () => {
+			await repo.fetch(remote);
+			return services().git.exec(elsewhere.path, ['merge', '--ff-only', ref.upstream!], { log: true }).then(
+				() => true,
+				() => false,
+			);
+		});
+		await repo.refresh();
+		if (updated) {
+			void vscode.window.showInformationMessage(vscode.l10n.t('Updated {0} in the worktree {1}', ref.shortName, elsewhere.path));
+		} else {
+			const open = vscode.l10n.t('Open Worktree');
+			if ((await vscode.window.showWarningMessage(vscode.l10n.t('\'{0}\' is checked out in the worktree {1} and cannot be fast-forwarded there. Open the worktree and update it.', ref.shortName, elsewhere.path), open)) === open) {
+				await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(elsewhere.path), true);
+			}
+		}
+		return;
+	}
 	await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Updating {0}...', ref.shortName) }, async () => {
 		await repo.fetch(remote, { refspec: `${remoteBranch}:${ref.shortName}` }).catch(async (e) => {
 			if (e instanceof GitError && /non-fast-forward|rejected/.test(e.stderr)) {

@@ -463,7 +463,6 @@
 	"Import failed": "Import fehlgeschlagen",
 	"Base": "Basis",
 	"Create Worktree": "Worktree erstellen",
-	"Branch or revision:": "Branch oder Revision:",
 	"Create a new branch": "Neuen Branch erstellen",
 	"Created worktree in {0}.": "Worktree in {0} erstellt.",
 	"Remove Worktree": "Worktree entfernen",
@@ -1401,5 +1400,14 @@
 	"main worktree": "Haupt-Worktree",
 	"locked": "gesperrt",
 	"prunable": "bereinigbar",
-	"Opened in this window": "In diesem Fenster geöffnet"
+	"Opened in this window": "In diesem Fenster geöffnet",
+	"Updated {0} in the worktree {1}": "{0} im Worktree {1} aktualisiert",
+	"Open Worktree": "Worktree öffnen",
+	"'{0}' is checked out in the worktree {1} and cannot be fast-forwarded there. Open the worktree and update it.": "'{0}' ist im Worktree {1} ausgecheckt und kann dort nicht vorgespult werden. Öffnen Sie den Worktree und aktualisieren Sie ihn.",
+	"Branch, tag or revision:": "Branch, Tag oder Revision:",
+	"tag": "Tag",
+	"Copy files listed in .worktreeinclude ({0})": "In .worktreeinclude aufgeführte Dateien kopieren ({0})",
+	"Copy files listed in .worktreeinclude (none found)": "In .worktreeinclude aufgeführte Dateien kopieren (keine gefunden)",
+	"Run setup script: {0}": "Setup-Skript ausführen: {0}",
+	"Run setup script (set changeline.worktrees.setupScript)": "Setup-Skript ausführen (changeline.worktrees.setupScript setzen)"
 }

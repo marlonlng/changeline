@@ -3799,6 +3799,11 @@
 					"default": true,
 					"markdownDescription": "%config.branches.showTags%"
 				},
+				"changeline.update.showUpdateInfo": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.update.showUpdateInfo%"
+				},
 				"changeline.update.checkIncoming": {
 					"type": "boolean",
 					"default": false,

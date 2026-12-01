@@ -628,6 +628,7 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.update.submodules', setting('boolean', True, 'Update submodules (`git submodule update --init --recursive`) after "Update Project".')),
     ('changeline.branches.showRecent', setting('boolean', True, 'Show the recently checked out branches in the branches popup (*Show Recent Branches*).')),
     ('changeline.branches.showTags', setting('boolean', True, 'Show tags in the branches popup (*Show Tags*).')),
+    ('changeline.update.showUpdateInfo', setting('boolean', False, 'Open the commits of an Update Project right away instead of offering them in a notification (*Automatically open the \'Update info\' tab*).')),
     ('changeline.update.checkIncoming', setting('boolean', False, 'Mark branches with commits on the remote that are not fetched yet in the branches popup, using `git ls-remote` (*Check remote for incoming changes*).')),
     ('changeline.branches.nameCleanupSymbol', setting('string', '_', 'Character that replaces spaces in new branch names (*Branch name cleanup symbol*).')),
     ('changeline.branches.restoreWorkspace', setting('boolean', True, 'Restore workspace on branch switching like JetBrains IDEs: the editors open on a branch are closed when another branch is checked out and opened again when the branch is checked out again.')),
