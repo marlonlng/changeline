@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import { GitError } from '../git/gitCli';
 import type { OperationOutcome, Repository } from '../git/repository';
 import { services } from '../services';
+import { encodeText, PATCH_ENCODINGS, PatchEncoding } from '../shared/encoding';
 import { rebasePatch, reversePatch } from '../shared/patch';
 import { config, plural, safe, showError } from '../util';
 import { LogController } from '../views/logController';
@@ -247,6 +248,7 @@ export async function savePatch(content: string, defaultName: string, root?: str
 			{ id: 'target', type: 'radio', label: '', value: 'file', options: [{ value: 'file', label: vscode.l10n.t('Save to File...') }, { value: 'clip', label: vscode.l10n.t('Copy to Clipboard') }] },
 			...(root ? [{ id: 'base', type: 'text' as const, label: vscode.l10n.t('Base path:'), value: root }] : []),
 			{ id: 'reverse', type: 'checkbox', label: vscode.l10n.t('Reverse patch'), value: false },
+			{ id: 'encoding', type: 'combo', label: vscode.l10n.t('Encoding:'), value: 'UTF-8', options: PATCH_ENCODINGS.map((e) => ({ value: e, label: e })), visibleWhen: 'target=file' },
 		],
 		okLabel: vscode.l10n.t('Create'),
 		width: 560,
@@ -270,7 +272,8 @@ export async function savePatch(content: string, defaultName: string, root?: str
 	const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
 	const uri = await vscode.window.showSaveDialog({ defaultUri: folder ? vscode.Uri.joinPath(folder, defaultName) : undefined, filters: { Patch: ['patch', 'diff'] } });
 	if (uri) {
-		await fs.promises.writeFile(uri.fsPath, content, 'utf8');
+		const encoding = (PATCH_ENCODINGS as readonly string[]).includes(String(result.values.encoding)) ? (result.values.encoding as PatchEncoding) : 'UTF-8';
+		await fs.promises.writeFile(uri.fsPath, encodeText(content, encoding));
 		const after = config<'ask' | 'reveal' | 'nothing'>('patch.afterCreate', 'ask');
 		if (after === 'reveal') {
 			await vscode.commands.executeCommand('revealFileInOS', uri);
@@ -281,6 +284,25 @@ export async function savePatch(content: string, defaultName: string, root?: str
 			}
 		}
 	}
+}
+
+/**
+ * The notification after a log action rewrote the history (edit message, squash, drop), with JetBrains' Undo: it
+ * resets the branch to where it was, as long as nothing changed since.
+ */
+export async function notifyWithUndo(repo: Repository, message: string, before: string | undefined): Promise<void> {
+	const after = await repo.revParse('HEAD');
+	const undo = vscode.l10n.t('Undo');
+	const choice = await vscode.window.showInformationMessage(message, ...(before && after && before !== after ? [undo] : []));
+	if (choice !== undo || !before) {
+		return;
+	}
+	if ((await repo.revParse('HEAD')) !== after || repo.state.operation !== 'none') {
+		void vscode.window.showWarningMessage(vscode.l10n.t('The branch changed since, so this cannot be undone.'));
+		return;
+	}
+	await repo.runOp(['reset', '--keep', before]);
+	await repo.refresh();
 }
 
 export function describeFiles(n: number): string {

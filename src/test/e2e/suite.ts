@@ -2519,6 +2519,59 @@ test('accounts, gist of several files, GitLab snippet and Share Project with an 
 	}
 });
 
+test('Create Patch saves the patch file in the chosen encoding', async () => {
+	const repo = mainRepo();
+	const os = await import('os');
+	await commitFile('enc.txt', 'plain\n', 'encoding base');
+	fs.writeFileSync(repo.absolutePath('enc.txt'), 'größer\n');
+	await repo.refresh();
+	const node = await waitFor(() => api._test.changesView.allFiles().find((f) => f.change.path === 'enc.txt'), 'enc.txt changed');
+	const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-enc-')), 'enc.patch');
+	const w = vscode.window as any;
+	const save = w.showSaveDialog;
+	w.showSaveDialog = async () => vscode.Uri.file(out);
+	api._test.setDialogResponder((spec) => (spec.title === 'Create Patch' ? { button: 'ok', values: { target: 'file', base: repo.root, reverse: false, encoding: 'UTF-16LE' } } : undefined));
+	const restore = stubWindow({ info: () => undefined });
+	try {
+		await vscode.commands.executeCommand('changeline.changes.createPatch', node, [node]);
+		const bytes = fs.readFileSync(out);
+		assert.equal(bytes.toString('utf16le').includes('+größer'), true, 'patch written as UTF-16LE');
+		assert.equal(bytes.includes(Buffer.from('größer', 'utf8')), false);
+	} finally {
+		restore();
+		w.showSaveDialog = save;
+		api._test.setDialogResponder(undefined);
+		await repo.restore(['enc.txt']);
+		await repo.refresh();
+		fs.rmSync(path.dirname(out), { recursive: true, force: true });
+	}
+});
+
+test('Undo in the notification after dropping a commit and after editing a message', async () => {
+	const repo = mainRepo();
+	await commitFile('undo-a.txt', 'a\n', 'undo keep');
+	const dropped = await commitFile('undo-b.txt', 'b\n', 'undo drop me');
+	await vscode.commands.executeCommand('changeline.showLog');
+	const c = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+	c.setSelection([]);
+	const asked: string[] = [];
+	const restore = stubWindow({ warning: (_m, items) => items.find((i) => i === 'Drop') ?? items[0], info: (m, items) => (asked.push(m), items.find((i) => i === 'Undo')) });
+	try {
+		await vscode.commands.executeCommand('changeline.log.dropCommits', { logId: c.id, hash: dropped });
+		await waitFor(() => asked.includes('Dropped commit "undo drop me".'), 'drop notification');
+		await waitFor(async () => (await repo.revParse('HEAD')) === dropped, 'Undo brought the dropped commit back');
+		api._test.setDialogResponder((spec) => (spec.title.startsWith('Edit Commit Message') ? { button: 'ok', values: { message: 'undo drop me, edited' } } : undefined));
+		await vscode.commands.executeCommand('changeline.log.editMessage', { logId: c.id, hash: dropped });
+		await waitFor(() => asked.includes('Commit message changed.'), 'edit notification');
+		await waitFor(async () => (await repo.revParse('HEAD')) === dropped, 'Undo restored the old message');
+		assert.equal((await repo.getCommit('HEAD')).subject, 'undo drop me');
+	} finally {
+		restore();
+		api._test.setDialogResponder(undefined);
+		await repo.refresh();
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

@@ -19,7 +19,7 @@ import { matchBranch, PushPanel } from '../webviews/pushPanel';
 import { RebasePanel } from '../webviews/rebasePanel';
 import { branchActions, newBranch, newTag, resetDialog } from './branches';
 import { automaticChangelist, selectTargetChangelist } from './changelistPicker';
-import { CommandContext, confirm, handleOutcome, resolveRepo, savePatch, uriOf, withSmartStash } from './common';
+import { CommandContext, confirm, handleOutcome, notifyWithUndo, resolveRepo, savePatch, uriOf, withSmartStash } from './common';
 
 /** A log in an editor tab (file history, update info, ...). */
 export function openLogPanel(scope: LogScope, title: string): void {
@@ -107,10 +107,10 @@ export async function editCommitMessage(repo: Repository, hash: string): Promise
 	const message = String(result.values.message);
 	if (isHead) {
 		await repo.amendMessage(message);
-		void vscode.window.showInformationMessage(vscode.l10n.t('Commit message changed.'));
+		void notifyWithUndo(repo, vscode.l10n.t('Commit message changed.'), c.hash);
 		return;
 	}
-	await RebasePanel.show({ repo, base: check.base, commits: await commitsBetween(repo, check.base), preset: { [c.hash]: { action: 'reword', message } }, silent: true });
+	await RebasePanel.show({ repo, base: check.base, commits: await commitsBetween(repo, check.base), preset: { [c.hash]: { action: 'reword', message } }, silent: true, doneMessage: vscode.l10n.t('Commit message changed.') });
 }
 
 /** Whether one of the commits is on a remote branch that `changeline.push.protectedBranches` protects. */
@@ -641,7 +641,7 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		const reordered = [...others.slice(0, firstIdx), ...sel2, ...others.slice(firstIdx)];
 		const preset: Record<string, { action: 'pick' | 'squash'; message?: string }> = {};
 		sel2.forEach((c, i) => (preset[c.hash] = i === 0 ? { action: 'pick' } : { action: 'squash', message: i === sel2.length - 1 ? String(result.values.message) : undefined }));
-		await RebasePanel.show({ repo, base: check.base, commits: [...reordered].reverse(), preset, silent: true });
+		await RebasePanel.show({ repo, base: check.base, commits: [...reordered].reverse(), preset, silent: true, doneMessage: vscode.l10n.t('Squashed {0} commits.', sel2.length) });
 	});
 	ctx.register('changeline.log.dropCommits', async (arg?: LogArg) => {
 		const sel = await selectedCommits(arg);
@@ -657,7 +657,7 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 			return;
 		}
 		const preset = Object.fromEntries(commits.map((c) => [c.hash, { action: 'drop' as const }]));
-		await RebasePanel.show({ repo, base: check.base, commits: await commitsBetween(repo, check.base), preset, silent: true });
+		await RebasePanel.show({ repo, base: check.base, commits: await commitsBetween(repo, check.base), preset, silent: true, doneMessage: commits.length === 1 ? vscode.l10n.t('Dropped commit "{0}".', commits[0].subject) : vscode.l10n.t('Dropped {0} commits.', commits.length) });
 	});
 	ctx.register('changeline.log.interactiveRebase', async (arg?: LogArg) => {
 		const sel = await selectedCommits(arg);

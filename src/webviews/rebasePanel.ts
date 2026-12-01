@@ -3,12 +3,14 @@ import type { RebaseTodoEntry, Repository } from '../git/repository';
 import { services } from '../services';
 import type { CommitInfo } from '../shared/types';
 import { config, showError } from '../util';
-import { saveLocalChanges } from '../commands/common';
+import { notifyWithUndo, saveLocalChanges } from '../commands/common';
 import { commitFileTarget, openDiff } from '../diff';
 import { RpcHandlers, WebviewPanelBase } from './host';
 
 export interface RebaseRequest {
 	repo: Repository;
+	/** The notification when the rebase is done (offers Undo). */
+	doneMessage?: string;
 	base?: string;
 	/** Rebase the commits after `base` onto another commit (Rebase dialog with --interactive). */
 	onto?: string;
@@ -17,7 +19,8 @@ export interface RebaseRequest {
 	silent?: boolean;
 }
 
-export async function runInteractiveRebase(repo: Repository, base: string | undefined, entries: RebaseTodoEntry[], onto?: string): Promise<boolean> {
+export async function runInteractiveRebase(repo: Repository, base: string | undefined, entries: RebaseTodoEntry[], onto?: string, doneMessage?: string): Promise<boolean> {
+	const before = repo.state.head;
 	const shelve = config<'stash' | 'shelve'>('saveChanges', 'stash') === 'shelve';
 	if (repo.state.changes.length || repo.state.staged.length) {
 		const go = shelve ? vscode.l10n.t('Shelve and Rebase') : vscode.l10n.t('Stash and Rebase');
@@ -48,7 +51,7 @@ export async function runInteractiveRebase(repo: Repository, base: string | unde
 			}
 			return true;
 		}
-		void vscode.window.showInformationMessage(vscode.l10n.t('Rebase completed successfully.'));
+		void notifyWithUndo(repo, doneMessage ?? vscode.l10n.t('Rebase completed successfully.'), before);
 		return true;
 	} catch (e) {
 		await showError(e, vscode.l10n.t('Rebase failed'));
@@ -71,7 +74,7 @@ export class RebasePanel extends WebviewPanelBase {
 				action: req.preset![c.hash]?.action ?? 'pick',
 				message: req.preset![c.hash]?.message,
 			}));
-			await runInteractiveRebase(req.repo, req.base, entries, req.onto);
+			await runInteractiveRebase(req.repo, req.base, entries, req.onto, req.doneMessage);
 			return;
 		}
 		new RebasePanel(req);

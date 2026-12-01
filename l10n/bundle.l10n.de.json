@@ -1459,5 +1459,10 @@
 	"Accept": "Übernehmen",
 	"Append": "Anhängen",
 	"Compare with Clipboard": "Mit Zwischenablage vergleichen",
-	"Switch to Three-Side Viewer": "Zur Drei-Seiten-Ansicht wechseln"
+	"Switch to Three-Side Viewer": "Zur Drei-Seiten-Ansicht wechseln",
+	"Encoding:": "Kodierung:",
+	"The branch changed since, so this cannot be undone.": "Der Branch hat sich seitdem geändert, das lässt sich nicht mehr rückgängig machen.",
+	"Squashed {0} commits.": "{0} Commits zusammengeführt.",
+	"Dropped commit \"{0}\".": "Commit „{0}“ verworfen.",
+	"Dropped {0} commits.": "{0} Commits verworfen."
 }
