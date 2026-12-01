@@ -419,8 +419,8 @@ export class DiffPanel extends WebviewPanelBase {
 					void vscode.env.openExternal(vscode.Uri.parse(p.url));
 				}
 			},
-			applySuggestion: async (p: { id: string }) => {
-				await this.target.review?.applySuggestion?.(p.id);
+			applySuggestion: async (p: { id: string; commit?: boolean }) => {
+				await this.target.review?.applySuggestion?.(p.id, p.commit);
 			},
 			refresh: () => this.data(),
 			showHistory: () => vscode.commands.executeCommand('changeline.showHistory', vscode.Uri.file(this.target.repo.absolutePath(this.target.path))),

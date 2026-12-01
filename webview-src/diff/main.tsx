@@ -398,7 +398,7 @@ function App() {
 			}
 			const suggest = entry.closest('[data-suggest]') as HTMLElement | null;
 			if (suggest) {
-				void act('applySuggestion', { id: suggest.dataset.suggest });
+				void act('applySuggestion', { id: suggest.dataset.suggest, commit: suggest.dataset.commit === '1' });
 				return;
 			}
 			const reply = entry.closest('[data-reply]') as HTMLElement | null;
@@ -684,6 +684,19 @@ function App() {
 								}}
 							/>
 							<div class="composer-buttons">
+								{composer.side === 'RIGHT' && !composer.inReplyTo && model && (
+									<button
+										class="jg-btn"
+										title={t('Insert a suggested change of the commented lines')}
+										onClick={() => {
+											const lines = model.newLines.slice((composer.startLine ?? composer.line) - 1, composer.line).map((l) => l.replace(/\r?\n$/, ''));
+											const block = '```suggestion\n' + lines.join('\n') + '\n```\n';
+											setComposer({ ...composer, text: composer.text ? `${composer.text.replace(/\n*$/, '\n')}${block}` : block });
+										}}
+									>
+										<Icon name="lightbulb" /> {t('Insert Suggestion')}
+									</button>
+								)}
 								<button class="jg-btn" onClick={() => setComposer(null)}>
 									{t('Cancel')}
 								</button>

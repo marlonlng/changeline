@@ -1471,5 +1471,17 @@
 	"'{0}' is already checked out in the worktree {1}.": "'{0}' ist bereits im Worktree {1} ausgecheckt.",
 	"#{0} is already checked out in the worktree {1}.": "#{0} ist bereits im Worktree {1} ausgecheckt.",
 	"Delete the Worktree": "Worktree löschen",
-	"The review of #{0} is submitted. Delete its worktree {1} and close this window?": "Das Review von #{0} ist abgeschickt. Seinen Worktree {1} löschen und dieses Fenster schließen?"
+	"The review of #{0} is submitted. Delete its worktree {1} and close this window?": "Das Review von #{0} ist abgeschickt. Seinen Worktree {1} löschen und dieses Fenster schließen?",
+	"Remember": "Merken",
+	"Remember the password for {0}?": "Passwort für {0} merken?",
+	"Use Token...": "Token verwenden...",
+	"{0} does not exist locally. Check out the request to edit it.": "{0} gibt es lokal nicht. Checken Sie den Request aus, um die Datei zu bearbeiten.",
+	"Edit Source (F4)": "Quelle bearbeiten (F4)",
+	"Mark as Viewed": "Als angesehen markieren",
+	"Mark as Not Viewed": "Als nicht angesehen markieren",
+	"Commit Suggestion": "Vorschlag committen",
+	"Apply suggestion from code review": "Apply suggestion from code review",
+	"Committed the suggestion to {0}.": "Vorschlag für {0} committet.",
+	"Insert a suggested change of the commented lines": "Eine vorgeschlagene Änderung der kommentierten Zeilen einfügen",
+	"Insert Suggestion": "Vorschlag einfügen"
 }

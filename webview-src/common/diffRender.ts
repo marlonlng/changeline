@@ -51,7 +51,10 @@ export function threadHtml(item: Threads, side: 'LEFT' | 'RIGHT', from: number, 
 			const items = comments
 				.map((c) => {
 					const badge = c.pending ? `<span class="badge pending">${escapeHtml(t('Pending'))}</span> ` : '';
-					const suggestion = !c.pending && /```suggestion\b/.test(c.body) ? `<button class="jg-link apply-suggestion" data-suggest="${escapeHtml(c.id)}">${escapeHtml(t('Apply Suggestion'))}</button>` : '';
+					const suggestion =
+						!c.pending && /```suggestion\b/.test(c.body)
+							? `<button class="jg-link apply-suggestion" data-suggest="${escapeHtml(c.id)}">${escapeHtml(t('Apply Suggestion'))}</button> <button class="jg-link apply-suggestion" data-suggest="${escapeHtml(c.id)}" data-commit="1">${escapeHtml(t('Commit Suggestion'))}</button>`
+							: '';
 					return `<div class="cmt${c.pending ? ' pending' : ''}"><div class="cmt-head"><b>${escapeHtml(c.author)}</b> ${badge}<span class="cmt-meta">${escapeHtml(t('line {0}', c.line))} · ${escapeHtml(new Date(c.createdAt).toLocaleString(language))}</span></div><div class="cmt-body">${md.render(c.body)}</div>${suggestion}</div>`;
 				})
 				.join('');

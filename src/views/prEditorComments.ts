@@ -12,6 +12,14 @@ export interface PrEditorReview {
 	reload: () => Promise<void>;
 	/** Login of the signed in user: own comments can be edited and deleted. */
 	me?: string;
+	applySuggestion?: (commentId: string, commit: boolean) => Promise<void>;
+}
+
+const EMOJI: Record<string, string> = { '+1': '👍', '-1': '👎', laugh: '😄', hooray: '🎉', confused: '😕', heart: '❤️', rocket: '🚀', eyes: '👀' };
+
+/** An emoji as the icon of a comment reaction. */
+function emojiIcon(emoji: string): vscode.Uri {
+	return vscode.Uri.parse(`data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><text x="0" y="13" font-size="13">${emoji}</text></svg>`)}`);
 }
 
 /** A review comment shown in the editor, with the timeline item it stands for. */
@@ -48,7 +56,13 @@ export class PrEditorComments implements vscode.Disposable {
 		for (const [id, items] of byThread) {
 			const first = items[0];
 			const thread = controller.createCommentThread(this.uri(first.path!), this.lineRange(first.line!), []);
-			thread.comments = items.map((c) => ({ ...this.comment(c.author?.login ?? '', c.body ?? '', c.createdAt), item: c, thread, contextValue: review.me && c.author?.login === review.me ? 'changeline-own' : undefined }));
+			thread.comments = items.map((c) => ({
+				...this.comment(c.author?.login ?? '', c.body ?? '', c.createdAt),
+				item: c,
+				thread,
+				reactions: Object.entries(EMOJI).map(([key, label]) => ({ label, iconPath: emojiIcon(label), count: c.reactions?.[key] ?? 0, authorHasReacted: false })),
+				contextValue: [review.me && c.author?.login === review.me ? 'changeline-own' : '', /```suggestion\b/.test(c.body ?? '') ? 'changeline-suggestion' : ''].filter(Boolean).join(';') || undefined,
+			}));
 			thread.canReply = true;
 			thread.contextValue = first.resolved ? 'changeline-resolved' : first.resolved === false ? 'changeline-unresolved' : 'changeline-thread';
 			if (first.resolved !== undefined) {
@@ -139,9 +153,26 @@ export class PrEditorComments implements vscode.Disposable {
 		this.controller?.dispose();
 	}
 
+	/** Apply Suggestion (and commit it) from a review comment in the editor. */
+	async applySuggestion(comment: PrEditorComment, commit: boolean): Promise<void> {
+		const r = this.review;
+		if (r?.applySuggestion && comment.item) {
+			await r.applySuggestion(comment.item.id, commit);
+		}
+	}
+
 	private ensureController(): vscode.CommentController {
 		if (!this.controller) {
 			this.controller = vscode.comments.createCommentController('changeline.pr', vscode.l10n.t('Pull Request'));
+			this.controller.reactionHandler = async (comment: vscode.Comment, reaction: vscode.CommentReaction) => {
+				const r = this.review;
+				const item = (comment as PrEditorComment).item;
+				const key = Object.entries(EMOJI).find(([, label]) => label === reaction.label)?.[0];
+				if (r && item && key) {
+					await r.provider.react(r.n, item, key);
+					await r.reload();
+				}
+			};
 			this.controller.options = { placeHolder: vscode.l10n.t('Leave a comment'), prompt: vscode.l10n.t('Comment on the pull request') };
 			this.controller.commentingRangeProvider = {
 				provideCommentingRanges: (doc) => {

@@ -21,10 +21,21 @@ export function errorMessage(e: unknown): string {
 
 export async function showError(e: unknown, prefix?: string): Promise<void> {
 	const msg = errorMessage(e);
-	const choice = await vscode.window.showErrorMessage(prefix ? `${prefix}: ${msg}` : msg, vscode.l10n.t('Show Console'));
+	const authHost = authFailureHook?.(msg);
+	const token = vscode.l10n.t('Use Token...');
+	const choice = await vscode.window.showErrorMessage(prefix ? `${prefix}: ${msg}` : msg, ...(authHost ? [token] : []), vscode.l10n.t('Show Console'));
 	if (choice === vscode.l10n.t('Show Console')) {
 		void vscode.commands.executeCommand('changeline.showConsole');
+	} else if (choice === token) {
+		void vscode.commands.executeCommand('changeline.accounts');
 	}
+}
+
+let authFailureHook: ((message: string) => string | undefined) | undefined;
+
+/** Recognizes failed authentications in error messages (JetBrains then offers "Use Token"); returns the host. */
+export function onAuthenticationFailure(hook: (message: string) => string | undefined): void {
+	authFailureHook = hook;
 }
 
 /** Wraps a command handler so that errors end up in a notification. */

@@ -1432,6 +1432,18 @@
 				"icon": "$(edit)"
 			},
 			{
+				"command": "changeline.pr.applySuggestion",
+				"title": "%command.pr.applySuggestion%",
+				"category": "Changeline",
+				"icon": "$(lightbulb)"
+			},
+			{
+				"command": "changeline.pr.commitSuggestion",
+				"title": "%command.pr.commitSuggestion%",
+				"category": "Changeline",
+				"icon": "$(git-commit)"
+			},
+			{
 				"command": "changeline.pr.toggleReviewMode",
 				"title": "%command.pr.toggleReviewMode%",
 				"category": "Changeline",
@@ -2050,6 +2062,14 @@
 				},
 				{
 					"command": "changeline.pr.editComment",
+					"when": "false"
+				},
+				{
+					"command": "changeline.pr.applySuggestion",
+					"when": "false"
+				},
+				{
+					"command": "changeline.pr.commitSuggestion",
 					"when": "false"
 				},
 				{
@@ -3271,13 +3291,23 @@
 			"comments/comment/title": [
 				{
 					"command": "changeline.pr.editComment",
-					"when": "commentController == changeline.pr && comment == changeline-own",
+					"when": "commentController == changeline.pr && comment =~ /changeline-own/",
 					"group": "inline@1"
 				},
 				{
 					"command": "changeline.pr.deleteComment",
-					"when": "commentController == changeline.pr && comment == changeline-own",
+					"when": "commentController == changeline.pr && comment =~ /changeline-own/",
 					"group": "inline@2"
+				},
+				{
+					"command": "changeline.pr.applySuggestion",
+					"when": "commentController == changeline.pr && comment =~ /changeline-suggestion/",
+					"group": "inline@3"
+				},
+				{
+					"command": "changeline.pr.commitSuggestion",
+					"when": "commentController == changeline.pr && comment =~ /changeline-suggestion/",
+					"group": "inline@4"
 				}
 			],
 			"comments/comment/context": [

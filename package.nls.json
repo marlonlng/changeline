@@ -222,6 +222,8 @@
 	"command.pr.startReview": "Start Review",
 	"command.pr.resolveThread": "Resolve",
 	"command.pr.editComment": "Edit Comment",
+	"command.pr.applySuggestion": "Apply Suggestion",
+	"command.pr.commitSuggestion": "Commit Suggestion",
 	"command.pr.toggleReviewMode": "Review Mode",
 	"command.pr.saveComment": "Save",
 	"command.pr.cancelEditComment": "Cancel",

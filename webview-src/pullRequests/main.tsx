@@ -163,6 +163,7 @@ function App() {
 	};
 	const [me, setMe] = useState<string | undefined>();
 	const [editingComment, setEditingComment] = useState<{ id: string; text: string } | null>(null);
+	const [fileMenu, setFileMenu] = useState<{ x: number; y: number; paths: string[] } | null>(null);
 	const [list, setList] = useState<PullRequest[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | undefined>();
@@ -795,7 +796,15 @@ function App() {
 									</div>
 								)}
 								{tab === 'files' && (
-									<div class="files">
+									<div
+										class="files"
+										onKeyDown={(e) => {
+											if (e.key === 'F4' && selFiles[0]) {
+												e.preventDefault();
+												void call('openSource', { path: selFiles[0] });
+											}
+										}}
+									>
 										<div class="changes-from">
 											<span class="jg-muted">{t('Changes from')}</span>
 											<select
@@ -847,6 +856,8 @@ function App() {
 											badgeTitle={t('Review comments')}
 											dot={filesCommit ? undefined : (f) => !details.files.find((x) => x.path === f.path)?.viewed}
 											dotTitle={t('Not viewed yet')}
+											hoverActions={[{ icon: 'go-to-file', title: t('Edit Source (F4)'), run: (f) => void call('openSource', { path: f.path }) }]}
+											onContextMenu={(f, e) => setFileMenu({ x: e.clientX, y: e.clientY, paths: selFiles.includes(f.path) && selFiles.length > 1 ? selFiles : [f.path] })}
 										/>
 										<div class="jg-muted viewed-count">{t('{0} of {1} files viewed', details.files.filter((f) => f.viewed).length, details.files.length)}</div>
 										<div class="file-stats jg-muted">
@@ -864,6 +875,20 @@ function App() {
 					)}
 				</div>
 			</div>
+			{fileMenu && details && (
+				<PopupMenu
+					x={fileMenu.x}
+					y={fileMenu.y}
+					onClose={() => setFileMenu(null)}
+					items={[
+						{ label: t('Show Diff'), icon: 'diff', onClick: () => void call('openFile', { number: details.number, path: fileMenu.paths[0] }) },
+						{ label: t('Jump to Source (F4)'), icon: 'go-to-file', onClick: () => void call('openSource', { path: fileMenu.paths[0] }) },
+						'sep',
+						{ label: t('Mark as Viewed'), icon: 'eye', onClick: () => void Promise.all(fileMenu.paths.map((path) => call('setViewed', { number: details.number, path, viewed: true }))).then(() => loadDetails(details.number)) },
+						{ label: t('Mark as Not Viewed'), icon: 'eye-closed', onClick: () => void Promise.all(fileMenu.paths.map((path) => call('setViewed', { number: details.number, path, viewed: false }))).then(() => loadDetails(details.number)) },
+					]}
+				/>
+			)}
 			{reactMenu && details && (
 				<PopupMenu
 					x={reactMenu.x}

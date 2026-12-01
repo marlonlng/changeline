@@ -36,7 +36,7 @@ export interface DiffReview {
 	/** Posts a comment right away, or adds it to the pending review with mode 'review'. */
 	submit(comment: { line: number; side: 'LEFT' | 'RIGHT'; body: string; inReplyTo?: string; startLine?: number }, mode?: 'single' | 'review'): Promise<ReviewComment[]>;
 	resolve?(thread: string, resolved: boolean): Promise<ReviewComment[]>;
-	applySuggestion?(commentId: string): Promise<void>;
+	applySuggestion?(commentId: string, commit?: boolean): Promise<void>;
 }
 
 export interface DiffTarget {

@@ -583,3 +583,13 @@ body.vscode-high-contrast-light {
 	border-radius: 50%;
 	background: var(--vscode-notificationsInfoIcon-foreground, var(--vscode-focusBorder));
 }
+
+.jg-file-tree .hover-actions {
+	display: none;
+	margin-left: auto;
+	gap: 2px;
+}
+
+.jg-file-tree .jg-row:hover .hover-actions {
+	display: inline-flex;
+}

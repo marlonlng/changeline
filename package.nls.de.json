@@ -421,5 +421,7 @@
 	"config.github.cloneUsingSsh": "GitHub-Repositories über SSH statt HTTPS klonen und Projekte über SSH auf GitHub teilen (*Clone git repositories using ssh*).",
 	"config.gitlab.cloneUsingSsh": "GitLab-Projekte über SSH statt HTTPS klonen und Projekte über SSH auf GitLab teilen (*Clone using SSH*).",
 	"config.pullRequests.markViewedOnOpen": "Eine Datei eines Pull- oder Merge-Requests als angesehen markieren, wenn ihr Diff geöffnet wird (*Automatically mark opened files as viewed*).",
-	"config.pullRequests.unreadMarkers": "Pull- und Merge-Requests markieren, die sich seit dem letzten Öffnen geändert haben (*Enable unread markers on pull requests*)."
+	"config.pullRequests.unreadMarkers": "Pull- und Merge-Requests markieren, die sich seit dem letzten Öffnen geändert haben (*Enable unread markers on pull requests*).",
+	"command.pr.applySuggestion": "Vorschlag übernehmen",
+	"command.pr.commitSuggestion": "Vorschlag committen"
 }

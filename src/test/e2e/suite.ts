@@ -1041,7 +1041,7 @@ test('review comments in the editor: threads, review comment, reply, resolve', a
 		body: '', baseSha: 'b', reviewers: [], assignees: [], commits: [], files: [{ path: 'b.txt', status: 'M', additions: 1, deletions: 0 }],
 		timeline: [
 			{ id: '1', kind: 'reviewComment', author: { login: 'lea' }, createdAt: '2026-01-01T00:00:00Z', body: 'First', path: 'b.txt', line: 1, side: 'RIGHT', thread: 't1', resolved: false },
-			{ id: '2', kind: 'reviewComment', author: { login: 'max' }, createdAt: '2026-01-01T01:00:00Z', body: 'Answer', path: 'b.txt', line: 1, side: 'RIGHT', thread: 't1', inReplyTo: 't1', resolved: false },
+			{ id: '2', kind: 'reviewComment', author: { login: 'max' }, createdAt: '2026-01-01T01:00:00Z', body: 'Answer', path: 'b.txt', line: 1, side: 'RIGHT', thread: 't1', inReplyTo: 't1', resolved: false, reactions: { heart: 2 } },
 			{ id: '3', kind: 'reviewComment', author: { login: 'lea' }, createdAt: '2026-01-01T00:00:00Z', body: 'Old side', path: 'b.txt', line: 1, side: 'LEFT', thread: 't2' },
 		],
 	} as any;
@@ -1050,8 +1050,9 @@ test('review comments in the editor: threads, review comment, reply, resolve', a
 		resolveThread: async (_n: number, thread: string, resolved: boolean) => void calls.push(`resolve:${thread}:${resolved}`),
 		editComment: async (_n: number, c: { id: string }, body: string) => void calls.push(`edit:${c.id}:${body}`),
 		deleteComment: async (_n: number, c: { id: string }) => void calls.push(`delete:${c.id}`),
+		react: async (_n: number, c: { id: string }, key: string) => void calls.push(`react:${c.id}:${key}`),
 	} as any;
-	const review = { n: 5, repo, details, provider, me: 'max', pending: () => pending as any, addPending: async (c: any) => void (pending = [...pending, c]), reload: async () => editor.show(review) };
+	const review = { n: 5, repo, details, provider, me: 'max', applySuggestion: async (id: string, commit: boolean) => void calls.push(`suggest:${id}:${commit}`), pending: () => pending as any, addPending: async (c: any) => void (pending = [...pending, c]), reload: async () => editor.show(review) };
 	try {
 		editor.show(review);
 		const threads = (editor as any).threads as vscode.CommentThread[];
@@ -1069,6 +1070,11 @@ test('review comments in the editor: threads, review comment, reply, resolve', a
 
 		const thread = ((editor as any).threads as vscode.CommentThread[])[0];
 		assert.deepEqual(thread.comments.map((c) => c.contextValue), [undefined, 'changeline-own'], 'own comments can be edited and deleted');
+		assert.equal(thread.comments[1].reactions?.find((r) => r.label === '❤️')?.count, 2, 'reaction counts in the editor');
+		await ((editor as any).controller as vscode.CommentController).reactionHandler!(thread.comments[0], { label: '👍', iconPath: '', count: 0, authorHasReacted: false });
+		assert.equal(calls.at(-1), 'react:1:+1');
+		await editor.applySuggestion(thread.comments[0] as any, true);
+		assert.equal(calls.at(-1), 'suggest:1:true');
 		const own = thread.comments[1] as any;
 		editor.startEdit(own);
 		assert.equal(thread.comments[1].mode, vscode.CommentMode.Editing);
@@ -2678,6 +2684,57 @@ test('Share Project on GitLab: namespace from the list, initial commit, push (ne
 		fs.rmSync(host, { recursive: true, force: true });
 		await s.repos.scan();
 		fs.rmSync(bare, { recursive: true, force: true });
+	}
+});
+
+test('Git credentials: account token, remembered password, asking again after a failed authentication', async () => {
+	const { AskpassServer, markAuthenticationFailed } = await import('../../askpass/askpassServer');
+	const store = new Map<string, string>();
+	const secrets = { get: async (k: string) => store.get(k), store: async (k: string, v: string) => void store.set(k, v), delete: async (k: string) => void store.delete(k), onDidChange: () => ({ dispose() {} }) } as any;
+	const server = new AskpassServer(path.join(require('os').tmpdir(), 'changeline-askpass-test'), path.resolve(__dirname, '../../..'), {
+		secrets,
+		accountToken: async (host: string) => (host === 'github.com' ? { login: 'octo', token: 'gh-token' } : undefined),
+	});
+	const ask = (p: string) => (server as any).prompt(p) as Promise<string | undefined>;
+	const w = vscode.window as any;
+	const input = w.showInputBox;
+	const typed: string[] = [];
+	w.showInputBox = async (o: { prompt: string }) => (typed.push(o.prompt), 'typed-secret');
+	const restore = stubWindow({ info: (_m, items) => items.find((i) => i === 'Remember') });
+	try {
+		assert.equal(await ask("Username for 'https://github.com': "), 'octo', 'login of the account');
+		assert.equal(await ask("Password for 'https://octo@github.com': "), 'gh-token', 'token of the account');
+		assert.equal(typed.length, 0, 'nothing asked');
+		assert.equal(await ask("Password for 'https://me@example.com': "), 'typed-secret');
+		await waitFor(() => store.get('changeline.gitPassword.example.com.me') === 'typed-secret', 'password remembered');
+		assert.equal(await ask("Password for 'https://me@example.com': "), 'typed-secret');
+		assert.equal(typed.length, 1, 'the remembered password is used');
+		assert.equal(markAuthenticationFailed("fatal: Authentication failed for 'https://github.com/acme/site.git/'"), 'github.com');
+		await ask("Password for 'https://octo@github.com': ");
+		assert.equal(typed.length, 2, 'after a failed authentication the token is not offered again');
+	} finally {
+		restore();
+		w.showInputBox = input;
+		server.dispose();
+	}
+});
+
+test('Commit Suggestion applies the suggested lines and commits them', async () => {
+	const repo = mainRepo();
+	await commitFile('sugg.txt', 'one\ntwo\nthree\n', 'suggestion base');
+	const d = { headRef: 'other-branch', timeline: [{ id: 's1', kind: 'reviewComment', path: 'sugg.txt', line: 2, body: 'Better:\n```suggestion\nTWO\n```\n', createdAt: '' }] } as any;
+	const restore = stubWindow({ warning: (_m, items) => items.find((i) => i === 'Apply'), info: () => undefined });
+	api._test.setDialogResponder((spec) => (spec.title === 'Commit Suggestion' ? { button: 'ok', values: { message: 'Apply suggestion from code review' } } : undefined));
+	try {
+		await api._test.pullRequests.applySuggestion(5, d, 's1', true);
+		assert.equal(read('sugg.txt'), 'one\nTWO\nthree\n');
+		assert.equal((await repo.getCommit('HEAD')).subject, 'Apply suggestion from code review');
+		assert.equal((await repo.getContent('HEAD', 'sugg.txt')).toString(), 'one\nTWO\nthree\n');
+	} finally {
+		restore();
+		api._test.setDialogResponder(undefined);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await repo.refresh();
 	}
 });
 

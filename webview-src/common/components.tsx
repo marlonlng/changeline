@@ -154,6 +154,10 @@ export function FileTree(props: {
 	/** A dot before the file name, e.g. for files of a pull request that are not viewed yet. */
 	dot?: (file: FileItem) => boolean;
 	dotTitle?: string;
+	/** Buttons shown when the pointer is over a file row, e.g. Edit Source. */
+	hoverActions?: { icon: string; title: string; run: (file: FileItem) => void }[];
+	/** A context menu for the file rows (the file under the pointer and the selection). */
+	onContextMenu?: (file: FileItem, e: MouseEvent) => void;
 }) {
 	const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 	useEffect(() => {
@@ -234,6 +238,15 @@ export function FileTree(props: {
 						}}
 						onClick={(e) => click(row, e as unknown as MouseEvent)}
 						onDblClick={() => row.file && props.onOpen(row.file)}
+						onContextMenu={(e) => {
+							if (row.file && props.onContextMenu) {
+								e.preventDefault();
+								if (!selected.has(row.key)) {
+									props.onSelect([row.key]);
+								}
+								props.onContextMenu(row.file, e as unknown as MouseEvent);
+							}
+						}}
 					>
 						{row.kind === 'dir' ? (
 							<>
@@ -260,6 +273,22 @@ export function FileTree(props: {
 								<span class={`name st-${row.file!.status}`}>{row.label}</span>
 								{row.file!.origPath && <span class="detail">← {row.file!.origPath}</span>}
 								{row.detail && <span class="detail">{row.detail}</span>}
+								{props.hoverActions && (
+									<span class="hover-actions">
+										{props.hoverActions.map((a) => (
+											<button
+												class="jg-link"
+												title={a.title}
+												onClick={(e) => {
+													e.stopPropagation();
+													a.run(row.file!);
+												}}
+											>
+												<Icon name={a.icon} />
+											</button>
+										))}
+									</span>
+								)}
 								{props.badge?.(row.file!) && (
 									<span class="file-badge" title={props.badgeTitle}>
 										<Icon name="comment" /> {props.badge(row.file!)}

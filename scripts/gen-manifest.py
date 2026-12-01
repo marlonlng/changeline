@@ -248,6 +248,8 @@ cmd('changeline.pr.addComment', 'Add Single Comment')
 cmd('changeline.pr.startReview', 'Start Review')
 cmd('changeline.pr.resolveThread', 'Resolve', 'check')
 cmd('changeline.pr.editComment', 'Edit Comment', 'edit')
+cmd('changeline.pr.applySuggestion', 'Apply Suggestion', 'lightbulb')
+cmd('changeline.pr.commitSuggestion', 'Commit Suggestion', 'git-commit')
 cmd('changeline.pr.toggleReviewMode', 'Review Mode', 'eye')
 cmd('changeline.pr.saveComment', 'Save', 'check')
 cmd('changeline.pr.cancelEditComment', 'Cancel', 'close')
@@ -525,8 +527,10 @@ menus['comments/commentThread/context'] = [
     O(command='changeline.pr.addComment', when=PR, group='inline@2'),
 ]
 menus['comments/comment/title'] = [
-    O(command='changeline.pr.editComment', when=f"{PR} && comment == changeline-own", group='inline@1'),
-    O(command='changeline.pr.deleteComment', when=f"{PR} && comment == changeline-own", group='inline@2'),
+    O(command='changeline.pr.editComment', when=f"{PR} && comment =~ /changeline-own/", group='inline@1'),
+    O(command='changeline.pr.deleteComment', when=f"{PR} && comment =~ /changeline-own/", group='inline@2'),
+    O(command='changeline.pr.applySuggestion', when=f"{PR} && comment =~ /changeline-suggestion/", group='inline@3'),
+    O(command='changeline.pr.commitSuggestion', when=f"{PR} && comment =~ /changeline-suggestion/", group='inline@4'),
 ]
 menus['comments/comment/context'] = [
     O(command='changeline.pr.cancelEditComment', when=PR, group='inline@1'),

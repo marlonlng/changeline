@@ -78,6 +78,7 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 				details: merged,
 				provider: h.provider,
 				me: this.me || undefined,
+				applySuggestion: (id, commit) => this.applySuggestion(n, merged, id, commit),
 				pending: () => this.pending(n),
 				addPending: (c) => this.setPending(n, [...this.pending(n), c]),
 				reload: async () => {
@@ -278,6 +279,15 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 				await h.provider.review(p.number, p.verdict, p.body);
 			},
 			openFile: (p: { number: number; path: string }) => this.openFiles(p.number, p.path),
+			openSource: async (p: { path: string }) => {
+				const repo = this.repo;
+				const file = repo && vscode.Uri.file(repo.absolutePath(p.path));
+				if (file && (await vscode.workspace.fs.stat(file).then(() => true, () => false))) {
+					await vscode.window.showTextDocument(file, { preview: false });
+				} else {
+					void vscode.window.showInformationMessage(vscode.l10n.t('{0} does not exist locally. Check out the request to edit it.', p.path));
+				}
+			},
 			commitFiles: (p: { number: number; sha: string }) => this.commitFiles(p.number, p.sha),
 			openCommitFile: async (p: { number: number; sha: string; path: string }) => {
 				const repo = this.repo!;
@@ -459,7 +469,7 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 						this.rpc?.emit('updated', n);
 						return reviewComments(d, f.path, this.pending(n), this.me);
 					},
-					applySuggestion: (id) => this.applySuggestion(n, d, id),
+					applySuggestion: (id, commit) => this.applySuggestion(n, d, id, commit),
 				},
 			};
 		});
@@ -492,7 +502,7 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 	}
 
 	/** JetBrains "Apply Suggestion": replaces the commented lines of the local file with the suggested text. */
-	private async applySuggestion(n: number, d: PrDetails, id: string): Promise<void> {
+	async applySuggestion(n: number, d: PrDetails, id: string, commit = false): Promise<void> {
 		const repo = this.repo!;
 		const c = d.timeline.find((t) => t.id === id);
 		const text = c?.body !== undefined ? suggestionText(c.body) : undefined;
@@ -517,7 +527,23 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 		const eol = doc.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
 		edit.replace(uri, new vscode.Range(from, 0, to, 0), text.replace(/\r?\n/g, eol));
 		await vscode.workspace.applyEdit(edit);
-		await vscode.window.showTextDocument(doc, { selection: new vscode.Range(from, 0, from, 0) });
+		if (!commit) {
+			await vscode.window.showTextDocument(doc, { selection: new vscode.Range(from, 0, from, 0) });
+			return;
+		}
+		await doc.save();
+		const result = await showDialog({
+			title: vscode.l10n.t('Commit Suggestion'),
+			fields: [{ id: 'message', type: 'textarea', label: vscode.l10n.t('Commit message:'), value: vscode.l10n.t('Apply suggestion from code review'), rows: 3, required: true, focus: true }],
+			okLabel: vscode.l10n.t('Commit'),
+			width: 560,
+		});
+		if (!result) {
+			return;
+		}
+		await repo.run(['commit', '-q', '-m', String(result.values.message).trim(), '--', c.path], { log: true });
+		await repo.refresh();
+		void vscode.window.showInformationMessage(vscode.l10n.t('Committed the suggestion to {0}.', c.path));
 	}
 
 	/** JetBrains' editors for reviewers, assignees and labels: a multi-select list with the current values checked. */

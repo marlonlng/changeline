@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { BlameController, registerAnnotateCommands } from './annotate';
-import { AskpassServer } from './askpass/askpassServer';
+import { AskpassServer, markAuthenticationFailed } from './askpass/askpassServer';
 import { ChangelistManager } from './changelists';
 import { ChangelistConflicts } from './changelistConflicts';
 import { CodeAuthorLens } from './codeAuthor';
@@ -27,7 +27,7 @@ import { RepositoryManager } from './git/repositoryManager';
 import { services, setServices } from './services';
 import { ShelfManager } from './shelf';
 import { StatusBar } from './statusBar';
-import { config } from './util';
+import { config, onAuthenticationFailure } from './util';
 import type { DialogOverlay } from './webviews/dialogOverlay';
 import { setDialogResponder } from './webviews/dialogPanel';
 import { DiffPanel } from './webviews/diffPanel';
@@ -76,7 +76,24 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	let askpassEnv: NodeJS.ProcessEnv = {};
 	if (config('askpass.enabled', true)) {
 		try {
-			const askpass = new AskpassServer(scriptsDir, context.extensionPath);
+			const askpass = new AskpassServer(scriptsDir, context.extensionPath, {
+				secrets: context.secrets,
+				accountToken: async (host) => {
+					const { accountToken, defaultAccount } = await import('./hosting/service');
+					for (const kind of ['github', 'gitlab'] as const) {
+						const token = await accountToken(kind, host);
+						if (token) {
+							return { login: defaultAccount(kind, host)?.login ?? (kind === 'github' ? 'x-access-token' : 'oauth2'), token };
+						}
+					}
+					if (host === 'github.com') {
+						const session = await vscode.authentication.getSession('github', ['repo'], { silent: true });
+						return session ? { login: 'x-access-token', token: session.accessToken } : undefined;
+					}
+					return undefined;
+				},
+			});
+			onAuthenticationFailure(markAuthenticationFailed);
 			await askpass.start();
 			askpassEnv = await askpass.env();
 			context.subscriptions.push(askpass);
@@ -217,6 +234,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	ctx.register('changeline.pr.startReview', (reply: vscode.CommentReply) => pullRequests.editorComments.submit(reply, 'review'));
 	ctx.register('changeline.pr.resolveThread', (thread: vscode.CommentThread) => pullRequests.editorComments.resolve(thread, true));
 	ctx.register('changeline.pr.toggleReviewMode', () => pullRequests.reviewMode.toggle());
+	ctx.register('changeline.pr.applySuggestion', (comment: PrEditorComment) => pullRequests.editorComments.applySuggestion(comment, false));
+	ctx.register('changeline.pr.commitSuggestion', (comment: PrEditorComment) => pullRequests.editorComments.applySuggestion(comment, true));
 	ctx.register('changeline.pr.editComment', (comment: PrEditorComment) => pullRequests.editorComments.startEdit(comment));
 	ctx.register('changeline.pr.saveComment', (comment: PrEditorComment) => pullRequests.editorComments.saveEdit(comment));
 	ctx.register('changeline.pr.cancelEditComment', (comment: PrEditorComment) => pullRequests.editorComments.cancelEdit(comment));
