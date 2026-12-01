@@ -909,6 +909,31 @@ test('compare two files of the project and a file with the editor', async () => 
 	}
 });
 
+test('line-level partial commit: an excluded line of a chunk stays out of the commit', async () => {
+	const s = api._test.services();
+	const repo = mainRepo();
+	await commitFile('lines.txt', 'a\nb\nc\n', 'lines base');
+	fs.writeFileSync(repo.absolutePath('lines.txt'), 'a\nB\nX\nc\n');
+	await repo.refresh();
+	const file = await waitFor(() => api._test.changesView.allFiles().find((f) => f.change.path === 'lines.txt'), 'lines.txt listed');
+	const { chunkKey, chunkLineKey, diffLines, splitLines } = await import('../../shared/diff');
+	const ol = splitLines('a\nb\nc\n');
+	const nl = splitLines('a\nB\nX\nc\n');
+	const key = chunkKey(diffLines(ol, nl)[0], ol, nl);
+	s.changelists.includeOnly([file.abs]);
+	await vscode.commands.executeCommand('changeline.changes.open', file);
+	const panel = await waitFor(() => api._test.diffPanel(), 'diff panel');
+	await panel.request('toggleLine', { key: chunkLineKey(key, '+', 1), included: false });
+	const data = (await panel.request('ready')) as { excluded: string[] };
+	assert.ok(data.excluded.includes(chunkLineKey(key, '+', 1)), 'the line is shown as excluded');
+	assert.equal(await api._test.commit.commit({ message: 'only B', amend: false, push: false, options: api._test.commit.options }), true);
+	assert.equal((await repo.getContent('HEAD', 'lines.txt')).toString(), 'a\nB\nc\n', 'X was not committed');
+	assert.equal(read('lines.txt'), 'a\nB\nX\nc\n', 'the working file keeps it');
+	await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+	await repo.run(['checkout', '--', 'lines.txt']);
+	await repo.refresh();
+});
+
 test('review comments in the editor: threads, review comment, reply, resolve', async () => {
 	const { PrEditorComments } = await import('../../views/prEditorComments');
 	const repo = mainRepo();

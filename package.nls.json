@@ -257,6 +257,7 @@
 	"config.diff.highlighting.chars": "Highlight characters",
 	"config.diff.highlighting.none": "Do not highlight",
 	"config.diff.softWraps": "Wrap long lines in the diff viewer instead of scrolling horizontally (*Use soft wraps* in JetBrains IDEs).",
+	"config.diff.alignChanges": "Align the lines of changes in the side-by-side viewer with filler lines (*Align Changes*).",
 	"config.diff.sideBySide": "Use the side-by-side viewer by default (otherwise unified).",
 	"config.diff.collapseUnchanged": "Collapse unchanged fragments by default.",
 	"config.diff.contextLines": "Context lines kept around changes when unchanged fragments are collapsed.",

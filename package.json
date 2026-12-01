@@ -3079,6 +3079,11 @@
 					"default": false,
 					"markdownDescription": "%config.diff.softWraps%"
 				},
+				"changeline.diff.alignChanges": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.diff.alignChanges%"
+				},
 				"changeline.diff.sideBySide": {
 					"type": "boolean",
 					"default": true,

@@ -226,6 +226,11 @@ export class ChangelistManager implements vscode.Disposable {
 			set = new Set();
 			this.excludedChunks.set(absPath, set);
 		}
+		for (const k of [...set]) {
+			if (k.startsWith(`${key}#`)) {
+				set.delete(k);
+			}
+		}
 		if (include) {
 			if (!this.isPartIncluded(absPath, list)) {
 				this.setPartRaw(absPath, list, true);
@@ -402,6 +407,24 @@ export class ChangelistManager implements vscode.Disposable {
 	}
 
 	/** Keeps only chunk exclusions that still exist in the file. */
+	/** Includes or excludes one line of a chunk (key from chunkLineKey) for line-level partial commits. */
+	setLineExclusion(absPath: string, lineKey: string, excluded: boolean): void {
+		let set = this.excludedChunks.get(absPath);
+		if (!set) {
+			set = new Set();
+			this.excludedChunks.set(absPath, set);
+		}
+		if (excluded) {
+			set.add(lineKey);
+		} else {
+			set.delete(lineKey);
+			if (!set.size) {
+				this.excludedChunks.delete(absPath);
+			}
+		}
+		this.changed();
+	}
+
 	pruneChunks(absPath: string, existingKeys: string[]): void {
 		const set = this.excludedChunks.get(absPath);
 		if (!set) {
@@ -410,7 +433,7 @@ export class ChangelistManager implements vscode.Disposable {
 		const keys = new Set(existingKeys);
 		let changed = false;
 		for (const k of [...set]) {
-			if (!keys.has(k)) {
+			if (!keys.has(k.split('#')[0])) {
 				set.delete(k);
 				changed = true;
 			}

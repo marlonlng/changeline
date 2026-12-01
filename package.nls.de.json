@@ -349,5 +349,6 @@
 	"command.compareFiles": "Dateien vergleichen",
 	"command.compareWithEditor": "Datei mit Editor vergleichen",
 	"command.blankDiff": "Leeres Diff-Fenster öffnen",
-	"config.diff.ignoreWhitespace.imports": "Imports und Formatierung ignorieren"
+	"config.diff.ignoreWhitespace.imports": "Imports und Formatierung ignorieren",
+	"config.diff.alignChanges": "Die Zeilen von Änderungen im Side-by-side-Viewer mit Füllzeilen ausrichten (*Align Changes*)."
 }

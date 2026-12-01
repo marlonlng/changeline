@@ -1,5 +1,5 @@
 import MarkdownIt from 'markdown-it';
-import { chunkKey, DiffChunk, diffLines, diffWords, HighlightMode, rangesInLine, splitChunks, splitLines, stripEol, WhitespaceMode } from '../../src/shared/diff';
+import { chunkKey, chunkLineKey, DiffChunk, diffLines, diffWords, HighlightMode, rangesInLine, splitChunks, splitLines, stripEol, WhitespaceMode } from '../../src/shared/diff';
 import type { LineChange } from '../../src/shared/lineChanges';
 import type { IssueRule } from '../../src/shared/issueLinks';
 import { highlightLines, languageFor, renderSegments, Segment } from './highlight';
@@ -104,6 +104,7 @@ export interface Settings {
 	lineNumbers?: boolean;
 	showWhitespace?: boolean;
 	annotate?: boolean;
+	alignChanges?: boolean;
 	collapse: boolean;
 	highlight: HighlightMode;
 	context: number;
@@ -283,8 +284,13 @@ export function renderSides(m: Model, blocks: Block[], d: DiffData, s: Settings,
 	const caps = d.capabilities;
 	const excluded = new Set(d.excluded);
 	const includeEnabled = caps.include && s.whitespace === 'none' && s.highlight !== 'split';
+	const filler = `<div class="line filler">${annHtml(undefined, !!ann)}<span class="ln"></span><span class="code">&#8203;</span></div>`;
+	const pad = (n: number) => (s.alignChanges && n > 0 ? filler.repeat(n) : '');
 	for (const b of blocks) {
 		if (b.type === 'equal') {
+			if (s.alignChanges && b.oldCount !== b.newCount) {
+				(b.oldCount < b.newCount ? left : right).push(pad(Math.abs(b.newCount - b.oldCount)));
+			}
 			for (let o = b.oldStart; o < b.oldStart + b.oldCount; o++) {
 				left.push(`<div class="line">${annHtml(ann?.left?.[o], !!ann)}<span class="ln" data-oline="${o + 1}">${o + 1}</span><span class="code">${lineHtml(m, 'old', o)}</span></div>`);
 				if (threads.size) {
@@ -307,18 +313,28 @@ export function renderSides(m: Model, blocks: Block[], d: DiffData, s: Settings,
 			const isExcluded = includeEnabled && (!d.included || excluded.has(key));
 			const cls = `ch ${chunkKind(c)}${isExcluded ? ' excluded' : ''}${b.index === current ? ' current' : ''}`;
 			bands.set(b.index, `band ${chunkKind(c)}${isExcluded ? ' excluded' : ''}${b.index === current ? ' current' : ''}`);
+			const lineBox = (side: '-' | '+', offset: number) => {
+				if (!includeEnabled || isExcluded) {
+					return '';
+				}
+				const lk = chunkLineKey(key, side, offset);
+				return `<input type="checkbox" class="line-inc" data-line-key="${lk}" title="${escapeHtml(t('Include this line into commit'))}" ${excluded.has(lk) ? '' : 'checked'}>`;
+			};
 			const oldLines: string[] = [];
 			for (let i = c.oldStart; i < c.oldEnd; i++) {
-				oldLines.push(`<div class="line">${annHtml(ann?.left?.[i], !!ann)}<span class="ln" data-oline="${i + 1}">${i + 1}</span><span class="code">${lineHtml(m, 'old', i, b.index)}</span></div>`);
+				const off = excluded.has(chunkLineKey(key, '-', i - c.oldStart)) ? ' line-off' : '';
+				oldLines.push(`<div class="line${off}">${annHtml(ann?.left?.[i], !!ann)}<span class="ln" data-oline="${i + 1}">${lineBox('-', i - c.oldStart)}${i + 1}</span><span class="code">${lineHtml(m, 'old', i, b.index)}</span></div>`);
 			}
 			const newLines: string[] = [];
 			for (let i = c.newStart; i < c.newEnd; i++) {
-				newLines.push(`<div class="line">${annHtml(ann?.right?.[i], !!ann)}<span class="ln" data-line="${i + 1}">${i + 1}</span><span class="code">${lineHtml(m, 'new', i, b.index)}</span></div>`);
+				const off = excluded.has(chunkLineKey(key, '+', i - c.newStart)) ? ' line-off' : '';
+				newLines.push(`<div class="line${off}">${annHtml(ann?.right?.[i], !!ann)}<span class="ln" data-line="${i + 1}">${lineBox('+', i - c.newStart)}${i + 1}</span><span class="code">${lineHtml(m, 'new', i, b.index)}</span></div>`);
 			}
+			const partial = !isExcluded && includeEnabled && [...excluded].some((k) => k.startsWith(`${key}#`));
 			const listName = d.chunkLists?.[key];
 			const listLabel = listName && listName !== d.fileList ? `<div class="chunk-cl"><span class="codicon codicon-list-unordered"></span> ${escapeHtml(listName)}</div>` : '';
-			left.push(`<div class="${cls}" data-chunk="${b.index}">${oldLines.join('')}</div>`);
-			right.push(`<div class="${cls}${listLabel ? ' other-list' : ''}" data-chunk="${b.index}">${listLabel}${newLines.join('')}</div>`);
+			left.push(`<div class="${cls}" data-chunk="${b.index}">${oldLines.join('')}${pad(newLines.length - oldLines.length)}</div>`);
+			right.push(`<div class="${cls}${listLabel ? ' other-list' : ''}" data-chunk="${b.index}">${listLabel}${newLines.join('')}${pad(oldLines.length - newLines.length)}</div>`);
 			if (threads.size) {
 				left.push(threadHtml(threads, 'LEFT', c.oldStart + 1, c.oldEnd));
 				right.push(threadHtml(threads, 'RIGHT', c.newStart + 1, c.newEnd));
@@ -335,7 +351,7 @@ export function renderSides(m: Model, blocks: Block[], d: DiffData, s: Settings,
 				leftActs.push(`<button class="act" data-action="unstage" data-key="${key}" title="${escapeHtml(t('Unstage this change'))}"><span class="codicon codicon-remove"></span></button>`);
 			}
 			if (includeEnabled) {
-				rightActs.push(`<input type="checkbox" class="inc" data-key="${key}" title="${escapeHtml(t('Include into commit'))}" ${isExcluded ? '' : 'checked'}>`);
+				rightActs.push(`<input type="checkbox" class="inc${partial ? ' partial' : ''}" data-key="${key}" title="${escapeHtml(t('Include into commit'))}" ${isExcluded ? '' : 'checked'}>`);
 			}
 			if (caps.include) {
 				rightActs.push(`<button class="act move" data-action="move" data-key="${key}" title="${escapeHtml(listName ? t('Move to Another Changelist (now: {0})', listName) : t('Move to Another Changelist'))}"><span class="codicon codicon-arrow-swap"></span></button>`);
@@ -385,19 +401,28 @@ export function renderUnified(m: Model, blocks: Block[], d: DiffData, s: Setting
 				actions.push(`<button class="act" data-action="unstage" data-key="${key}" title="${escapeHtml(t('Unstage this change'))}">− ${escapeHtml(t('Unstage'))}</button>`);
 			}
 			if (includeEnabled) {
-				actions.push(`<label class="inc-label"><input type="checkbox" class="inc" data-key="${key}" ${isExcluded ? '' : 'checked'}> ${escapeHtml(t('Include'))}</label>`);
+				const partialChunk = !isExcluded && [...excluded].some((k) => k.startsWith(`${key}#`));
+				actions.push(`<label class="inc-label"><input type="checkbox" class="inc${partialChunk ? ' partial' : ''}" data-key="${key}" ${isExcluded ? '' : 'checked'}> ${escapeHtml(t('Include'))}</label>`);
 			}
 			if (caps.include) {
 				const listName = d.chunkLists?.[key];
 				actions.push(`<button class="act" data-action="move" data-key="${key}" title="${escapeHtml(t('Move to Another Changelist'))}">⇄ ${listName ? escapeHtml(listName) : escapeHtml(t('Changelist'))}</button>`);
 			}
+			const lineBox = (side: '-' | '+', offset: number) => {
+				if (!includeEnabled || isExcluded) {
+					return '';
+				}
+				const lk = chunkLineKey(key, side, offset);
+				return `<input type="checkbox" class="line-inc" data-line-key="${lk}" title="${escapeHtml(t('Include this line into commit'))}" ${excluded.has(lk) ? '' : 'checked'}>`;
+			};
+			const off = (side: '-' | '+', offset: number) => (excluded.has(chunkLineKey(key, side, offset)) ? ' line-off' : '');
 			const lines: string[] = [];
 			for (let i = c.oldStart; i < c.oldEnd; i++) {
-				lines.push(`<div class="u-line del">${annHtml(ann?.left?.[i], !!ann)}<span class="ln" data-oline="${i + 1}">${i + 1}</span><span class="ln"></span><span class="code">${lineHtml(m, 'old', i, b.index)}</span></div>`);
+				lines.push(`<div class="u-line del${off('-', i - c.oldStart)}">${annHtml(ann?.left?.[i], !!ann)}<span class="ln" data-oline="${i + 1}">${lineBox('-', i - c.oldStart)}${i + 1}</span><span class="ln"></span><span class="code">${lineHtml(m, 'old', i, b.index)}</span></div>`);
 				lines.push(threadHtml(threads, 'LEFT', i + 1, i + 1));
 			}
 			for (let i = c.newStart; i < c.newEnd; i++) {
-				lines.push(`<div class="u-line ins">${annHtml(ann?.right?.[i], !!ann)}<span class="ln"></span><span class="ln" data-line="${i + 1}">${i + 1}</span><span class="code">${lineHtml(m, 'new', i, b.index)}</span></div>`);
+				lines.push(`<div class="u-line ins${off('+', i - c.newStart)}">${annHtml(ann?.right?.[i], !!ann)}<span class="ln"></span><span class="ln" data-line="${i + 1}">${lineBox('+', i - c.newStart)}${i + 1}</span><span class="code">${lineHtml(m, 'new', i, b.index)}</span></div>`);
 				lines.push(threadHtml(threads, 'RIGHT', i + 1, i + 1));
 			}
 			out.push(

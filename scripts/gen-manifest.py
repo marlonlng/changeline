@@ -527,6 +527,7 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.diff.ignoreWhitespace', setting('string', 'none', 'Default whitespace handling of the diff viewer.', enum=['none', 'trim', 'all', 'emptyLines', 'formatting', 'imports'], enumDescriptions=['Do not ignore', 'Trim whitespaces', 'Ignore whitespaces', 'Ignore whitespaces and empty lines', 'Ignore formatting (whitespace, empty lines and line breaks)', 'Ignore imports and formatting'])),
     ('changeline.diff.highlighting', setting('string', 'words', 'Default highlighting of the diff viewer.', enum=['words', 'lines', 'split', 'chars', 'none'], enumDescriptions=['Highlight words', 'Highlight lines', 'Highlight split changes', 'Highlight characters', 'Do not highlight'])),
     ('changeline.diff.softWraps', setting('boolean', False, 'Wrap long lines in the diff viewer instead of scrolling horizontally (*Use soft wraps* in JetBrains IDEs).')),
+    ('changeline.diff.alignChanges', setting('boolean', False, 'Align the lines of changes in the side-by-side viewer with filler lines (*Align Changes*).')),
     ('changeline.diff.sideBySide', setting('boolean', True, 'Use the side-by-side viewer by default (otherwise unified).')),
     ('changeline.diff.collapseUnchanged', setting('boolean', False, 'Collapse unchanged fragments by default.')),
     ('changeline.diff.contextLines', setting('number', 4, 'Context lines kept around changes when unchanged fragments are collapsed.')),

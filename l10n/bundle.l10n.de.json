@@ -1297,5 +1297,7 @@
 	"No language model is available. Install an extension that provides one, e.g. GitHub Copilot.": "Es ist kein Sprachmodell verfügbar. Installieren Sie eine Extension, die eines bereitstellt, z. B. GitHub Copilot.",
 	"Resolving conflicts with AI...": "Löse Konflikte mit KI...",
 	"Resolve with AI": "Mit KI auflösen",
-	"Ignore imports and formatting": "Imports und Formatierung ignorieren"
+	"Ignore imports and formatting": "Imports und Formatierung ignorieren",
+	"Align Changes": "Änderungen ausrichten",
+	"Include this line into commit": "Diese Zeile in den Commit aufnehmen"
 }

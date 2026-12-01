@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import type { CommitFile, Repository } from './git/repository';
 import { services } from './services';
 import { workingChunks } from './chunks';
-import { applyChunks, chunkKey, DiffChunk, diffLines, isBinary, splitLines } from './shared/diff';
+import { applyLines, chunkKey, chunkLineKey, DiffChunk, diffLines, isBinary, splitLines } from './shared/diff';
 import { config, pathKey, plural, showError } from './util';
 import type { ChangesView, FileNode } from './views/changesView';
 import { showDialog } from './webviews/dialogPanel';
@@ -361,10 +361,24 @@ export class CommitController implements vscode.Disposable {
 						const key = chunkKey(chunk, fc.oldLines, fc.newLines);
 						return cl.isPartIncluded(f.abs, cl.chunkListOf(f.abs, key)) && !excluded.has(key);
 					};
-					if (!fc.chunks.some(take)) {
+					const lineExcluded = (chunk: DiffChunk, side: '-' | '+', offset: number) => excluded.has(chunkLineKey(chunkKey(chunk, fc.oldLines, fc.newLines), side, offset));
+					const someLine = (chunk: DiffChunk) => {
+						for (let k = 0; k < chunk.oldEnd - chunk.oldStart; k++) {
+							if (!lineExcluded(chunk, '-', k)) {
+								return true;
+							}
+						}
+						for (let k = 0; k < chunk.newEnd - chunk.newStart; k++) {
+							if (!lineExcluded(chunk, '+', k)) {
+								return true;
+							}
+						}
+						return false;
+					};
+					if (!fc.chunks.some((chunk) => take(chunk) && someLine(chunk))) {
 						continue;
 					}
-					const content = applyChunks(fc.oldLines, fc.newLines, fc.chunks, take);
+					const content = applyLines(fc.oldLines, fc.newLines, fc.chunks, take, lineExcluded);
 					result.push({ path: c.path, origPath: c.origPath, status: c.status, content });
 					continue;
 				}

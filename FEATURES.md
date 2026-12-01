@@ -23,7 +23,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | Move to Another Changelist (F6) dialog with existing or new changelist, comment and Set active; drag & drop | Context menu, F6, drag between lists | E |
 | Partial changelists (chunks of one file in different lists); new changes in a file of another changelist go to the active changelist, edited chunks keep theirs | ⇄ per chunk in the diff viewer and in the change popup of the editor; the file shows in each list | E, S 01–02 |
 | Include checkboxes (file, directory, changelist) | Tree checkboxes | E, S 01 |
-| Partial commit by chunk | Checkbox per chunk in the diff viewer; committed through a temporary index | I, E |
+| Partial commit by chunk and by line (Include Selected Lines into Commit) | Checkbox per chunk and per changed line in the diff viewer; committed through a temporary index | U, I, E |
 | Staging area mode (stage / unstage file or chunk) | `changeline.commit.useStagingArea` | I (index writes), E (stage and commit), H |
 | Unversioned files: Add (⌥⌘A), Add to .gitignore (the .gitignore of the folder or a parent folder, or .git/info/exclude), Delete; when files are created: ask, add silently or do not add (`changeline.addNewFiles`) | Context menu | E |
 | Ignored files node | View menu → Show Ignored Files | E |
@@ -51,7 +51,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | JetBrains | Changeline | Evidence |
 | --- | --- | --- |
 | Side-by-side viewer with two editors that scroll together and curved bands in the divider, unified viewer, syntax highlighting | Diff viewer | U, V, S 02, H |
-| Highlight words / lines / split changes / characters / do not highlight; do not ignore, trim whitespaces, ignore whitespaces (and empty lines), ignore formatting, ignore imports and formatting; collapse unchanged fragments; Swap Sides; settings menu with Synchronize Scrolling, Use Soft Wraps, Show Line Numbers, Show White Spaces, Annotate with Git Blame (side-by-side and unified), Open in New Window; Find (⌘F) | Diff toolbar | U, V, H |
+| Highlight words / lines / split changes / characters / do not highlight; do not ignore, trim whitespaces, ignore whitespaces (and empty lines), ignore formatting, ignore imports and formatting; collapse unchanged fragments; Swap Sides; settings menu with Synchronize Scrolling, Align Changes, Use Soft Wraps, Show Line Numbers, Show White Spaces, Annotate with Git Blame (side-by-side and unified), Open in New Window; Find (⌘F) | Diff toolbar | U, V, H |
 | » revert chunk, include checkbox, stage / unstage chunk | Diff gutter | V (revert, include), I (stage / unstage index writes), H |
 | Next / previous difference (F7), next / previous file | Toolbar, keys | V, H |
 | Change markers in the scrollbar, click jumps to the change | Overview bar of the diff viewer | U, V, S 02 |
@@ -121,7 +121,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 
 ## Platforms
 
-All suites run in GitHub Actions on every push (`.github/workflows/ci.yml`): 92 unit and integration tests (including the two checks against the real GitHub and GitLab APIs and the completeness check of the German translation), 35 end-to-end tests through commands, 23 end-to-end tests in the real UI and 2 end-to-end tests with the German display language. The end-to-end tests run with an isolated Git configuration (`GIT_CONFIG_GLOBAL`) and lay VS Code out at a fixed 1280 × 800, so the machine's settings and screen cannot change the results.
+All suites run in GitHub Actions on every push (`.github/workflows/ci.yml`): 93 unit and integration tests (including the two checks against the real GitHub and GitLab APIs and the completeness check of the German translation), 36 end-to-end tests through commands, 23 end-to-end tests in the real UI and 2 end-to-end tests with the German display language. The end-to-end tests run with an isolated Git configuration (`GIT_CONFIG_GLOBAL`) and lay VS Code out at a fixed 1280 × 800, so the machine's settings and screen cannot change the results.
 
 - **Windows (windows-latest):** all suites pass (2026-10-26). The SSH passphrase test is skipped there, because it starts `ssh-agent` on a Unix socket. The path logic (drive letter case, backslashes against git's forward slashes, UNC paths, named pipe for askpass, script paths for Git for Windows' `sh`) is additionally unit-tested with `path.win32` on every platform. Day-to-day use on a Windows desktop has not happened yet.
 - **macOS (macos-latest and locally):** all suites pass locally (2026-11-26), plus the screenshot run.

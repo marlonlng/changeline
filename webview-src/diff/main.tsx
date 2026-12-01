@@ -71,7 +71,7 @@ function App() {
 		}
 		const ann = s.annotate ? (swapped ? { left: annotations?.right, right: annotations?.left } : annotations ?? {}) : undefined;
 		return s.sideBySide ? renderSides(model, blocks, data, s, current, ann) : renderUnified(model, blocks, data, s, current, ann);
-	}, [model, blocks, data, s?.sideBySide, current, s?.annotate, annotations]);
+	}, [model, blocks, data, s?.sideBySide, current, s?.annotate, s?.alignChanges, annotations]);
 
 	useEffect(() => {
 		setAnnotations(undefined);
@@ -115,8 +115,13 @@ function App() {
 			bandsRef.current = html.bands;
 		}
 		master.scrollTop = top;
+		for (const box of rootPartial()) {
+			box.indeterminate = true;
+		}
 		linksRef.current?.refresh();
 	}, [html]);
+
+	const rootPartial = () => [...document.querySelectorAll<HTMLInputElement>('input.inc.partial')];
 
 	const settingsRef = useRef(s);
 	settingsRef.current = s;
@@ -303,6 +308,10 @@ function App() {
 			void act(action === 'revert' ? 'revertChunk' : action === 'stage' ? 'stageChunk' : 'unstageChunk', { key, whitespace: s!.whitespace, split: s!.highlight === 'split' });
 			return;
 		}
+		if (entry instanceof HTMLInputElement && entry.classList.contains('line-inc')) {
+			void act('toggleLine', { key: entry.dataset.lineKey, included: entry.checked });
+			return;
+		}
 		if (entry instanceof HTMLInputElement && entry.classList.contains('inc')) {
 			void act('toggleChunk', { key: entry.dataset.key, included: entry.checked, whitespace: s!.whitespace, split: s!.highlight === 'split' });
 			return;
@@ -332,7 +341,7 @@ function App() {
 	const identical = model && chunkCount === 0;
 	const eolOnly = identical && data.left !== data.right && !data.leftMissing && !data.rightMissing;
 	const lineCount = Math.max(model?.oldLines.length ?? 0, model?.newLines.length ?? 0);
-	const lnWidth = `${Math.max(3, String(lineCount).length) + 1}ch`;
+	const lnWidth = `${Math.max(3, String(lineCount).length) + 1 + (data.capabilities.include ? 2 : 0)}ch`;
 	const file = data.files[data.fileIndex];
 
 	return (
@@ -544,6 +553,7 @@ function App() {
 					onClose={() => setMenu(null)}
 					items={[
 						{ label: `${s.syncScroll !== false ? '✓ ' : '   '}${t('Synchronize Scrolling')}`, onClick: () => update({ syncScroll: s.syncScroll === false }) },
+						{ label: `${s.alignChanges ? '✓ ' : '   '}${t('Align Changes')}`, onClick: () => update({ alignChanges: !s.alignChanges }) },
 						{ label: `${s.softWrap ? '✓ ' : '   '}${t('Use soft wraps')}`, onClick: () => update({ softWrap: !s.softWrap }) },
 						{ label: `${s.lineNumbers !== false ? '✓ ' : '   '}${t('Show Line Numbers')}`, onClick: () => update({ lineNumbers: s.lineNumbers === false }) },
 						{ label: `${s.showWhitespace ? '✓ ' : '   '}${t('Show White Spaces')}`, onClick: () => update({ showWhitespace: !s.showWhitespace }) },

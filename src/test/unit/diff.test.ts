@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { applyChunks, diffInts, diffLines, diffWords, splitChunks, splitLines } from '../../shared/diff';
+import { applyChunks, applyLines, chunkKey, chunkLineKey, diffInts, diffLines, diffWords, splitChunks, splitLines } from '../../shared/diff';
 import { autoMerge, computeMerge, resolveSimpleFile } from '../../shared/diff3';
 
 function lcsLength(a: number[], b: number[]): number {
@@ -220,4 +220,17 @@ test('ignore imports and formatting skips changes that only touch imports or whi
 	const chunks = diffLines(old, now, { whitespace: 'imports' });
 	assert.equal(chunks.length, 1);
 	assert.equal(now.slice(chunks[0].newStart, chunks[0].newEnd).join(''), 'const x = 1;\n');
+});
+
+test('applyLines commits selected lines of a chunk only', () => {
+	const old = splitLines('a\nb\nc\n');
+	const now = splitLines('a\nB\nX\nc\n');
+	const chunks = diffLines(old, now);
+	assert.equal(chunks.length, 1);
+	const key = chunkKey(chunks[0], old, now);
+	const excluded = new Set([chunkLineKey(key, '+', 1)]);
+	const content = applyLines(old, now, chunks, () => true, (c, side, i) => excluded.has(chunkLineKey(chunkKey(c, old, now), side, i)));
+	assert.equal(content, 'a\nB\nc\n', 'the excluded added line X is left out');
+	excluded.add(chunkLineKey(key, '-', 0));
+	assert.equal(applyLines(old, now, chunks, () => true, (c, side, i) => excluded.has(chunkLineKey(chunkKey(c, old, now), side, i))), 'a\nb\nB\nc\n', 'an excluded removed line stays');
 });

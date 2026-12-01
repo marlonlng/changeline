@@ -22,6 +22,7 @@ export interface DiffViewSettings {
 	lineNumbers: boolean;
 	showWhitespace: boolean;
 	annotate: boolean;
+	alignChanges: boolean;
 	collapse: boolean;
 	highlight: HighlightMode;
 	context: number;
@@ -162,6 +163,7 @@ export class DiffPanel extends WebviewPanelBase {
 			lineNumbers: stored.lineNumbers ?? true,
 			showWhitespace: stored.showWhitespace ?? false,
 			annotate: stored.annotate ?? false,
+			alignChanges: stored.alignChanges ?? config('diff.alignChanges', false),
 			collapse: stored.collapse ?? config('diff.collapseUnchanged', false),
 			highlight: stored.highlight ?? ((stored as { highlightWords?: boolean }).highlightWords === false ? 'lines' : config<HighlightMode>('diff.highlighting', 'words')),
 			context: config('diff.contextLines', 4),
@@ -193,7 +195,7 @@ export class DiffPanel extends WebviewPanelBase {
 			const nl = splitLines(right);
 			const keys = diffLines(ol, nl).map((c) => chunkKey(c, ol, nl));
 			const ex = s.changelists.getExcludedChunks(abs);
-			excluded = keys.filter((k) => ex.has(k) || !s.changelists.isPartIncluded(abs, s.changelists.chunkListOf(abs, k)));
+			excluded = [...keys.filter((k) => ex.has(k) || !s.changelists.isPartIncluded(abs, s.changelists.chunkListOf(abs, k))), ...[...ex].filter((k) => k.includes('#'))];
 			if (s.changelists.all.length > 1) {
 				chunkLists = Object.fromEntries(keys.map((k) => [k, s.changelists.get(s.changelists.chunkListOf(abs, k))?.name ?? '']));
 			}
@@ -275,6 +277,9 @@ export class DiffPanel extends WebviewPanelBase {
 				const t = this.target;
 				const { oldLines, newLines, chunks } = await this.chunks('none');
 				services().changelists.setChunkInclusion(t.repo.absolutePath(t.path), p.key, p.included, chunks.map((c) => chunkKey(c, oldLines, newLines)));
+			},
+			toggleLine: (p: { key: string; included: boolean }) => {
+				services().changelists.setLineExclusion(this.target.repo.absolutePath(this.target.path), p.key, !p.included);
 			},
 			moveChunk: (p: { key: string }) => moveChunkToChangelist(this.target.repo.absolutePath(this.target.path), p.key),
 			includeFile: (p: { included: boolean }) => {

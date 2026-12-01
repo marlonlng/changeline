@@ -364,6 +364,52 @@ export function hashString(s: string): string {
  * `take` are replaced by their new side. Unchanged regions come from the
  * new side so that line endings of the working copy are kept.
  */
+/** Key of one line of a chunk for line-level partial commits: `-` for a removed line, `+` for an added one. */
+export function chunkLineKey(chunk: string, side: '-' | '+', index: number): string {
+	return `${chunk}#${side}${index}`;
+}
+
+/**
+ * Content for a commit that includes some lines of a chunk only, like JetBrains' "Include Selected Lines into
+ * Commit": an excluded removed line stays, an excluded added line is left out.
+ */
+export function applyLines(
+	oldLines: readonly string[],
+	newLines: readonly string[],
+	chunks: readonly DiffChunk[],
+	take: (chunk: DiffChunk, index: number) => boolean,
+	lineExcluded: (chunk: DiffChunk, side: '-' | '+', offset: number) => boolean,
+): string {
+	const out: string[] = [];
+	let newPos = 0;
+	chunks.forEach((chunk, index) => {
+		for (let k = newPos; k < chunk.newStart; k++) {
+			out.push(newLines[k]);
+		}
+		if (take(chunk, index)) {
+			for (let k = chunk.oldStart; k < chunk.oldEnd; k++) {
+				if (lineExcluded(chunk, '-', k - chunk.oldStart)) {
+					out.push(oldLines[k]);
+				}
+			}
+			for (let k = chunk.newStart; k < chunk.newEnd; k++) {
+				if (!lineExcluded(chunk, '+', k - chunk.newStart)) {
+					out.push(newLines[k]);
+				}
+			}
+		} else {
+			for (let k = chunk.oldStart; k < chunk.oldEnd; k++) {
+				out.push(oldLines[k]);
+			}
+		}
+		newPos = chunk.newEnd;
+	});
+	for (let k = newPos; k < newLines.length; k++) {
+		out.push(newLines[k]);
+	}
+	return fixMissingEol(out);
+}
+
 export function applyChunks(
 	oldLines: readonly string[],
 	newLines: readonly string[],
