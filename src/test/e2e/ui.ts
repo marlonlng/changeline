@@ -613,6 +613,38 @@ test('compare directories: states, filters and synchronize; three-side diff of a
 		fs.utimesSync(path.join(a, 'samesize.txt'), now, now);
 		await w.select('select[title="Compare by"]', 'contents');
 		await w.waitFor(`[...document.querySelectorAll('.entry.different')].some((e) => e.textContent.includes('samesize.txt'))`, 'different contents differ');
+
+		fs.writeFileSync(path.join(a, 'crlf.txt'), 'x\r\ny\r\n');
+		fs.writeFileSync(path.join(b, 'crlf.txt'), 'x\ny\n');
+		await w.click('button[title="Refresh"]');
+		await w.waitFor(`[...document.querySelectorAll('.entry.different')].some((e) => e.textContent.includes('crlf.txt'))`, 'line separators differ by contents');
+		await w.select('select[title="Compare by"]', 'text');
+		await w.waitFor(`![...document.querySelectorAll('.entry')].some((e) => e.textContent.includes('crlf.txt'))`, 'equal when compared by text');
+		await w.select('select[title="Compare by"]', 'contents');
+		await w.clickText('.entry', 'diff.txt');
+		await w.waitFor(`!!document.querySelector('.preview .u-line.ins')`, 'differences of the selected file below the table');
+		await w.waitFor(`[...document.querySelectorAll('.entry')].find((e) => e.textContent.includes('only-right.txt'))?.querySelector('.op')?.classList.contains('op-copyLeft')`, 'a right-only file is copied to the left by default');
+		stub.showWarningMessage = async (_m: string, _o: unknown, ...items: string[]) => items[0];
+		try {
+			await w.click('button[title="Synchronize All (Ctrl+Enter)"]');
+			await waitFor(() => fs.existsSync(path.join(a, 'only-right.txt')), 'Synchronize All copied the right-only file to the left');
+		} finally {
+			stub.showWarningMessage = warn;
+		}
+		assert.equal(fs.readFileSync(path.join(b, 'diff.txt'), 'utf8'), 'right\n', 'rows without an action stay untouched');
+
+		fs.writeFileSync(path.join(a, 'new-left.txt'), 'new on the left\n');
+		fs.writeFileSync(path.join(b, 'new-right.txt'), 'new on the right\n');
+		await w.click('button[title="Refresh"]');
+		await w.waitFor(`[...document.querySelectorAll('.entry')].some((e) => e.textContent.includes('new-right.txt'))`, 'new files listed');
+		await w.eval(`[...document.querySelectorAll('.entry')].find((e) => e.textContent.includes('new-left.txt')).dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+		await w.eval(`[...document.querySelectorAll('.entry')].find((e) => e.textContent.includes('new-right.txt')).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true, metaKey: true }))`);
+		await w.click('button[title="Compare New Files with Each Other"]');
+		await waitFor(() => vscode.window.tabGroups.all.some((g) => g.tabs.some((tab) => tab.label.includes('new-right.txt'))), 'the two new files compared');
+		const compared = await waitFor(() => api._test.diffPanel(), 'diff of the new files');
+		assert.deepEqual(Object.values((await compared.request('ready')) as { left: string; right: string }).filter((v) => typeof v === 'string' && v.startsWith('new on')).sort(), ['new on the left\n', 'new on the right\n']);
+		await w.click('button[title="Swap Sides"]');
+		await w.waitFor(`document.querySelector('.heads .head-path').title === ${JSON.stringify(b)}`, 'sides swapped');
 		await closeAll();
 
 		const r = repo();

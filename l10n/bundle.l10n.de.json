@@ -1373,5 +1373,22 @@
 	"Revert (Ctrl/Cmd+click: Append)": "Zurücksetzen (Strg/Cmd+Klick: Anhängen)",
 	"Replace on the left (Ctrl/Cmd+click: Append)": "Links ersetzen (Strg/Cmd+Klick: Anhängen)",
 	"Compare {0} With": "{0} vergleichen mit",
-	"Select two or three files to compare.": "Wählen Sie zwei oder drei Dateien zum Vergleichen aus."
+	"Select two or three files to compare.": "Wählen Sie zwei oder drei Dateien zum Vergleichen aus.",
+	"Synchronize {0}? Files are copied, overwritten or deleted as the actions of the rows say.": "{0} synchronisieren? Dateien werden so kopiert, überschrieben oder gelöscht, wie es die Aktionen der Zeilen angeben.",
+	"Copy to the right": "Nach rechts kopieren",
+	"Copy to the left": "Nach links kopieren",
+	"Do nothing": "Nichts tun",
+	"Compare by text (ignore line separators)": "Nach Text vergleichen (Zeilentrenner ignorieren)",
+	"Compare by size and timestamp": "Nach Größe und Zeitstempel vergleichen",
+	"Compare New Files with Each Other": "Neue Dateien miteinander vergleichen",
+	"Synchronize Selected (Enter)": "Ausgewählte synchronisieren (Enter)",
+	"Synchronize All (Ctrl+Enter)": "Alle synchronisieren (Strg+Enter)",
+	"Choose the left folder": "Linken Ordner wählen",
+	"Size": "Größe",
+	"Choose the right folder": "Rechten Ordner wählen",
+	"Set Copy to Right": "Nach rechts kopieren setzen",
+	"Set Copy to Left": "Nach links kopieren setzen",
+	"Set Delete": "Löschen setzen",
+	"Set Do Nothing": "Nichts tun setzen",
+	"Set Default": "Standard setzen"
 }

@@ -1,8 +1,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { compareListings, DirEntry } from '../shared/dirDiff';
+import { compareListings, DirEntry, sameText, SyncOp } from '../shared/dirDiff';
 import { services } from '../services';
+import { plural } from '../util';
 import { RpcHandlers, WebviewPanelBase } from './host';
 
 const SKIP = new Set(['.git', 'node_modules']);
@@ -34,25 +35,51 @@ export class DirDiffPanel extends WebviewPanelBase {
 		new DirDiffPanel(left, right);
 	}
 
-	private constructor(private readonly left: string, private readonly right: string) {
+	private constructor(private left: string, private right: string) {
 		super(services().context.extensionUri, 'changeline.dirDiff', vscode.l10n.t('{0} ↔ {1}', path.basename(left), path.basename(right)), 'dirDiff', null, vscode.ViewColumn.Active);
 	}
 
-	private compareBy: 'contents' | 'size' | 'timestamp' = 'contents';
+	private compareBy: 'contents' | 'text' | 'size' | 'timestamp' | 'sizeTimestamp' = 'contents';
 
 	private data(): { left: string; right: string; entries: DirEntry[]; truncated: boolean; compareBy: string } {
 		const l = listing(this.left);
 		const r = listing(this.right);
-		const same = (p: string) =>
-			this.compareBy === 'size' ? true : this.compareBy === 'timestamp' ? Math.abs(l.get(p)!.time - r.get(p)!.time) < 1000 : fs.readFileSync(path.join(this.left, p)).equals(fs.readFileSync(path.join(this.right, p)));
-		return { left: this.left, right: this.right, entries: compareListings(l, r, same), truncated: l.size >= LIMIT || r.size >= LIMIT, compareBy: this.compareBy };
+		const read = (root: string, p: string) => fs.readFileSync(path.join(root, p));
+		const sameTime = (p: string) => Math.abs(l.get(p)!.time - r.get(p)!.time) < 1000;
+		const same = (p: string) => {
+			switch (this.compareBy) {
+				case 'size':
+					return true;
+				case 'timestamp':
+				case 'sizeTimestamp':
+					return sameTime(p);
+				case 'text':
+					return sameText(read(this.left, p).toString('utf8'), read(this.right, p).toString('utf8'));
+				default:
+					return read(this.left, p).equals(read(this.right, p));
+			}
+		};
+		const entries = compareListings(l, r, same, this.compareBy !== 'text' && this.compareBy !== 'timestamp');
+		this.panel.title = vscode.l10n.t('{0} ↔ {1}', path.basename(this.left), path.basename(this.right));
+		return { left: this.left, right: this.right, entries, truncated: l.size >= LIMIT || r.size >= LIMIT, compareBy: this.compareBy };
+	}
+
+	private copy(from: string, to: string, rel: string): void {
+		const src = path.join(from, rel);
+		const dst = path.join(to, rel);
+		if (fs.existsSync(src)) {
+			fs.mkdirSync(path.dirname(dst), { recursive: true });
+			fs.copyFileSync(src, dst);
+		} else {
+			fs.rmSync(dst, { force: true });
+		}
 	}
 
 	protected handlers(): RpcHandlers {
 		return {
 			ready: () => this.data(),
 			refresh: () => this.data(),
-			compareBy: (p: { by: 'contents' | 'size' | 'timestamp' }) => {
+			compareBy: (p: { by: 'contents' | 'text' | 'size' | 'timestamp' | 'sizeTimestamp' }) => {
 				this.compareBy = p.by;
 				return this.data();
 			},
@@ -72,16 +99,61 @@ export class DirDiffPanel extends WebviewPanelBase {
 					return this.data();
 				}
 				for (const rel of p.paths) {
-					const src = path.join(from, rel);
-					const dst = path.join(to, rel);
-					if (fs.existsSync(src)) {
-						fs.mkdirSync(path.dirname(dst), { recursive: true });
-						fs.copyFileSync(src, dst);
+					this.copy(from, to, rel);
+				}
+				return this.data();
+			},
+			syncActions: async (p: { ops: { path: string; op: SyncOp }[] }) => {
+				const ops = p.ops.filter((o) => o.op !== 'none');
+				if (!ops.length) {
+					return this.data();
+				}
+				const ok = await vscode.window.showWarningMessage(vscode.l10n.t('Synchronize {0}? Files are copied, overwritten or deleted as the actions of the rows say.', plural(ops.length, '{0} file', '{0} files')), { modal: true }, vscode.l10n.t('Synchronize'));
+				if (!ok) {
+					return this.data();
+				}
+				for (const o of ops) {
+					if (o.op === 'copyRight') {
+						this.copy(this.left, this.right, o.path);
+					} else if (o.op === 'copyLeft') {
+						this.copy(this.right, this.left, o.path);
 					} else {
-						fs.rmSync(dst, { force: true });
+						fs.rmSync(path.join(this.left, o.path), { force: true });
+						fs.rmSync(path.join(this.right, o.path), { force: true });
 					}
 				}
 				return this.data();
+			},
+			swap: () => {
+				[this.left, this.right] = [this.right, this.left];
+				return this.data();
+			},
+			browse: async (p: { side: 'left' | 'right' }) => {
+				const picked = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, defaultUri: vscode.Uri.file(p.side === 'left' ? this.left : this.right) });
+				if (picked?.[0]) {
+					if (p.side === 'left') {
+						this.left = picked[0].fsPath;
+					} else {
+						this.right = picked[0].fsPath;
+					}
+				}
+				return this.data();
+			},
+			preview: (p: { path: string }) => {
+				const text = (root: string) => {
+					const file = path.join(root, p.path);
+					if (!fs.existsSync(file)) {
+						return '';
+					}
+					const buf = fs.readFileSync(file);
+					return buf.length > 2_000_000 || buf.subarray(0, 8000).includes(0) ? null : buf.toString('utf8');
+				};
+				return { left: text(this.left), right: text(this.right) };
+			},
+			compareNew: async (p: { left: string; right: string }) => {
+				const l = vscode.Uri.file(path.join(this.left, p.left));
+				const r = vscode.Uri.file(path.join(this.right, p.right));
+				await vscode.commands.executeCommand('changeline.compareFiles', l, [l, r]);
 			},
 		};
 	}

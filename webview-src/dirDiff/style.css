@@ -7,9 +7,65 @@
 .dir-diff .heads,
 .dir-diff .entry {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr);
+	grid-template-columns: minmax(0, 1fr) 64px 118px 24px minmax(0, 1fr) 64px 118px;
 	gap: 6px;
 	padding: 0 8px;
+}
+
+.dir-diff .col-size {
+	text-align: right;
+}
+
+.dir-diff .col-size,
+.dir-diff .col-date {
+	overflow: hidden;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+.dir-diff .op {
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.dir-diff .op.op-copyRight,
+.dir-diff .op.op-copyLeft {
+	color: var(--jg-added);
+}
+
+.dir-diff .op.op-delete {
+	color: var(--jg-deleted);
+}
+
+.dir-diff .head-path {
+	display: flex;
+	gap: 4px;
+	min-width: 0;
+}
+
+.dir-diff .head-path .browse {
+	flex: none;
+}
+
+.dir-diff .preview {
+	flex: none;
+	height: 38%;
+	overflow: auto;
+	border-top: 1px solid var(--jg-border);
+}
+
+@media (max-width: 760px) {
+	.dir-diff .heads,
+	.dir-diff .entry {
+		grid-template-columns: minmax(0, 1fr) 0 0 24px minmax(0, 1fr) 0 0;
+	}
+
+	.dir-diff .col-size,
+	.dir-diff .col-date {
+		visibility: hidden;
+	}
 }
 
 .dir-diff .heads {

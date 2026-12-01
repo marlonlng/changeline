@@ -1,8 +1,11 @@
 import '../common/base.css';
+import '../diff/style.css';
 import './style.css';
 import { render } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
-import { Icon, IconButton } from '../common/components';
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { defaultOp, SyncOp } from '../../src/shared/dirDiff';
+import { buildBlocks, buildModel, DiffData, renderUnified, Settings } from '../common/diffRender';
+import { Icon, IconButton, PopupMenu, useKeys } from '../common/components';
 import { call } from '../common/rpc';
 import { plural, t } from '../common/l10n';
 
@@ -13,6 +16,8 @@ interface Entry {
 	state: State;
 	leftSize?: number;
 	rightSize?: number;
+	leftTime?: number;
+	rightTime?: number;
 }
 
 interface Data {
@@ -30,23 +35,139 @@ const ICON: Record<State, { icon: string; label: () => string }> = {
 	equal: { icon: 'check', label: () => t('Equal') },
 };
 
+const OPS: Record<SyncOp, { icon: string; label: () => string }> = {
+	copyRight: { icon: 'arrow-right', label: () => t('Copy to the right') },
+	copyLeft: { icon: 'arrow-left', label: () => t('Copy to the left') },
+	delete: { icon: 'trash', label: () => t('Delete') },
+	none: { icon: 'blank', label: () => t('Do nothing') },
+};
+
+const PREVIEW_SETTINGS: Settings = { whitespace: 'none', sideBySide: false, softWrap: false, collapse: true, highlight: 'words', context: 3 };
+
+/** Actions a row can get: copying needs the file on the source side. */
+function opsFor(e: Entry): SyncOp[] {
+	return [...(e.state !== 'right' ? (['copyRight'] as SyncOp[]) : []), ...(e.state !== 'left' ? (['copyLeft'] as SyncOp[]) : []), 'delete', 'none'];
+}
+
+function size(n?: number): string {
+	return n === undefined ? '' : n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function date(ms?: number): string {
+	return ms === undefined ? '' : new Date(ms).toLocaleString(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
 function App() {
 	const [data, setData] = useState<Data | null>(null);
 	const [show, setShow] = useState<Record<State, boolean>>({ left: true, right: true, different: true, equal: false });
 	const [filter, setFilter] = useState('');
 	const [selected, setSelected] = useState<string[]>([]);
+	const [ops, setOps] = useState<Map<string, SyncOp>>(new Map());
+	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+	const [preview, setPreview] = useState<{ path: string; left: string | null; right: string | null } | null>(null);
 
 	useEffect(() => {
 		call<Data>('ready').then(setData);
 	}, []);
 
+	const byPath = useMemo(() => new Map((data?.entries ?? []).map((e) => [e.path, e])), [data]);
+	const opOf = (e: Entry) => ops.get(e.path) ?? defaultOp(e.state);
+	const focused = selected.length === 1 ? byPath.get(selected[0]) : undefined;
+
+	useEffect(() => {
+		setPreview(null);
+		if (focused && focused.state !== 'equal') {
+			let stale = false;
+			void call<{ left: string | null; right: string | null }>('preview', { path: focused.path }).then((p) => !stale && setPreview({ path: focused.path, ...p }));
+			return () => {
+				stale = true;
+			};
+		}
+		return undefined;
+	}, [focused?.path, focused?.state, data]);
+
+	const previewHtml = useMemo(() => {
+		if (!preview || preview.left === null || preview.right === null) {
+			return '';
+		}
+		const d = {
+			path: preview.path,
+			repoName: '',
+			leftTitle: '',
+			rightTitle: '',
+			status: 'M',
+			left: preview.left,
+			right: preview.right,
+			leftMissing: false,
+			rightMissing: false,
+			binary: false,
+			tooLarge: false,
+			mode: 'readonly',
+			capabilities: { revert: false, include: false, stage: false, unstage: false, source: false },
+			included: false,
+			excluded: [],
+			fileIndex: 0,
+			files: [],
+			settings: PREVIEW_SETTINGS,
+		} as unknown as DiffData;
+		const model = buildModel(d, PREVIEW_SETTINGS);
+		return renderUnified(model, buildBlocks(model, true, 3, new Set()), d, PREVIEW_SETTINGS, -1);
+	}, [preview]);
+
+	const run = async (method: string, params?: unknown) => setData(await call<Data>(method, params));
+	const setOp = (paths: string[], op: SyncOp | undefined) => {
+		const next = new Map(ops);
+		for (const p of paths) {
+			const e = byPath.get(p);
+			if (!e) {
+				continue;
+			}
+			if (op === undefined || op === defaultOp(e.state)) {
+				next.delete(p);
+			} else if (opsFor(e).includes(op)) {
+				next.set(p, op);
+			}
+		}
+		setOps(next);
+	};
+	const cycle = (paths: string[]) => {
+		for (const p of paths) {
+			const e = byPath.get(p);
+			if (e) {
+				const list = opsFor(e);
+				setOp([p], list[(list.indexOf(opOf(e)) + 1) % list.length]);
+			}
+		}
+	};
+	const synchronize = (entries: Entry[]) => {
+		void run('syncActions', { ops: entries.map((e) => ({ path: e.path, op: opOf(e) })) }).then(() => setOps(new Map()));
+	};
+
+	const f = filter.trim().toLowerCase();
+	const shown = (data?.entries ?? []).filter((e) => show[e.state] && (!f || e.path.toLowerCase().includes(f)));
+	const pair = selected.map((p) => byPath.get(p)).filter((e): e is Entry => !!e);
+	const newPair = pair.length === 2 && pair.some((e) => e.state === 'left') && pair.some((e) => e.state === 'right') ? { left: pair.find((e) => e.state === 'left')!.path, right: pair.find((e) => e.state === 'right')!.path } : undefined;
+
+	useKeys((e) => {
+		if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') {
+			return;
+		}
+		if (e.key === ' ' && selected.length) {
+			e.preventDefault();
+			cycle(selected);
+		} else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+			e.preventDefault();
+			synchronize(shown);
+		} else if (e.key === 'Enter' && selected.length) {
+			e.preventDefault();
+			synchronize(pair);
+		}
+	});
+
 	if (!data) {
 		return <div class="jg-empty">{t('Comparing folders…')}</div>;
 	}
-	const f = filter.trim().toLowerCase();
-	const shown = data.entries.filter((e) => show[e.state] && (!f || e.path.toLowerCase().includes(f)));
 	const counts = (s: State) => data.entries.filter((e) => e.state === s).length;
-	const run = async (method: string, params?: unknown) => setData(await call<Data>(method, params));
 
 	return (
 		<div class="dir-diff">
@@ -58,38 +179,109 @@ function App() {
 				<input type="search" placeholder={t('Filter by name')} value={filter} onInput={(e) => setFilter((e.target as HTMLInputElement).value)} />
 				<select title={t('Compare by')} value={data.compareBy} onChange={(e) => run('compareBy', { by: (e.target as HTMLSelectElement).value })}>
 					<option value="contents">{t('Compare by contents')}</option>
+					<option value="text">{t('Compare by text (ignore line separators)')}</option>
 					<option value="size">{t('Compare by size')}</option>
 					<option value="timestamp">{t('Compare by timestamp')}</option>
+					<option value="sizeTimestamp">{t('Compare by size and timestamp')}</option>
 				</select>
 				<span class="spacer" />
+				<IconButton icon="arrow-swap" title={t('Swap Sides')} onClick={() => run('swap')} />
+				<IconButton icon="git-compare" title={t('Compare New Files with Each Other')} disabled={!newPair} onClick={() => newPair && call('compareNew', newPair)} />
+				<span class="sep" />
 				<IconButton icon="arrow-right" title={t('Synchronize Selected to the Right')} disabled={!selected.length} onClick={() => run('sync', { paths: selected, to: 'right' })} />
 				<IconButton icon="arrow-left" title={t('Synchronize Selected to the Left')} disabled={!selected.length} onClick={() => run('sync', { paths: selected, to: 'left' })} />
+				<IconButton icon="check" title={t('Synchronize Selected (Enter)')} disabled={!selected.length} onClick={() => synchronize(pair)} />
+				<IconButton icon="check-all" title={t('Synchronize All (Ctrl+Enter)')} disabled={!shown.some((e) => opOf(e) !== 'none')} onClick={() => synchronize(shown)} />
 				<IconButton icon="refresh" title={t('Refresh')} onClick={() => run('refresh')} />
 			</div>
 			<div class="heads">
-				<span title={data.left}>{data.left}</span>
+				<span class="head-path" title={data.left}>
+					{data.left}
+					<button class="jg-link browse" title={t('Choose the left folder')} onClick={() => run('browse', { side: 'left' })}>
+						…
+					</button>
+				</span>
+				<span class="col-size">{t('Size')}</span>
+				<span class="col-date">{t('Date')}</span>
 				<span />
-				<span title={data.right}>{data.right}</span>
+				<span class="head-path" title={data.right}>
+					{data.right}
+					<button class="jg-link browse" title={t('Choose the right folder')} onClick={() => run('browse', { side: 'right' })}>
+						…
+					</button>
+				</span>
+				<span class="col-size">{t('Size')}</span>
+				<span class="col-date">{t('Date')}</span>
 			</div>
 			<div class="jg-scroll rows jg-focus-within" tabIndex={0}>
 				{!shown.length && <div class="jg-empty">{t('No files match the filters')}</div>}
-				{shown.map((e) => (
-					<div
-						class={`jg-row entry ${e.state}${selected.includes(e.path) ? ' selected' : ''}`}
-						title={ICON[e.state].label()}
-						onClick={(ev) => setSelected(ev.metaKey || ev.ctrlKey ? (selected.includes(e.path) ? selected.filter((p) => p !== e.path) : [...selected, e.path]) : [e.path])}
-						onDblClick={() => call('open', { path: e.path })}
-					>
-						<span class="side">{e.state !== 'right' ? e.path : ''}</span>
-						<Icon name={ICON[e.state].icon} className={`state ${e.state}`} />
-						<span class="side">{e.state !== 'left' ? e.path : ''}</span>
-					</div>
-				))}
+				{shown.map((e) => {
+					const op = opOf(e);
+					return (
+						<div
+							key={e.path}
+							class={`jg-row entry ${e.state}${selected.includes(e.path) ? ' selected' : ''}`}
+							title={ICON[e.state].label()}
+							onClick={(ev) => setSelected(ev.metaKey || ev.ctrlKey ? (selected.includes(e.path) ? selected.filter((p) => p !== e.path) : [...selected, e.path]) : [e.path])}
+							onDblClick={() => call('open', { path: e.path })}
+							onContextMenu={(ev) => {
+								ev.preventDefault();
+								if (!selected.includes(e.path)) {
+									setSelected([e.path]);
+								}
+								setMenu({ x: ev.clientX, y: ev.clientY });
+							}}
+						>
+							<span class="side">{e.state !== 'right' ? e.path : ''}</span>
+							<span class="col-size jg-muted">{size(e.leftSize)}</span>
+							<span class="col-date jg-muted">{date(e.leftTime)}</span>
+							<span
+								class={`op op-${op}`}
+								title={`${ICON[e.state].label()} · ${OPS[op].label()}`}
+								onClick={(ev) => {
+									ev.stopPropagation();
+									cycle([e.path]);
+								}}
+							>
+								<Icon name={op === 'none' ? ICON[e.state].icon : OPS[op].icon} className={`state ${e.state}`} />
+							</span>
+							<span class="side">{e.state !== 'left' ? e.path : ''}</span>
+							<span class="col-size jg-muted">{size(e.rightSize)}</span>
+							<span class="col-date jg-muted">{date(e.rightTime)}</span>
+						</div>
+					);
+				})}
 			</div>
+			{focused && focused.state !== 'equal' && (
+				<div class="preview diff-body unified pane jg-code">
+					{preview && (preview.left === null || preview.right === null) ? (
+						<div class="jg-empty">{t('Binary files differ')}</div>
+					) : (
+						<div dangerouslySetInnerHTML={{ __html: previewHtml }} />
+					)}
+				</div>
+			)}
 			<div class="footer jg-muted">
 				{plural(shown.length, '{0} file', '{0} files')}
 				{data.truncated && ` · ${t('Only the first 20000 files of each folder are compared.')}`}
 			</div>
+			{menu && (
+				<PopupMenu
+					x={menu.x}
+					y={menu.y}
+					onClose={() => setMenu(null)}
+					items={[
+						{ label: t('Set Copy to Right'), icon: 'arrow-right', onClick: () => setOp(selected, 'copyRight') },
+						{ label: t('Set Copy to Left'), icon: 'arrow-left', onClick: () => setOp(selected, 'copyLeft') },
+						{ label: t('Set Delete'), icon: 'trash', onClick: () => setOp(selected, 'delete') },
+						{ label: t('Set Do Nothing'), icon: 'blank', onClick: () => setOp(selected, 'none') },
+						{ label: t('Set Default'), icon: 'discard', onClick: () => setOp(selected, undefined) },
+						'sep',
+						{ label: t('Synchronize Selected (Enter)'), icon: 'check', onClick: () => synchronize(pair) },
+						...(newPair ? [{ label: t('Compare New Files with Each Other'), icon: 'git-compare', onClick: () => void call('compareNew', newPair) }] : []),
+					]}
+				/>
+			)}
 		</div>
 	);
 }
