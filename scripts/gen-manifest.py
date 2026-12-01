@@ -607,7 +607,7 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.commit.optimizeImports', setting('boolean', False, 'Default for "Optimize imports" before commit (source.organizeImports).')),
     ('changeline.commit.testTask', setting('string', '', 'VS Code task run by the "Run tests" commit check (task label).')),
     ('changeline.commit.afterCommitTask', setting('string', '', 'VS Code task run after every commit (task label), like *Run tool* in the commit options of JetBrains IDEs. Empty: none.')),
-    ('changeline.commit.warnAboutCrlf', setting(['boolean', 'null'], None, 'Warn when CRLF line separators are about to be committed and core.autocrlf is not set. Default (null): on for Windows, off elsewhere.')),
+    ('changeline.commit.warnAboutCrlf', setting('boolean', True, 'Warn if CRLF line separators are about to be committed: when core.autocrlf is neither true nor input and the file has no text, eol or crlf gitattribute (*Warn if CRLF line separators are about to be committed*).')),
     ('changeline.commit.showPushDialog', setting('boolean', True, 'Show the Push dialog for *Commit and Push*; when off, the branch is pushed to its upstream right away (*Show Push dialog for Commit and Push*).')),
     ('changeline.commit.showPushDialogOnlyForProtected', setting('boolean', False, 'Show the Push dialog for *Commit and Push* only when the branch goes to a protected branch (`changeline.push.protectedBranches`).')),
     ('changeline.commit.warnInDetachedHeadOrRebase', setting('boolean', True, 'Warn when committing in detached HEAD state or during a rebase.')),

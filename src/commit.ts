@@ -479,32 +479,41 @@ export class CommitController implements vscode.Disposable {
 
 	/** JetBrains warns on Windows when CRLF line separators are about to be committed. */
 	private async checkLineSeparators(repos: Repository[], files: FileNode[]): Promise<boolean> {
-		if (!(config<boolean | null>('commit.warnAboutCrlf', null) ?? process.platform === 'win32')) {
+		if (!(config<boolean | null>('commit.warnAboutCrlf', true) ?? true)) {
 			return true;
 		}
+		const recommended = process.platform === 'win32' ? 'true' : 'input';
 		for (const repo of repos) {
-			if ((await repo.getConfig('core.autocrlf')) !== undefined) {
+			const autocrlf = (await repo.getConfig('core.autocrlf'))?.toLowerCase();
+			if (autocrlf === 'true' || autocrlf === 'input') {
 				continue;
 			}
-			const crlf: string[] = [];
+			const candidates: string[] = [];
 			for (const f of files.filter((x) => x.repo === repo && x.change.status !== 'D')) {
 				const buf = await repo.readWorkingFile(f.change.path);
 				if (buf && !isBinary(buf) && buf.includes('\r\n')) {
-					crlf.push(f.change.path);
+					candidates.push(f.change.path);
 				}
 			}
+			const crlf = candidates.length ? await withoutTextAttribute(repo, candidates) : [];
 			if (!crlf.length) {
 				continue;
 			}
+			const fix = vscode.l10n.t('Fix and Commit');
+			const asIs = vscode.l10n.t('Commit As Is');
+			const never = vscode.l10n.t("Don't Warn Again");
 			const choice = await vscode.window.showWarningMessage(
-				vscode.l10n.t('You are about to commit CRLF line separators to {0}:\n{1}{2}\n\nIt is recommended to set core.autocrlf to true so line separators are converted on commit.', repo.name, crlf.slice(0, 8).join('\n'), crlf.length > 8 ? '\n…' : ''),
+				vscode.l10n.t('You are about to commit CRLF line separators to {0}:\n{1}{2}\n\nIt is recommended to set core.autocrlf to {3} so line separators are converted on commit.', repo.name, crlf.slice(0, 8).join('\n'), crlf.length > 8 ? '\n…' : '', recommended),
 				{ modal: true },
-				vscode.l10n.t('Fix and Commit'),
-				vscode.l10n.t('Commit As Is'),
+				fix,
+				asIs,
+				never,
 			);
-			if (choice === vscode.l10n.t('Fix and Commit')) {
-				await repo.git.exec(repo.root, ['config', '--global', 'core.autocrlf', 'true'], { log: true });
-			} else if (choice !== vscode.l10n.t('Commit As Is')) {
+			if (choice === fix) {
+				await repo.git.exec(repo.root, ['config', '--global', 'core.autocrlf', recommended], { log: true });
+			} else if (choice === never) {
+				await vscode.workspace.getConfiguration('changeline').update('commit.warnAboutCrlf', false, vscode.ConfigurationTarget.Global);
+			} else if (choice !== asIs) {
 				return false;
 			}
 		}
@@ -866,4 +875,17 @@ function messageForList(list: { name: string; comment?: string }): string {
 		return list.comment;
 	}
 	return list.name === vscode.l10n.t('Changes') || list.name === 'Changes' ? '' : list.name;
+}
+
+/** The files without a `text`, `eol` or `crlf` gitattribute: only those get JetBrains' CRLF warning. */
+async function withoutTextAttribute(repo: Repository, paths: string[]): Promise<string[]> {
+	const out = (await repo.run(['check-attr', 'text', 'crlf', 'eol', '--', ...paths]).catch(() => ({ stdout: '' }))).stdout;
+	const marked = new Set<string>();
+	for (const line of out.split('\n')) {
+		const m = /^(.*): (text|crlf|eol): (.*)$/.exec(line);
+		if (m && m[3] !== 'unspecified') {
+			marked.add(m[1]);
+		}
+	}
+	return paths.filter((p) => !marked.has(p));
 }

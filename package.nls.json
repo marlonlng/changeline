@@ -283,7 +283,7 @@
 	"config.commit.optimizeImports": "Default for \"Optimize imports\" before commit (source.organizeImports).",
 	"config.commit.testTask": "VS Code task run by the \"Run tests\" commit check (task label).",
 	"config.commit.afterCommitTask": "VS Code task run after every commit (task label), like *Run tool* in the commit options of JetBrains IDEs. Empty: none.",
-	"config.commit.warnAboutCrlf": "Warn when CRLF line separators are about to be committed and core.autocrlf is not set. Default (null): on for Windows, off elsewhere.",
+	"config.commit.warnAboutCrlf": "Warn if CRLF line separators are about to be committed: when core.autocrlf is neither true nor input and the file has no text, eol or crlf gitattribute (*Warn if CRLF line separators are about to be committed*).",
 	"config.commit.showPushDialog": "Show the Push dialog for *Commit and Push*; when off, the branch is pushed to its upstream right away (*Show Push dialog for Commit and Push*).",
 	"config.commit.showPushDialogOnlyForProtected": "Show the Push dialog for *Commit and Push* only when the branch goes to a protected branch (`changeline.push.protectedBranches`).",
 	"config.commit.warnInDetachedHeadOrRebase": "Warn when committing in detached HEAD state or during a rebase.",

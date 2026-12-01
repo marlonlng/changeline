@@ -3618,11 +3618,8 @@
 					"markdownDescription": "%config.commit.afterCommitTask%"
 				},
 				"changeline.commit.warnAboutCrlf": {
-					"type": [
-						"boolean",
-						"null"
-					],
-					"default": null,
+					"type": "boolean",
+					"default": true,
 					"markdownDescription": "%config.commit.warnAboutCrlf%"
 				},
 				"changeline.commit.showPushDialog": {

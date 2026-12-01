@@ -194,7 +194,7 @@
 	"config.commit.reformatCode": "Voreinstellung für „Code neu formatieren“ vor dem Commit (nutzt den Formatierer der Sprache der Datei).",
 	"config.commit.optimizeImports": "Voreinstellung für „Imports optimieren“ vor dem Commit (source.organizeImports).",
 	"config.commit.testTask": "VS-Code-Task, den die Prüfung „Tests ausführen“ vor dem Commit startet (Name des Tasks).",
-	"config.commit.warnAboutCrlf": "Warnen, wenn CRLF-Zeilenenden committet werden sollen und core.autocrlf nicht gesetzt ist. Standard (null): unter Windows an, sonst aus.",
+	"config.commit.warnAboutCrlf": "Warnen, wenn CRLF-Zeilenenden committet werden sollen: wenn core.autocrlf weder true noch input ist und die Datei kein text-, eol- oder crlf-Attribut hat (*Warn if CRLF line separators are about to be committed*).",
 	"config.commit.offerDeleteEmptyChangelist": "Anbieten, eine Changelist zu löschen, die nach einem Commit leer ist.",
 	"config.changes.groupBy": "Gruppierung des Baums „Lokale Änderungen“.",
 	"config.changes.groupByRepository": "Änderungen nach Repository gruppieren, wenn der Arbeitsbereich mehrere enthält.",

@@ -493,7 +493,6 @@
 	"{0} file committed: {1}": "{0} Datei committet: {1}",
 	"{0} files committed: {1}": "{0} Dateien committet: {1}",
 	"Commit failed": "Commit fehlgeschlagen",
-	"You are about to commit CRLF line separators to {0}:\n{1}{2}\n\nIt is recommended to set core.autocrlf to true so line separators are converted on commit.": "Sie sind dabei, CRLF-Zeilenenden nach {0} zu committen:\n{1}{2}\n\nEs wird empfohlen, core.autocrlf auf true zu setzen, damit Zeilenenden beim Commit umgewandelt werden.",
 	"Fix and Commit": "Korrigieren und committen",
 	"Commit As Is": "Unverändert committen",
 	"Run Tests before Commit": "Tests vor dem Commit ausführen",
@@ -1489,5 +1488,7 @@
 	"Branches and Tags": "Branches und Tags",
 	"Indexing commits of {0}...": "Commits von {0} werden indiziert...",
 	"{0} is not possible: the commits are already pushed to the protected branch {1}.": "{0} ist nicht möglich: Die Commits sind bereits in den geschützten Branch {1} gepusht.",
-	"Squash Into": "Squash Into"
+	"Squash Into": "Squash Into",
+	"Don't Warn Again": "Nicht mehr warnen",
+	"You are about to commit CRLF line separators to {0}:\n{1}{2}\n\nIt is recommended to set core.autocrlf to {3} so line separators are converted on commit.": "Sie sind dabei, CRLF-Zeilenenden in {0} zu committen:\n{1}{2}\n\nEs wird empfohlen, core.autocrlf auf {3} zu setzen, damit Zeilenenden beim Commit umgewandelt werden."
 }

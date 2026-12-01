@@ -1251,13 +1251,20 @@ test('detached HEAD and CRLF warnings before commit', async () => {
 		await repo.refresh();
 		assert.equal(repo.state.branch, 'main');
 
-		if ((await repo.getConfig('core.autocrlf')) === undefined) {
-			await setting('commit.warnAboutCrlf', true);
+		const autocrlf = await repo.getConfig('core.autocrlf');
+		if (autocrlf !== 'true' && autocrlf !== 'input') {
 			await changeOnly('chk.txt', 'windows\r\nline\r\n');
 			asked.length = 0;
 			assert.equal(await commit.commit({ message: 'crlf', amend: false, push: false, options: commit.options }), true);
-			assert.ok(asked.some((m) => /You are about to commit CRLF line separators/.test(m) && m.includes('chk.txt')), asked.join(' | '));
-			await setting('commit.warnAboutCrlf', undefined);
+			assert.ok(asked.some((m) => /You are about to commit CRLF line separators/.test(m) && m.includes('chk.txt') && m.includes(process.platform === 'win32' ? 'to true' : 'to input')), asked.join(' | '));
+			fs.writeFileSync(path.join(ws, '.gitattributes'), 'chk.txt text eol=crlf\n');
+			await changeOnly('chk.txt', 'windows\r\nagain\r\n');
+			asked.length = 0;
+			assert.equal(await commit.commit({ message: 'crlf with attribute', amend: false, push: false, options: commit.options }), true);
+			assert.ok(!asked.some((m) => /CRLF line separators/.test(m)), 'no warning for a file with a text attribute');
+			fs.rmSync(path.join(ws, '.gitattributes'));
+			await repo.run(['checkout', '--', 'chk.txt']);
+			await repo.refresh();
 		} else {
 			console.log('    (CRLF check skipped: core.autocrlf is configured on this machine)');
 		}
