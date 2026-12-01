@@ -124,7 +124,7 @@ export interface DiffData {
 	binary: boolean;
 	tooLarge: boolean;
 	mode: 'local' | 'staged' | 'unstaged' | 'compare' | 'readonly';
-	capabilities: { revert: boolean; include: boolean; stage: boolean; unstage: boolean; source: boolean };
+	capabilities: { revert: boolean; include: boolean; stage: boolean; unstage: boolean; source: boolean; acceptLeft?: boolean };
 	included: boolean;
 	excluded: string[];
 	fileIndex: number;
@@ -154,7 +154,7 @@ export function swapSides(d: DiffData): DiffData {
 		rightMissing: d.leftMissing,
 		mode: 'readonly',
 		editable: false,
-		capabilities: { ...d.capabilities, revert: false, include: false, stage: false, unstage: false },
+		capabilities: { ...d.capabilities, revert: false, include: false, stage: false, unstage: false, acceptLeft: false },
 		excluded: [],
 		chunkLists: undefined,
 		review: undefined,
@@ -348,7 +348,10 @@ export function renderSides(m: Model, blocks: Block[], d: DiffData, s: Settings,
 			const leftActs: string[] = [];
 			const rightActs: string[] = [];
 			if (caps.revert) {
-				leftActs.push(`<button class="act" data-action="revert" data-key="${key}" title="${escapeHtml(t('Revert'))}">&raquo;</button>`);
+				leftActs.push(`<button class="act" data-action="revert" data-key="${key}" title="${escapeHtml(t('Revert (Ctrl/Cmd+click: Append)'))}">&raquo;</button>`);
+			}
+			if (caps.acceptLeft) {
+				rightActs.push(`<button class="act" data-action="acceptLeft" data-key="${key}" title="${escapeHtml(t('Replace on the left (Ctrl/Cmd+click: Append)'))}">&laquo;</button>`);
 			}
 			if (caps.stage) {
 				leftActs.push(`<button class="act" data-action="stage" data-key="${key}" title="${escapeHtml(t('Stage this change'))}"><span class="codicon codicon-add"></span></button>`);

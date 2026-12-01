@@ -916,8 +916,24 @@ test('compare two files of the project and a file with the editor', async () => 
 	try {
 		await vscode.commands.executeCommand('changeline.compareFiles', vscode.Uri.file(repo.absolutePath('cmp-a.txt')), [vscode.Uri.file(repo.absolutePath('cmp-a.txt')), vscode.Uri.file(repo.absolutePath('cmp-b.txt'))]);
 		const panel = await waitFor(() => api._test.diffPanel(), 'diff panel');
-		const data = (await panel.request('ready')) as { left: string; right: string; mode: string };
+		const data = (await panel.request('ready')) as { left: string; right: string; mode: string; capabilities: { acceptLeft?: boolean; revert: boolean } };
 		assert.deepEqual([data.left, data.right, data.mode], ['one\ntwo\n', 'one\nTWO\n', 'compare']);
+		assert.deepEqual([data.capabilities.revert, data.capabilities.acceptLeft], [true, true], 'chevrons in both directions');
+		const { chunkKey, diffLines, splitLines } = await import('../../shared/diff');
+		const keyOf = (l: string, r: string) => {
+			const o = splitLines(l);
+			const n = splitLines(r);
+			return chunkKey(diffLines(o, n)[0], o, n);
+		};
+		await panel.request('acceptLeftChunk', { key: keyOf('one\ntwo\n', 'one\nTWO\n'), whitespace: 'none', append: true });
+		assert.equal(read('cmp-a.txt'), 'one\ntwo\nTWO\n', '« with Ctrl appends the right lines on the left');
+		await panel.request('revertChunk', { key: keyOf('one\ntwo\nTWO\n', 'one\nTWO\n'), whitespace: 'none', append: true });
+		assert.equal(read('cmp-b.txt'), 'one\ntwo\nTWO\n', '» with Ctrl appends the left lines (the deleted "two") on the right');
+		fs.writeFileSync(repo.absolutePath('cmp-a.txt'), 'one\ntwo\n');
+		fs.writeFileSync(repo.absolutePath('cmp-b.txt'), 'one\nTWO\n');
+		await panel.request('acceptLeftChunk', { key: keyOf('one\ntwo\n', 'one\nTWO\n'), whitespace: 'none' });
+		assert.equal(read('cmp-a.txt'), 'one\nTWO\n', '« replaces on the left');
+		fs.writeFileSync(repo.absolutePath('cmp-a.txt'), 'one\ntwo\n');
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 		const untitled = await vscode.workspace.openTextDocument({ content: 'one\n' });
 		await vscode.window.showTextDocument(untitled);

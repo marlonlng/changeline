@@ -425,7 +425,8 @@ function App() {
 				void act('moveChunk', { key });
 				return;
 			}
-			void act(action === 'revert' ? 'revertChunk' : action === 'stage' ? 'stageChunk' : 'unstageChunk', { key, whitespace: s!.whitespace, split: s!.highlight === 'split' });
+			const append = e.ctrlKey || e.metaKey;
+			void act(action === 'revert' ? 'revertChunk' : action === 'acceptLeft' ? 'acceptLeftChunk' : action === 'stage' ? 'stageChunk' : 'unstageChunk', { key, whitespace: s!.whitespace, split: s!.highlight === 'split', append });
 			return;
 		}
 		if (entry instanceof HTMLInputElement && entry.classList.contains('line-inc')) {

@@ -53,7 +53,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | --- | --- | --- |
 | Side-by-side viewer with two editors that scroll together and curved bands in the divider, unified viewer, syntax highlighting; the local side can be edited in place (the diff follows while typing, the file is saved) | Diff viewer | U, V, S 02, H |
 | Highlight words / lines / split changes / characters / do not highlight; do not ignore, trim whitespaces, ignore whitespaces (and empty lines), ignore formatting, ignore imports and formatting; collapse unchanged fragments; Swap Sides; settings menu with Synchronize Scrolling, Align Changes, Use Soft Wraps, Show Line Numbers, Show White Spaces, Annotate with Git Blame (side-by-side and unified), Open in New Window; Find (⌘F) | Diff toolbar | U, V, H |
-| » revert chunk, include checkbox, stage / unstage chunk | Diff gutter | V (revert, include), I (stage / unstage index writes), H |
+| » revert chunk, « take a chunk into the left file (Compare Files), Ctrl/Cmd+click appends instead of replacing, include checkbox, stage / unstage chunk | Diff gutter | V (revert, include), I (stage / unstage index writes), H |
 | Next / previous difference (F7), next / previous file; Go to the next file after reaching last change (press F7 again) | Toolbar, keys, Diff Settings | V, H |
 | Change markers in the scrollbar, click jumps to the change | Overview bar of the diff viewer | U, V, S 02 |
 | Jump to source (F4), open in native diff editor, Show Diff in External Tool (`changeline.externalDiff.command`) | Toolbar, F4 in Local Changes | E |

@@ -225,6 +225,7 @@ export class DiffPanel extends WebviewPanelBase {
 				stage: t.mode === 'unstaged' && canEdit,
 				unstage: t.mode === 'staged' && canEdit,
 				source: t.right.kind === 'working' || t.right.kind === 'git',
+				acceptLeft: t.left.kind === 'working' && t.mode === 'compare' && canEdit,
 			},
 			editable: t.right.kind === 'working' && t.mode !== 'readonly' && !!rightBuf && !binary && !tooLarge,
 			included: s.changelists.isAnyPartIncluded(abs),
@@ -275,15 +276,32 @@ export class DiffPanel extends WebviewPanelBase {
 				await t.repo.refresh();
 				await this.reload();
 			},
-			revertChunk: async (p: { key: string; whitespace: WhitespaceMode; split?: boolean }) => {
+			revertChunk: async (p: { key: string; whitespace: WhitespaceMode; split?: boolean; append?: boolean }) => {
 				const t = this.target;
 				const { oldLines, newLines, chunks, find } = await this.chunks(p.whitespace, p.split);
 				const target = find(p.key);
 				if (!target) {
 					throw new Error(vscode.l10n.t('The change no longer exists.'));
 				}
-				const text = applyChunks(oldLines, newLines, chunks, (c) => c !== target);
+				const text = p.append
+					? [...newLines.slice(0, target.newEnd), ...oldLines.slice(target.oldStart, target.oldEnd), ...newLines.slice(target.newEnd)].join('')
+					: applyChunks(oldLines, newLines, chunks, (c) => c !== target);
 				await writeWorkingFile(t.repo.absolutePath(t.path), text);
+				await t.repo.refresh();
+				await this.reload();
+			},
+			acceptLeftChunk: async (p: { key: string; whitespace: WhitespaceMode; split?: boolean; append?: boolean }) => {
+				const t = this.target;
+				if (t.left.kind !== 'working') {
+					return;
+				}
+				const { oldLines, newLines, find } = await this.chunks(p.whitespace, p.split);
+				const target = find(p.key);
+				if (!target) {
+					throw new Error(vscode.l10n.t('The change no longer exists.'));
+				}
+				const text = [...oldLines.slice(0, p.append ? target.oldEnd : target.oldStart), ...newLines.slice(target.newStart, target.newEnd), ...oldLines.slice(target.oldEnd)].join('');
+				await writeWorkingFile(t.repo.absolutePath(t.left.path), text);
 				await t.repo.refresh();
 				await this.reload();
 			},
