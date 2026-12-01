@@ -2620,6 +2620,61 @@ test('worktrees: Create Anyway for a branch checked out elsewhere, Delete the wo
 	}
 });
 
+test('Share Project on GitLab: namespace from the list, initial commit, push (network stubbed)', async () => {
+	const s = api._test.services();
+	const ctx = s.context;
+	const os = await import('os');
+	const g = globalThis as any;
+	const realFetch = g.fetch;
+	const requests: { url: string; method: string; body?: any }[] = [];
+	const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-glshare-'));
+	const host = path.join(ws, 'glsharehost');
+	g.fetch = async (url: string, init?: { method?: string; body?: string }) => {
+		requests.push({ url: String(url), method: init?.method ?? 'GET', body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
+		const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
+		if (String(url).includes('/api/v4/namespaces')) {
+			return json([{ id: 1, full_path: 'me', kind: 'user' }, { id: 7, full_path: 'team', kind: 'group' }]);
+		}
+		if (String(url).endsWith('/api/v4/projects')) {
+			return json({ http_url_to_repo: bare, ssh_url_to_repo: bare, web_url: 'https://gitlab.com/team/glsharehost', path_with_namespace: 'team/glsharehost' }, 201);
+		}
+		return json({ message: 'not stubbed' }, 404);
+	};
+	await ctx.secrets.store('changeline.token.gitlab.gitlab.com', 'gl-token');
+	const restore = stubWindow({ info: () => undefined, warning: () => undefined });
+	let offered: string[] = [];
+	api._test.setDialogResponder((spec): DialogResult | undefined => {
+		if (spec.title === 'Share Project on GitLab') {
+			offered = (spec.fields.find((f) => f.id === 'namespace') as { options: { value: string }[] }).options.map((o) => o.value);
+			return { button: 'ok', values: { name: 'glsharehost', namespace: 'team', ssh: false, visibility: 'private', remote: 'origin', description: '' } };
+		}
+		return spec.title === 'Add Files for Initial Commit' ? { button: 'ok', values: { files: ['notes.md'], message: 'Initial commit' } } : undefined;
+	});
+	try {
+		await s.git.exec(bare, ['init', '-q', '--bare']);
+		fs.mkdirSync(host, { recursive: true });
+		await s.git.exec(host, ['init', '-q', '-b', 'main']);
+		fs.writeFileSync(path.join(host, 'notes.md'), '# notes\n');
+		await s.repos.scan();
+		await waitFor(() => s.repos.repositories.find((r) => fs.realpathSync(r.root) === fs.realpathSync(host)), 'new repository found');
+		await vscode.window.showTextDocument(vscode.Uri.file(path.join(host, 'notes.md')));
+		await vscode.commands.executeCommand('changeline.gitlab.share');
+		assert.deepEqual(offered, ['me', 'team'], 'the namespaces of the account');
+		const created = requests.find((r) => r.url.endsWith('/api/v4/projects') && r.method === 'POST')!;
+		assert.deepEqual([created.body.name, created.body.namespace_id, created.body.visibility], ['glsharehost', 7, 'private']);
+		await waitFor(async () => (await s.git.exec(bare, ['log', '-1', '--format=%s', 'main']).catch(() => ({ stdout: '' }))).stdout.trim() === 'Initial commit', 'the initial commit was pushed');
+	} finally {
+		restore();
+		g.fetch = realFetch;
+		api._test.setDialogResponder(undefined);
+		await ctx.secrets.delete('changeline.token.gitlab.gitlab.com');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		fs.rmSync(host, { recursive: true, force: true });
+		await s.repos.scan();
+		fs.rmSync(bare, { recursive: true, force: true });
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }
