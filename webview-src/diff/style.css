@@ -605,3 +605,7 @@ body.vscode-high-contrast-light {
 	left: 24ch;
 }
 
+
+.diff-body .thread.flash {
+	outline: 2px solid var(--vscode-focusBorder);
+}

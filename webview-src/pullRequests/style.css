@@ -390,3 +390,46 @@ body {
 	margin: 0 4px 0 0;
 }
 
+
+.pr-item .unseen-dot {
+	display: inline-block;
+	width: 7px;
+	height: 7px;
+	margin-right: 5px;
+	border-radius: 50%;
+	background: var(--vscode-notificationsInfoIcon-foreground, var(--vscode-focusBorder));
+	vertical-align: middle;
+}
+
+.pr-item.unseen .pr-title {
+	font-weight: 600;
+}
+
+.pr-list .load-more {
+	display: block;
+	margin: 8px auto;
+}
+
+.tl-item .reactions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	margin-top: 4px;
+}
+
+.tl-item .reaction {
+	padding: 0 6px;
+	border: 1px solid var(--jg-border);
+	border-radius: 10px;
+	cursor: pointer;
+	font-size: 0.9em;
+}
+
+.composer .mentions {
+	border: 1px solid var(--jg-border);
+	border-radius: 3px;
+	max-height: 160px;
+	overflow: auto;
+	background: var(--vscode-editorWidget-background);
+}

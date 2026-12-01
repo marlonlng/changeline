@@ -21,7 +21,19 @@ function pr(p: any): PullRequest {
 		baseRef: p.base?.ref,
 		labels: (p.labels ?? []).map((l: any) => l.name),
 		commentsCount: p.comments,
+		assigneeLogins: (p.assignees ?? []).map((u: any) => u.login),
+		requestedReviewers: (p.requested_reviewers ?? []).map((u: any) => u.login),
 	};
+}
+
+function reactionCounts(r: any): Record<string, number> | undefined {
+	const out: Record<string, number> = {};
+	for (const key of ['+1', '-1', 'laugh', 'hooray', 'confused', 'heart', 'rocket', 'eyes']) {
+		if (r?.[key] > 0) {
+			out[key] = r[key];
+		}
+	}
+	return Object.keys(out).length ? out : undefined;
 }
 
 function fileStatus(s: string): PrFile['status'] {
@@ -105,14 +117,41 @@ export class GitHubProvider implements HostingProvider {
 		return { state, total: results.length || undefined, url: `${this.webUrl}/commit/${sha}` };
 	}
 
+	async revokeApproval(n: number): Promise<void> {
+		const me = (await this.currentUser()).login;
+		const reviews = await this.call<any[]>(`${this.base}/pulls/${n}/reviews?per_page=100`);
+		const own = reviews.filter((r) => r.user?.login === me && r.state === 'APPROVED').pop();
+		if (own) {
+			await this.call(`${this.base}/pulls/${n}/reviews/${own.id}/dismissals`, 'PUT', { message: 'Approval revoked', event: 'DISMISS' });
+		}
+	}
+
+	async react(n: number, comment: PrTimelineItem, reaction: string): Promise<void> {
+		const kind = comment.kind === 'reviewComment' ? 'pulls/comments' : 'issues/comments';
+		await this.call(`${this.base}/${kind}/${comment.id.replace(/^c/, '')}/reactions`, 'POST', { content: reaction });
+	}
+
 	async protectedBranches(): Promise<string[]> {
 		return (await this.call<any[]>(`${this.base}/branches?protected=true&per_page=100`)).map((b) => String(b.name));
 	}
 
-	async list(state: PrState | 'all'): Promise<PullRequest[]> {
+	async list(state: PrState | 'all', page = 1): Promise<PullRequest[]> {
 		const apiState = state === 'open' ? 'open' : state === 'all' ? 'all' : 'closed';
-		const list = await this.call<any[]>(`${this.base}/pulls?state=${apiState}&per_page=100&sort=updated&direction=desc`);
+		const list = await this.call<any[]>(`${this.base}/pulls?state=${apiState}&per_page=100&sort=updated&direction=desc&page=${page}`);
 		const prs = list.map(pr);
+		if (prs.length) {
+			try {
+				const data = await this.graphql<any>(
+					`query($owner: String!, $repo: String!, $numbers: [Int!]) { repository(owner: $owner, name: $repo) { ${prs.map((p) => `p${p.number}: pullRequest(number: ${p.number}) { reviewDecision }`).join(' ')} } }`,
+					{ owner: this.owner, repo: this.repo },
+				);
+				for (const p of prs) {
+					const d = data.repository?.[`p${p.number}`]?.reviewDecision;
+					p.reviewDecision = d === 'APPROVED' ? 'approved' : d === 'CHANGES_REQUESTED' ? 'changes_requested' : d === 'REVIEW_REQUIRED' ? 'review_required' : undefined;
+				}
+			} catch {
+			}
+		}
 		if (state === 'merged') {
 			return prs.filter((p) => p.state === 'merged');
 		}
@@ -152,7 +191,7 @@ export class GitHubProvider implements HostingProvider {
 			}
 		}
 		const timeline: PrTimelineItem[] = [
-			...comments.map((c) => ({ id: `c${c.id}`, kind: 'comment' as const, author: user(c.user), createdAt: c.created_at, body: c.body ?? '' })),
+			...comments.map((c) => ({ id: `c${c.id}`, kind: 'comment' as const, author: user(c.user), createdAt: c.created_at, body: c.body ?? '', reactions: reactionCounts(c.reactions) })),
 			...reviews.filter((r) => r.state !== 'PENDING').map((r) => ({ id: `r${r.id}`, kind: 'review' as const, author: user(r.user), createdAt: r.submitted_at ?? r.created_at, body: r.body ?? '', state: r.state })),
 			...reviewComments.map((c) => ({
 				id: String(c.id),
@@ -168,6 +207,7 @@ export class GitHubProvider implements HostingProvider {
 				thread: String(c.in_reply_to_id ?? c.id),
 				startLine: c.start_line ?? undefined,
 				resolved: state?.threads.get(String(c.in_reply_to_id ?? c.id))?.resolved,
+				reactions: reactionCounts(c.reactions),
 			})),
 			...commits.map((c) => ({ id: `k${c.sha}`, kind: 'commit' as const, author: { login: c.author?.login ?? c.commit?.author?.name ?? '' }, createdAt: c.commit?.author?.date, body: c.commit?.message, sha: c.sha })),
 		].sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
@@ -189,6 +229,12 @@ export class GitHubProvider implements HostingProvider {
 		const p = await this.call<any>(`${this.base}/pulls`, 'POST', { title: params.title, body: params.body, head: params.head, base: params.base, draft: params.draft });
 		if (params.reviewers.length) {
 			await this.call(`${this.base}/pulls/${p.number}/requested_reviewers`, 'POST', { reviewers: params.reviewers });
+		}
+		if (params.assignees?.length) {
+			await this.call(`${this.base}/issues/${p.number}/assignees`, 'POST', { assignees: params.assignees });
+		}
+		if (params.labels?.length) {
+			await this.call(`${this.base}/issues/${p.number}/labels`, 'POST', { labels: params.labels });
 		}
 		return pr(p);
 	}
@@ -215,7 +261,8 @@ export class GitHubProvider implements HostingProvider {
 			await this.call(`${this.base}/pulls/${n}/comments/${p.inReplyTo}/replies`, 'POST', { body: p.body });
 			return;
 		}
-		await this.call(`${this.base}/pulls/${n}/comments`, 'POST', { body: p.body, commit_id: p.commitSha, path: p.path, line: p.line, side: p.side });
+		const range = p.startLine && p.startLine < p.line ? { start_line: p.startLine, start_side: p.side } : {};
+		await this.call(`${this.base}/pulls/${n}/comments`, 'POST', { body: p.body, commit_id: p.commitSha, path: p.path, line: p.line, side: p.side, ...range });
 	}
 
 	async submitReview(n: number, verdict: ReviewVerdict, body: string, comments: LineCommentParams[]): Promise<void> {
@@ -223,7 +270,7 @@ export class GitHubProvider implements HostingProvider {
 		await this.call(`${this.base}/pulls/${n}/reviews`, 'POST', {
 			event,
 			body,
-			...(comments.length ? { commit_id: comments[0].commitSha, comments: comments.map((c) => ({ path: c.path, line: c.line, side: c.side, body: c.body })) } : {}),
+			...(comments.length ? { commit_id: comments[0].commitSha, comments: comments.map((c) => ({ path: c.path, line: c.line, side: c.side, body: c.body, ...(c.startLine && c.startLine < c.line ? { start_line: c.startLine, start_side: c.side } : {}) })) } : {}),
 		});
 	}
 

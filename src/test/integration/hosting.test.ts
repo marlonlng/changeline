@@ -262,6 +262,64 @@ test('GitLab client: metadata, ready, resolve and pending review', async () => {
 	assert.deepEqual(await gl.candidates('users'), ['anna']);
 });
 
+test('GitHub client: list page with review decisions, create with assignees and labels, checks, protection, reactions, revoke approval, multi-line comment', async () => {
+	const gh = new GitHubProvider(base, 'https://github.com/acme/site', 'acme', 'site', async () => 'tok', fetcher);
+	const mk = (n: number) => ({ number: n, title: `PR ${n}`, state: 'open', draft: false, user: { login: 'anna' }, created_at: '2026-01-01T10:00:00Z', updated_at: '2026-01-02T10:00:00Z', html_url: `https://github.com/acme/site/pull/${n}`, head: { ref: `f${n}`, sha: `h${n}` }, base: { ref: 'main' }, labels: [{ name: 'bug' }], assignees: [{ login: 'lea' }], requested_reviewers: [{ login: 'max' }] });
+	routes['GET /repos/acme/site/pulls'] = () => [mk(21), mk(22)];
+	routes['POST /graphql'] = () => ({ data: { repository: { p21: { reviewDecision: 'APPROVED' }, p22: { reviewDecision: 'CHANGES_REQUESTED' } } } });
+	const page = await gh.list('open', 2);
+	assert.match(calls.filter((c) => c.path.startsWith('/repos/acme/site/pulls?')).at(-1)!.path, /page=2/);
+	assert.deepEqual(page.map((p) => [p.reviewDecision, p.assigneeLogins, p.requestedReviewers]), [['approved', ['lea'], ['max']], ['changes_requested', ['lea'], ['max']]]);
+
+	routes['POST /repos/acme/site/pulls'] = () => mk(23);
+	routes['POST /repos/acme/site/issues/23/assignees'] = () => ({});
+	routes['POST /repos/acme/site/issues/23/labels'] = () => ({});
+	const before = calls.length;
+	await gh.create({ title: 'T', body: 'B', head: 'f23', base: 'main', draft: false, reviewers: [], assignees: ['lea'], labels: ['bug'] });
+	assert.deepEqual(calls.slice(before).map((c) => `${c.method} ${c.path} ${JSON.stringify(c.body ?? null)}`).slice(1), ['POST /repos/acme/site/issues/23/assignees {"assignees":["lea"]}', 'POST /repos/acme/site/issues/23/labels {"labels":["bug"]}']);
+
+	routes['GET /repos/acme/site/commits/abc/check-runs'] = () => ({ check_runs: [{ status: 'completed', conclusion: 'success' }, { status: 'completed', conclusion: 'failure' }] });
+	routes['GET /repos/acme/site/commits/abc/status'] = () => ({ statuses: [{ state: 'success' }] });
+	assert.deepEqual(await gh.commitChecks('abc'), { state: 'failure', total: 3, url: 'https://github.com/acme/site/commit/abc' });
+
+	routes['GET /repos/acme/site/branches'] = () => [{ name: 'main' }, { name: 'release/1' }];
+	assert.deepEqual(await gh.protectedBranches(), ['main', 'release/1']);
+
+	routes['POST /repos/acme/site/issues/comments/5/reactions'] = () => ({});
+	await gh.react(21, { id: 'c5', kind: 'comment', createdAt: '' }, 'heart');
+	assert.deepEqual([calls.at(-1)!.path, calls.at(-1)!.body], ['/repos/acme/site/issues/comments/5/reactions', { content: 'heart' }]);
+
+	routes['GET /user'] = () => ({ login: 'me' });
+	routes['GET /repos/acme/site/pulls/21/reviews'] = () => [{ id: 9, user: { login: 'me' }, state: 'APPROVED' }];
+	routes['PUT /repos/acme/site/pulls/21/reviews/9/dismissals'] = () => ({});
+	await gh.revokeApproval(21);
+	assert.equal(calls.at(-1)!.path, '/repos/acme/site/pulls/21/reviews/9/dismissals');
+
+	routes['POST /repos/acme/site/pulls/21/comments'] = () => ({});
+	await gh.lineComment(21, { body: 'range', path: 'a.ts', line: 9, startLine: 5, side: 'RIGHT', commitSha: 'h21', baseSha: 'b' });
+	assert.deepEqual(calls.at(-1)!.body, { body: 'range', commit_id: 'h21', path: 'a.ts', line: 9, side: 'RIGHT', start_line: 5, start_side: 'RIGHT' });
+});
+
+test('GitLab client: create with assignees, labels, squash and source branch removal, pipelines, revoke approval, award emoji', async () => {
+	const gl = new GitLabProvider(base, 'https://gitlab.com/group/project', 'group/project', async () => 'gltok', fetcher);
+	const p = '/projects/group%2Fproject';
+	routes['GET /users'] = () => [{ id: 42, username: 'lea' }];
+	routes[`POST ${p}/merge_requests`] = () => ({ iid: 31, title: 'T', state: 'opened', author: { username: 'me' }, source_branch: 'f', target_branch: 'main', labels: [] });
+	await gl.create({ title: 'T', body: 'B', head: 'f', base: 'main', draft: false, reviewers: [], assignees: ['lea'], labels: ['a', 'b'], squash: true, removeSourceBranch: true });
+	const body = calls.filter((c) => c.method === 'POST' && c.path === `${p}/merge_requests`).at(-1)!.body;
+	assert.deepEqual([body.assignee_ids, body.labels, body.squash, body.remove_source_branch], [[42], 'a,b', true, true]);
+	routes[`GET ${p}/pipelines`] = () => [{ status: 'running', web_url: 'https://gitlab.com/p/1' }];
+	assert.deepEqual(await gl.commitChecks('abc'), { state: 'pending', url: 'https://gitlab.com/p/1' });
+	routes[`POST ${p}/merge_requests/31/unapprove`] = () => ({});
+	await gl.revokeApproval(31);
+	assert.equal(calls.at(-1)!.path, `${p}/merge_requests/31/unapprove`);
+	routes[`POST ${p}/merge_requests/31/notes/77/award_emoji`] = () => ({});
+	await gl.react(31, { id: '77', kind: 'comment', createdAt: '' }, '+1');
+	assert.deepEqual(calls.at(-1)!.body, { name: 'thumbsup' });
+	routes[`GET ${p}/protected_branches`] = () => [{ name: 'main' }];
+	assert.deepEqual(await gl.protectedBranches(), ['main']);
+});
+
 test('GitHub account calls: create repository, gist and list repositories', async () => {
 	const { createGitHubRepository, createGist, listUserRepositories } = await import('../../hosting/github');
 	routes['POST /user/repos'] = (b) => ({ clone_url: `https://github.com/me/${b.name}.git`, ssh_url: `git@github.com:me/${b.name}.git`, html_url: `https://github.com/me/${b.name}`, full_name: `me/${b.name}` });

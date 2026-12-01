@@ -237,6 +237,7 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 			{ label: vscode.l10n.t('$(git-pull-request-create) Create Pull Request...'), cmd: 'changeline.pullRequests.create' },
 			{ label: vscode.l10n.t('$(git-pull-request) View Pull Requests'), cmd: 'changeline.pullRequests.show' },
 			{ label: vscode.l10n.t('$(github) Share Project on GitHub...'), cmd: 'changeline.github.share' },
+			{ label: vscode.l10n.t('$(repo) Share Project on GitLab...'), cmd: 'changeline.gitlab.share' },
 			{ label: vscode.l10n.t('$(github) Create Gist...'), cmd: 'changeline.github.createGist' },
 			{ label: vscode.l10n.t('$(repo-forked) Sync Fork'), cmd: 'changeline.github.syncFork' },
 		);

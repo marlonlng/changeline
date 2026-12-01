@@ -32,7 +32,7 @@ function App() {
 	const [busy, setBusy] = useState(false);
 	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
 	const [annotations, setAnnotations] = useState<Annotations | undefined>(undefined);
-	const [composer, setComposer] = useState<{ line: number; side: 'LEFT' | 'RIGHT'; inReplyTo?: string; text: string } | null>(null);
+	const [composer, setComposer] = useState<{ line: number; side: 'LEFT' | 'RIGHT'; inReplyTo?: string; text: string; startLine?: number } | null>(null);
 
 	useEffect(() => {
 		const apply = (d: DiffData) => {
@@ -164,6 +164,19 @@ function App() {
 		}
 	};
 
+	/** Scrolls to the next or previous review thread in either pane, like JetBrains' comment navigation. */
+	const goToComment = (delta: number) => {
+		const panes = [bodyRef.current, leftRef.current].filter((p): p is HTMLDivElement => !!p && p.offsetParent !== null);
+		const threads = panes.flatMap((pane) => [...pane.querySelectorAll<HTMLElement>('.thread')].map((el) => ({ pane, el, top: el.offsetTop - pane.scrollTop })));
+		const sorted = threads.sort((a, b) => a.top - b.top);
+		const next = delta > 0 ? sorted.find((x) => x.top > 8) : [...sorted].reverse().find((x) => x.top < -8);
+		if (next) {
+			next.pane.scrollTop += next.top - next.pane.clientHeight / 3;
+			next.el.classList.add('flash');
+			setTimeout(() => next.el.classList.remove('flash'), 800);
+		}
+	};
+
 	const sourceLine = () => {
 		const c = model?.chunks[current];
 		return c ? (swapped ? c.oldStart : c.newStart) + 1 : 1;
@@ -260,7 +273,15 @@ function App() {
 			}
 			const ln = entry.closest('.ln') as HTMLElement | null;
 			if (ln && (ln.dataset.line || ln.dataset.oline)) {
-				setComposer({ line: Number(ln.dataset.line ?? ln.dataset.oline), side: ln.dataset.line ? 'RIGHT' : 'LEFT', text: '' });
+				const line = Number(ln.dataset.line ?? ln.dataset.oline);
+				const side = ln.dataset.line ? 'RIGHT' : 'LEFT';
+				if (e.shiftKey && composer && !composer.inReplyTo && composer.side === side) {
+					const first = Math.min(composer.startLine ?? composer.line, line);
+					const last = Math.max(composer.line, line);
+					setComposer({ ...composer, startLine: first < last ? first : undefined, line: last });
+				} else {
+					setComposer({ line, side, text: '' });
+				}
 				return;
 			}
 		}
@@ -371,6 +392,12 @@ function App() {
 				)}
 				<span class="jg-muted counter">{data.binary ? t('binary') : identical ? t('no differences') : plural(chunkCount, '{0} difference', '{0} differences')}</span>
 				<IconButton icon="go-to-file" title={t('Jump to Source (F4)')} disabled={!data.capabilities.source} onClick={() => call('openSource', { line: sourceLine() })} />
+				{data.review && (
+					<>
+						<IconButton icon="comment-unresolved" title={t('Previous Comment')} onClick={() => goToComment(-1)} />
+						<IconButton icon="comment" title={t('Next Comment')} onClick={() => goToComment(1)} />
+					</>
+				)}
 				<IconButton icon="history" title={t('Show History')} onClick={() => call('showHistory')} />
 				<IconButton icon="split-horizontal" title={t('Open in VS Code Diff Editor')} onClick={() => call('openNative')} />
 			</div>
@@ -453,9 +480,11 @@ function App() {
 									? composer.side === 'RIGHT'
 										? t('Reply on line {0} (new version)', composer.line)
 										: t('Reply on line {0} (old version)', composer.line)
-									: composer.side === 'RIGHT'
-										? t('New comment on line {0} (new version)', composer.line)
-										: t('New comment on line {0} (old version)', composer.line)}{' '}
+									: composer.startLine
+										? t('New comment on lines {0}–{1} (shift-click a line number to change the range)', composer.startLine, composer.line)
+										: composer.side === 'RIGHT'
+											? t('New comment on line {0} (new version)', composer.line)
+											: t('New comment on line {0} (old version)', composer.line)}{' '}
 								· {data.review.title}
 							</div>
 							<textarea
@@ -470,7 +499,7 @@ function App() {
 								onKeyDown={(e) => {
 									if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && composer.text.trim()) {
 										e.preventDefault();
-										void act('addComment', { line: composer.line, side: composer.side, body: composer.text, inReplyTo: composer.inReplyTo, mode: !composer.inReplyTo && data.review!.pending ? 'review' : 'single' }).then(() => setComposer(null));
+										void act('addComment', { line: composer.line, startLine: composer.startLine, side: composer.side, body: composer.text, inReplyTo: composer.inReplyTo, mode: !composer.inReplyTo && data.review!.pending ? 'review' : 'single' }).then(() => setComposer(null));
 									} else if (e.key === 'Escape') {
 										setComposer(null);
 									}
@@ -484,7 +513,7 @@ function App() {
 									<button
 										class={`jg-btn${data.review.pending ? ' primary' : ''}`}
 										disabled={busy || !composer.text.trim()}
-										onClick={() => act('addComment', { line: composer.line, side: composer.side, body: composer.text, mode: 'review' }).then(() => setComposer(null))}
+										onClick={() => act('addComment', { line: composer.line, startLine: composer.startLine, side: composer.side, body: composer.text, mode: 'review' }).then(() => setComposer(null))}
 									>
 										{data.review.pending ? t('Add Review Comment') : t('Start Review')}
 									</button>
@@ -492,7 +521,7 @@ function App() {
 								<button
 									class={`jg-btn${composer.inReplyTo || !data.review.pending ? ' primary' : ''}`}
 									disabled={busy || !composer.text.trim()}
-									onClick={() => act('addComment', { line: composer.line, side: composer.side, body: composer.text, inReplyTo: composer.inReplyTo, mode: 'single' }).then(() => setComposer(null))}
+									onClick={() => act('addComment', { line: composer.line, startLine: composer.startLine, side: composer.side, body: composer.text, inReplyTo: composer.inReplyTo, mode: 'single' }).then(() => setComposer(null))}
 								>
 									{composer.inReplyTo ? t('Reply') : t('Add Single Comment')}
 								</button>

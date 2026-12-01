@@ -22,6 +22,9 @@ export interface PullRequest {
 	baseRef: string;
 	labels: string[];
 	commentsCount?: number;
+	assigneeLogins?: string[];
+	requestedReviewers?: string[];
+	reviewDecision?: 'approved' | 'changes_requested' | 'review_required';
 }
 
 export interface PrReviewer {
@@ -45,6 +48,7 @@ export interface PrTimelineItem {
 	sha?: string;
 	startLine?: number;
 	resolved?: boolean;
+	reactions?: Record<string, number>;
 }
 
 export interface PrFile {
@@ -83,6 +87,10 @@ export interface CreatePrParams {
 	base: string;
 	draft: boolean;
 	reviewers: string[];
+	assignees?: string[];
+	labels?: string[];
+	squash?: boolean;
+	removeSourceBranch?: boolean;
 }
 
 export interface LineCommentParams {
@@ -93,6 +101,8 @@ export interface LineCommentParams {
 	commitSha: string;
 	baseSha: string;
 	inReplyTo?: string;
+	/** First line of a comment on several lines (GitHub). */
+	startLine?: number;
 }
 
 export interface PrUpdate {
@@ -112,9 +122,13 @@ export interface HostingProvider {
 	currentUser(): Promise<PrUser>;
 	/** Names or patterns of the branches the hosting service protects, for "Load branch protection rules". */
 	protectedBranches(): Promise<string[]>;
+	/** Takes back the own approval (GitLab "Revoke approval"; GitHub dismisses the own approving review). */
+	revokeApproval(n: number): Promise<void>;
+	/** Adds a reaction (emoji name like "+1", "heart") to a comment of the timeline. */
+	react(n: number, comment: PrTimelineItem, reaction: string): Promise<void>;
 	/** CI status of a commit (GitHub checks and statuses, GitLab pipelines), shown in the commit details of the log. */
 	commitChecks(sha: string): Promise<{ state: 'success' | 'failure' | 'pending' | 'none'; total?: number; url?: string }>;
-	list(state: PrState | 'all'): Promise<PullRequest[]>;
+	list(state: PrState | 'all', page?: number): Promise<PullRequest[]>;
 	details(n: number): Promise<PrDetails>;
 	create(params: CreatePrParams): Promise<PullRequest>;
 	merge(n: number, method: 'merge' | 'squash' | 'rebase', commitTitle?: string): Promise<void>;

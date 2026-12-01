@@ -107,20 +107,20 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 
 | JetBrains | Changeline | Evidence |
 | --- | --- | --- |
-| Pull / merge request list and details (description, reviewers, checks, timeline, commits, files) | Panel *Pull Requests* | M, L, E, V, S 10, H |
-| Checkout, merge (merge / squash / rebase), close / reopen | PR details | M |
-| Review: approve, request changes, comment; pending review with Start Review / Add Review Comment, Submit Review, Discard | PR details, diff viewer | M, E (pending review and submit), V (comment, approve) |
-| Review comments in the diff, line comments and replies, Resolve / Unresolve threads (resolved threads collapsed), Apply Suggestion | Diff viewer of PR files | M, E, H |
+| Pull / merge request list (filters: state, search, mine, author, label, assignee, reviewer, assigned to me, review requested, review state; sort; marks for unseen updates; Load More; context menu with Open in Browser, Copy URL, Checkout, Open in Worktree, Show Branch in Git Log) and details (description, reviewers, checks, timeline with reactions, commits, files) | Panel *Pull Requests* | M, L, E, V, S 10, H |
+| Checkout, Open in Worktree, merge (merge / squash / rebase) with Delete Branch afterwards, close / reopen | PR details, list | M |
+| Review: approve, Revoke Approval, request changes, comment (with @-mention completion), reactions; pending review with Start Review / Add Review Comment, Submit Review, Discard | PR details, diff viewer | M, E (pending review and submit), V (comment, approve) |
+| Review comments in the diff, line comments (one line or a range: shift-click a line number; a selection in the editor) and replies, previous / next comment, Resolve / Unresolve threads (resolved threads collapsed), Apply Suggestion | Diff viewer of PR files, editor | M, E, H |
 | Edit title, description, reviewers, assignees and labels; Ready for Review | PR details | M, V |
 | Viewed checkbox per changed file | Files tab | M, V |
 | Review comments in the editor while the branch of the request is checked out: reply, Add Single Comment, Start Review, Resolve | Comments in the editor | E |
-| Create pull request | Command, PR toolbar | M |
-| Share Project on GitHub, Create Gist, Sync Fork, Open in Browser | Commands | M |
+| Create pull request (base branch, head repository of a fork, title, description from the pull request / merge request template, reviewers, assignees, labels, draft, GitLab squash and delete source branch, commits and files with Show Diff); offered after pushing a new branch | Command, PR toolbar, push notification | M |
+| Share Project on GitHub / GitLab, Create Gist, Sync Fork, Open in Browser | Commands | M |
 | GitHub Enterprise, self-managed GitLab | Settings `changeline.github.enterpriseHosts`, `changeline.gitlab.hosts` | M |
 
 ## Platforms
 
-All suites run in GitHub Actions on every push (`.github/workflows/ci.yml`): 88 unit and integration tests (including the two checks against the real GitHub and GitLab APIs and the completeness check of the German translation), 34 end-to-end tests through commands, 23 end-to-end tests in the real UI and 2 end-to-end tests with the German display language. The end-to-end tests run with an isolated Git configuration (`GIT_CONFIG_GLOBAL`) and lay VS Code out at a fixed 1280 × 800, so the machine's settings and screen cannot change the results.
+All suites run in GitHub Actions on every push (`.github/workflows/ci.yml`): 91 unit and integration tests (including the two checks against the real GitHub and GitLab APIs and the completeness check of the German translation), 34 end-to-end tests through commands, 23 end-to-end tests in the real UI and 2 end-to-end tests with the German display language. The end-to-end tests run with an isolated Git configuration (`GIT_CONFIG_GLOBAL`) and lay VS Code out at a fixed 1280 × 800, so the machine's settings and screen cannot change the results.
 
 - **Windows (windows-latest):** all suites pass (2026-10-26). The SSH passphrase test is skipped there, because it starts `ssh-agent` on a Unix socket. The path logic (drive letter case, backslashes against git's forward slashes, UNC paths, named pipe for askpass, script paths for Git for Windows' `sh`) is additionally unit-tested with `path.win32` on every platform. Day-to-day use on a Windows desktop has not happened yet.
 - **macOS (macos-latest and locally):** all suites pass locally (2026-11-26), plus the screenshot run.

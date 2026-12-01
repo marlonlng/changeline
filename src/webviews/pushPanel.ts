@@ -293,7 +293,15 @@ export async function pushWithProgress(repo: Repository, params: PushParams, com
 			void vscode.window.showInformationMessage(vscode.l10n.t('Everything is up to date ({0}).', target));
 		} else {
 			const what = commitCount ? plural(commitCount, '{0} commit', '{0} commits') : params.tags === 'all' ? vscode.l10n.t('tags') : vscode.l10n.t('changes');
-			void vscode.window.showInformationMessage(params.setUpstream ? vscode.l10n.t('Pushed {0} to {1} (new branch, tracking set up).', what, target) : vscode.l10n.t('Pushed {0} to {1}.', what, target));
+			const newBranch = result.refs.some((r) => r.flag === '*');
+			const { hostingFor } = await import('../hosting/service');
+			const hosting = newBranch ? await hostingFor(repo, false).catch(() => undefined) : undefined;
+			const create = hosting ? (hosting.target.kind === 'gitlab' ? vscode.l10n.t('Create Merge Request...') : vscode.l10n.t('Create Pull Request...')) : undefined;
+			void vscode.window.showInformationMessage(params.setUpstream ? vscode.l10n.t('Pushed {0} to {1} (new branch, tracking set up).', what, target) : vscode.l10n.t('Pushed {0} to {1}.', what, target), ...(create ? [create] : [])).then((choice) => {
+				if (create && choice === create) {
+					void vscode.commands.executeCommand('changeline.pullRequests.create', repo);
+				}
+			});
 		}
 		return true;
 	} catch (e) {

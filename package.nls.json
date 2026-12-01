@@ -35,6 +35,7 @@
 	"command.pullRequests.refresh": "Refresh Pull Requests",
 	"command.hosting.signOut": "Forget GitLab / GitHub Enterprise Token",
 	"command.github.share": "Share Project on GitHub...",
+	"command.gitlab.share": "Share Project on GitLab...",
 	"command.github.createGist": "Create Gist...",
 	"command.github.syncFork": "Sync Fork",
 	"command.compareWithClipboard": "Compare with Clipboard",

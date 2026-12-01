@@ -34,7 +34,7 @@ export interface DiffReview {
 	/** Number of comments waiting in the pending review. */
 	pending(): number;
 	/** Posts a comment right away, or adds it to the pending review with mode 'review'. */
-	submit(comment: { line: number; side: 'LEFT' | 'RIGHT'; body: string; inReplyTo?: string }, mode?: 'single' | 'review'): Promise<ReviewComment[]>;
+	submit(comment: { line: number; side: 'LEFT' | 'RIGHT'; body: string; inReplyTo?: string; startLine?: number }, mode?: 'single' | 'review'): Promise<ReviewComment[]>;
 	resolve?(thread: string, resolved: boolean): Promise<ReviewComment[]>;
 	applySuggestion?(commentId: string): Promise<void>;
 }

@@ -29,7 +29,21 @@ interface PullRequest {
 	baseRef: string;
 	labels: string[];
 	commentsCount?: number;
+	assigneeLogins?: string[];
+	requestedReviewers?: string[];
+	reviewDecision?: 'approved' | 'changes_requested' | 'review_required';
+	unseen?: boolean;
 }
+
+interface ListFilter {
+	author?: string;
+	label?: string;
+	assignee?: string;
+	reviewer?: string;
+	review?: 'approved' | 'changes_requested' | 'review_required';
+}
+
+type SortOrder = 'updated' | 'newest' | 'oldest' | 'comments';
 
 interface TimelineItem {
 	id: string;
@@ -43,7 +57,10 @@ interface TimelineItem {
 	diffHunk?: string;
 	sha?: string;
 	resolved?: boolean;
+	reactions?: Record<string, number>;
 }
+
+const EMOJI: Record<string, string> = { '+1': '👍', '-1': '👎', laugh: '😄', hooray: '🎉', confused: '😕', heart: '❤️', rocket: '🚀', eyes: '👀' };
 
 interface Details extends PullRequest {
 	body: string;
@@ -115,6 +132,34 @@ function App() {
 	const [state, setState] = useState<PrState | 'all'>('open');
 	const [query, setQuery] = useState('');
 	const [mineOnly, setMineOnly] = useState(false);
+	const [listFilter, setListFilter] = useState<ListFilter>({});
+	const [sort, setSort] = useState<SortOrder>('updated');
+	const [page, setPage] = useState(1);
+	const [hasMore, setHasMore] = useState(false);
+	const [listMenu, setListMenu] = useState<{ x: number; y: number; kind: 'filter' | 'sort' | 'item'; pr?: PullRequest } | null>(null);
+	const [reactMenu, setReactMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+	const [users, setUsers] = useState<string[] | undefined>(undefined);
+	const [mention, setMention] = useState<{ start: number; word: string } | null>(null);
+	const onComposerInput = (e: Event) => {
+		const ta = e.target as HTMLTextAreaElement;
+		setComment(ta.value);
+		const before = ta.value.slice(0, ta.selectionStart);
+		const m = /(^|\s)@([\w.-]*)$/.exec(before);
+		if (m) {
+			setMention({ start: before.length - m[2].length, word: m[2].toLowerCase() });
+			if (!users) {
+				call<string[]>('mentionCandidates').then(setUsers, () => setUsers([]));
+			}
+		} else {
+			setMention(null);
+		}
+	};
+	const insertMention = (login: string) => {
+		if (mention) {
+			setComment(`${comment.slice(0, mention.start)}${login} ${comment.slice(mention.start + mention.word.length)}`);
+			setMention(null);
+		}
+	};
 	const [me, setMe] = useState<string | undefined>();
 	const [list, setList] = useState<PullRequest[]>([]);
 	const [loading, setLoading] = useState(false);
@@ -134,11 +179,15 @@ function App() {
 	const selectedRef = useRef(selected);
 	selectedRef.current = selected;
 
-	const load = async (st = stateRef.current) => {
+	const load = async (st = stateRef.current, more = false) => {
 		setLoading(true);
 		setError(undefined);
 		try {
-			setList(await call<PullRequest[]>('list', { state: st }));
+			const next = more ? page + 1 : 1;
+			const items = await call<PullRequest[]>('list', { state: st, page: next });
+			setList((prev) => (more ? [...prev, ...items.filter((i) => !prev.some((p) => p.number === i.number))] : items));
+			setPage(next);
+			setHasMore(items.length >= 100);
 		} catch (e) {
 			setError(String((e as Error).message));
 		} finally {
@@ -207,7 +256,49 @@ function App() {
 	}
 
 	const q = query.trim().toLowerCase();
-	const shown = list.filter((p) => (!mineOnly || p.author.login === me) && (!q || p.title.toLowerCase().includes(q) || `#${p.number}`.includes(q) || p.author.login.toLowerCase().includes(q) || p.headRef.toLowerCase().includes(q)));
+	const f = listFilter;
+	const shown = list
+		.filter(
+			(p) =>
+				(!mineOnly || p.author.login === me) &&
+				(!q || p.title.toLowerCase().includes(q) || `#${p.number}`.includes(q) || p.author.login.toLowerCase().includes(q) || p.headRef.toLowerCase().includes(q)) &&
+				(!f.author || p.author.login === f.author) &&
+				(!f.label || p.labels.includes(f.label)) &&
+				(!f.assignee || (p.assigneeLogins ?? []).includes(f.assignee)) &&
+				(!f.reviewer || (p.requestedReviewers ?? []).includes(f.reviewer)) &&
+				(!f.review || p.reviewDecision === f.review),
+		)
+		.sort((a, b) =>
+			sort === 'newest' ? b.createdAt.localeCompare(a.createdAt) : sort === 'oldest' ? a.createdAt.localeCompare(b.createdAt) : sort === 'comments' ? (b.commentsCount ?? 0) - (a.commentsCount ?? 0) : b.updatedAt.localeCompare(a.updatedAt),
+		);
+	const uniq = (values: string[]) => [...new Set(values)].sort((a, b) => a.localeCompare(b));
+	const filterCount = Object.values(f).filter(Boolean).length;
+	const pick = (key: keyof ListFilter, values: string[], title: string) =>
+		values.length ? [{ heading: title }, ...values.map((v) => ({ label: `${f[key] === v ? '✓ ' : '   '}${v}`, onClick: () => setListFilter({ ...f, [key]: f[key] === v ? undefined : v }) }))] : [];
+	const filterItems = () => [
+		...(me
+			? [
+					{ heading: t('Quick filters') },
+					{ label: `${f.assignee === me ? '✓ ' : '   '}${t('Assigned to me')}`, onClick: () => setListFilter({ ...f, assignee: f.assignee === me ? undefined : me }) },
+					{ label: `${f.reviewer === me ? '✓ ' : '   '}${t('Review requested from me')}`, onClick: () => setListFilter({ ...f, reviewer: f.reviewer === me ? undefined : me }) },
+				]
+			: []),
+		...pick('author', uniq(list.map((p) => p.author.login)), t('Author')),
+		...pick('label', uniq(list.flatMap((p) => p.labels)), t('Label')),
+		...pick('assignee', uniq(list.flatMap((p) => p.assigneeLogins ?? [])), t('Assignee')),
+		...pick('reviewer', uniq(list.flatMap((p) => p.requestedReviewers ?? [])), t('Reviewer')),
+		...(list.some((p) => p.reviewDecision)
+			? [
+					{ heading: t('Review state') },
+					...(['review_required', 'approved', 'changes_requested'] as const).map((r) => ({
+						label: `${f.review === r ? '✓ ' : '   '}${r === 'approved' ? t('Approved') : r === 'changes_requested' ? t('Changes requested') : t('Review required')}`,
+						onClick: () => setListFilter({ ...f, review: f.review === r ? undefined : r }),
+					})),
+				]
+			: []),
+		'sep' as const,
+		{ label: t('Clear Filters'), icon: 'clear-all', onClick: () => setListFilter({}) },
+	];
 	const prefix = init.hosting.kind === 'gitlab' ? '!' : '#';
 	const reviewComments = (path: string) => (details?.timeline ?? []).filter((entry) => entry.kind === 'reviewComment' && entry.path === path).length;
 
@@ -246,6 +337,23 @@ function App() {
 					<input type="search" placeholder={t('Search title, number, author, branch')} value={query} onInput={(e) => setQuery((e.target as HTMLInputElement).value)} />
 				</span>
 				<IconButton icon="person" title={t('Only my pull requests')} active={mineOnly} onClick={() => setMineOnly(!mineOnly)} />
+				<IconButton
+					icon="filter"
+					title={filterCount ? t('Filter ({0} active)', filterCount) : t('Filter')}
+					active={filterCount > 0}
+					onClick={(e) => {
+						const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+						setListMenu({ x: r.left, y: r.bottom + 2, kind: 'filter' });
+					}}
+				/>
+				<IconButton
+					icon="list-ordered"
+					title={t('Sort')}
+					onClick={(e) => {
+						const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+						setListMenu({ x: r.left, y: r.bottom + 2, kind: 'sort' });
+					}}
+				/>
 				<span class="spacer" />
 				{loading && <span class="codicon codicon-loading codicon-modifier-spin" />}
 				<IconButton icon="refresh" title={t('Refresh')} onClick={() => void load()} />
@@ -268,10 +376,21 @@ function App() {
 					{shown.map((p) => {
 						const s = stateIcon(p);
 						return (
-							<div class={`pr-item${selected === p.number ? ' selected' : ''}`} onClick={() => loadDetails(p.number)}>
+							<div
+								class={`pr-item${selected === p.number ? ' selected' : ''}${p.unseen ? ' unseen' : ''}`}
+								onClick={() => {
+									setList((prev) => prev.map((x) => (x.number === p.number ? { ...x, unseen: false } : x)));
+									void loadDetails(p.number);
+								}}
+								onContextMenu={(e) => {
+									e.preventDefault();
+									setListMenu({ x: e.clientX, y: e.clientY, kind: 'item', pr: p });
+								}}
+							>
 								<Icon name={s.icon} className={`state-icon ${s.cls}`} title={s.label} />
 								<div class="pr-main">
 									<div class="pr-title">
+										{p.unseen && <span class="unseen-dot" title={t('Updated since you last looked at it')} />}
 										<span class="num">{prefix}{p.number}</span> {p.title}
 									</div>
 									<div class="pr-meta jg-muted">
@@ -294,6 +413,11 @@ function App() {
 							</div>
 						);
 					})}
+					{hasMore && (
+						<button class="jg-btn load-more" disabled={loading} onClick={() => void load(state, true)}>
+							{t('Load More')}
+						</button>
+					)}
 				</div>
 				<div class="jg-splitter-v" onMouseDown={onSplit as any} />
 				<div class="pr-details">
@@ -483,6 +607,25 @@ function App() {
 													</div>
 													{timelineItem.kind === 'commit' ? <div class="tl-commit">{(timelineItem.body ?? '').split('\n')[0]}</div> : timelineItem.body ? <Markdown text={timelineItem.body} /> : null}
 													{timelineItem.diffHunk && <pre class="hunk">{timelineItem.diffHunk.split('\n').slice(-4).join('\n')}</pre>}
+													{(timelineItem.kind === 'comment' || timelineItem.kind === 'reviewComment') && (
+														<div class="reactions">
+															{Object.entries(timelineItem.reactions ?? {}).map(([k, n]) => (
+																<span class="reaction" title={k} onClick={() => act('react', { number: details.number, id: timelineItem.id, reaction: k })}>
+																	{EMOJI[k] ?? k} {n}
+																</span>
+															))}
+															<button
+																class="jg-link add-reaction"
+																title={t('Add Reaction')}
+																onClick={(e) => {
+																	const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+																	setReactMenu({ x: r.left, y: r.bottom + 2, id: timelineItem.id });
+																}}
+															>
+																<Icon name="smiley" />
+															</button>
+														</div>
+													)}
 												</div>
 											))}
 										</div>
@@ -495,7 +638,19 @@ function App() {
 													</button>
 												</div>
 											)}
-											<textarea placeholder={details.pending > 0 ? t('Review summary (optional)') : t('Leave a comment')} rows={4} value={comment} onInput={(e) => setComment((e.target as HTMLTextAreaElement).value)} />
+											<textarea placeholder={details.pending > 0 ? t('Review summary (optional)') : t('Leave a comment')} rows={4} value={comment} onInput={onComposerInput} />
+											{mention && users && users.some((u) => u.toLowerCase().startsWith(mention.word)) && (
+												<div class="mentions">
+													{users
+														.filter((u) => u.toLowerCase().startsWith(mention.word))
+														.slice(0, 8)
+														.map((u) => (
+															<div class="jg-row" onMouseDown={(e) => (e.preventDefault(), insertMention(u))}>
+																<Icon name="account" /> {u}
+															</div>
+														))}
+												</div>
+											)}
 											<div class="composer-buttons">
 												{details.pending > 0 ? (
 													<button class="jg-btn" disabled={busy} onClick={() => act('submitReview', { number: details.number, verdict: 'comment', body: comment }).then(() => setComment(''))}>
@@ -510,9 +665,15 @@ function App() {
 												<button class="jg-btn" disabled={busy} onClick={() => act(details.pending > 0 ? 'submitReview' : 'review', { number: details.number, verdict: 'request_changes', body: comment }).then(() => setComment(''))}>
 													{t('Request Changes')}
 												</button>
-												<button class="jg-btn primary" disabled={busy} onClick={() => act(details.pending > 0 ? 'submitReview' : 'review', { number: details.number, verdict: 'approve', body: comment }).then(() => setComment(''))}>
-													{t('Approve')}
-												</button>
+												{details.reviewers.some((r) => r.user.login === me && r.state === 'approved') ? (
+													<button class="jg-btn" disabled={busy} onClick={() => act('revokeApproval', { number: details.number })}>
+														{t('Revoke Approval')}
+													</button>
+												) : (
+													<button class="jg-btn primary" disabled={busy} onClick={() => act(details.pending > 0 ? 'submitReview' : 'review', { number: details.number, verdict: 'approve', body: comment }).then(() => setComment(''))}>
+														{t('Approve')}
+													</button>
+												)}
 											</div>
 										</div>
 									</div>
@@ -558,6 +719,42 @@ function App() {
 					)}
 				</div>
 			</div>
+			{reactMenu && details && (
+				<PopupMenu
+					x={reactMenu.x}
+					y={reactMenu.y}
+					onClose={() => setReactMenu(null)}
+					items={Object.entries(EMOJI).map(([k, e]) => ({ label: `${e}  ${k}`, onClick: () => void act('react', { number: details.number, id: reactMenu.id, reaction: k }) }))}
+				/>
+			)}
+			{listMenu && (
+				<PopupMenu
+					x={listMenu.x}
+					y={listMenu.y}
+					onClose={() => setListMenu(null)}
+					items={
+						listMenu.kind === 'filter'
+							? filterItems()
+							: listMenu.kind === 'sort'
+								? (
+										[
+											['updated', t('Recently updated')],
+											['newest', t('Newest')],
+											['oldest', t('Oldest')],
+											['comments', t('Most commented')],
+										] as const
+									).map(([value, label]) => ({ label: `${sort === value ? '✓ ' : '   '}${label}`, onClick: () => setSort(value) }))
+								: [
+										{ label: t('Open in Browser'), icon: 'link-external', onClick: () => void call('open', { url: listMenu.pr!.url }) },
+										{ label: t('Copy URL'), icon: 'copy', onClick: () => void call('copyUrl', { url: listMenu.pr!.url }) },
+										'sep' as const,
+										{ label: t('Checkout'), icon: 'check', onClick: () => void act('checkout', { number: listMenu.pr!.number }, false) },
+										{ label: t('Open in Worktree'), icon: 'repo-forked', onClick: () => void act('openInWorktree', { number: listMenu.pr!.number }, false) },
+										{ label: t('Show Branch in Git Log'), icon: 'history', onClick: () => void act('showInLog', { number: listMenu.pr!.number }, false) },
+									]
+					}
+				/>
+			)}
 			{menu && details && (
 				<PopupMenu
 					x={menu.x}

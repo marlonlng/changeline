@@ -177,6 +177,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 			pullRequests.refresh();
 		}
 	});
+	ctx.register('changeline.gitlab.share', async () => {
+		const { shareOnGitLab } = await import('./hosting/service');
+		await shareOnGitLab(repos.current());
+	});
 	ctx.register('changeline.github.share', async () => {
 		const { shareOnGitHub } = await import('./hosting/githubAccount');
 		await shareOnGitHub(repos.current());

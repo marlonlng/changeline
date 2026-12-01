@@ -307,7 +307,7 @@ export class DiffPanel extends WebviewPanelBase {
 				await vscode.window.showTextDocument(uri, { selection: new vscode.Range(line, 0, line, 0), preview: false, viewColumn: vscode.ViewColumn.Active });
 			},
 			openNative: () => openNativeDiff(this.target),
-			addComment: async (p: { line: number; side: 'LEFT' | 'RIGHT'; body: string; inReplyTo?: string; mode?: 'single' | 'review' }) => {
+			addComment: async (p: { line: number; side: 'LEFT' | 'RIGHT'; body: string; inReplyTo?: string; mode?: 'single' | 'review'; startLine?: number }) => {
 				const review = this.target.review;
 				if (!review) {
 					return;

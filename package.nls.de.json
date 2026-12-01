@@ -341,5 +341,6 @@
 	"config.log.branchClickAction.filter": "Log nach dem Branch filtern",
 	"command.openExternalLog": "Log eines externen Git-Repositorys öffnen...",
 	"command.logFile.extractSelectedChanges": "Ausgewählte Änderungen in eigenen Commit auslagern...",
-	"command.logFile.dropSelectedChanges": "Ausgewählte Änderungen verwerfen"
+	"command.logFile.dropSelectedChanges": "Ausgewählte Änderungen verwerfen",
+	"command.gitlab.share": "Projekt auf GitLab teilen..."
 }

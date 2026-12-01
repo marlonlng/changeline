@@ -71,7 +71,8 @@ export class PrEditorComments implements vscode.Disposable {
 			return;
 		}
 		const line = (reply.thread.range?.end.line ?? 0) + 1;
-		const params: LineCommentParams = { body: text, path: r.repo.relativePath(reply.thread.uri.fsPath), line, side: 'RIGHT', commitSha: r.details.headSha, baseSha: r.details.baseSha, inReplyTo: this.ids.get(reply.thread) };
+		const start = (reply.thread.range?.start.line ?? 0) + 1;
+		const params: LineCommentParams = { body: text, path: r.repo.relativePath(reply.thread.uri.fsPath), line, side: 'RIGHT', commitSha: r.details.headSha, baseSha: r.details.baseSha, inReplyTo: this.ids.get(reply.thread), startLine: start < line ? start : undefined };
 		if (mode === 'review' && !params.inReplyTo) {
 			await r.addPending(params);
 		} else {

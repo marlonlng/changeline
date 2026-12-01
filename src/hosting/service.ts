@@ -141,3 +141,80 @@ export async function fetchPullRequest(repo: Repository, hosting: Hosting, n: nu
 	await repo.run(['fetch', '--no-tags', hosting.target.remote, `+${hosting.provider.headRefSpec(n)}:${local}`], { log: true });
 	return local;
 }
+
+/** JetBrains' "Share Project on GitLab": creates a project on a GitLab server, adds it as remote and pushes the current branch. */
+export async function shareOnGitLab(repo: Repository | undefined): Promise<void> {
+	const s = services();
+	if (!repo) {
+		const folder = vscode.workspace.workspaceFolders?.[0];
+		if (!folder) {
+			return;
+		}
+		await s.git.exec(folder.uri.fsPath, ['init'], { log: true });
+		repo = await s.repos.openRepository(folder.uri.fsPath);
+		if (!repo) {
+			return;
+		}
+	}
+	const remotes = await repo.getRemotes();
+	const name = repo.root.split(/[\\/]/).pop() ?? 'project';
+	const result = await (await import('../webviews/dialogPanel')).showDialog({
+		title: vscode.l10n.t('Share Project on GitLab'),
+		fields: [
+			{ id: 'server', type: 'text', label: vscode.l10n.t('Server:'), value: 'gitlab.com', required: true },
+			{ id: 'name', type: 'text', label: vscode.l10n.t('Project name:'), value: name, required: true, focus: true },
+			{ id: 'namespace', type: 'text', label: vscode.l10n.t('Namespace:'), placeholder: vscode.l10n.t('empty = your account') },
+			{
+				id: 'visibility',
+				type: 'radio',
+				label: vscode.l10n.t('Visibility:'),
+				value: 'private',
+				options: [
+					{ value: 'private', label: vscode.l10n.t('Private') },
+					{ value: 'internal', label: vscode.l10n.t('Internal') },
+					{ value: 'public', label: vscode.l10n.t('Public') },
+				],
+			},
+			{ id: 'remote', type: 'text', label: vscode.l10n.t('Remote:'), value: remotes.some((r) => r.name === 'origin') ? 'gitlab' : 'origin', required: true },
+			{ id: 'description', type: 'textarea', label: vscode.l10n.t('Description:'), rows: 3 },
+		],
+		okLabel: vscode.l10n.t('Share'),
+		width: 560,
+	});
+	if (!result) {
+		return;
+	}
+	const v = result.values;
+	const server = String(v.server).trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+	const target: HostingTarget = { kind: 'gitlab', host: server, path: '', remote: '', webUrl: `https://${server}`, apiUrl: `https://${server}/api/v4` };
+	try {
+		const created = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Sharing project on GitLab...') }, async () => {
+			const token = await hostingToken(target);
+			const headers = { 'PRIVATE-TOKEN': token, 'Content-Type': 'application/json' };
+			let namespaceId: number | undefined;
+			const ns = String(v.namespace ?? '').trim();
+			if (ns) {
+				const res = await fetch(`${target.apiUrl}/namespaces/${encodeURIComponent(ns)}`, { headers });
+				namespaceId = res.ok ? ((await res.json()) as { id: number }).id : undefined;
+			}
+			const res = await fetch(`${target.apiUrl}/projects`, { method: 'POST', headers, body: JSON.stringify({ name: String(v.name).trim(), visibility: v.visibility, description: String(v.description ?? ''), namespace_id: namespaceId }) });
+			if (!res.ok) {
+				throw new Error(vscode.l10n.t('GitLab answered {0}', `${res.status} ${await res.text()}`));
+			}
+			const p = (await res.json()) as { http_url_to_repo: string; web_url: string; path_with_namespace: string };
+			await repo!.addRemote(String(v.remote).trim(), p.http_url_to_repo);
+			if (repo!.state.head && repo!.state.branch) {
+				await repo!.push({ remote: String(v.remote).trim(), source: 'HEAD', remoteBranch: repo!.state.branch, setUpstream: true });
+			}
+			return p;
+		});
+		const choice = await vscode.window.showInformationMessage(vscode.l10n.t('Successfully shared project on GitLab: {0}', created.path_with_namespace), vscode.l10n.t('Open in Browser'));
+		if (choice) {
+			await vscode.env.openExternal(vscode.Uri.parse(created.web_url));
+		}
+	} catch (e) {
+		if (!(e instanceof vscode.CancellationError)) {
+			void vscode.window.showErrorMessage(`${vscode.l10n.t('Sharing on GitLab failed')}: ${(e as Error).message}`);
+		}
+	}
+}

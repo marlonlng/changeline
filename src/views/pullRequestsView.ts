@@ -6,7 +6,8 @@ import { fetchPullRequest, forgetHosting, Hosting, hostingFor, setToken } from '
 import type { LineCommentParams, PrDetails, PrState, PrTimelineItem, ReviewVerdict } from '../hosting/types';
 import { services } from '../services';
 import type { FileChange } from '../shared/types';
-import { errorMessage, showError } from '../util';
+import { errorMessage, plural, showError } from '../util';
+import { ComparePanel } from '../webviews/comparePanel';
 import { showDialog } from '../webviews/dialogPanel';
 import { PrEditorComments } from './prEditorComments';
 import { renderWebviewHtml, RpcChannel, webviewOptions } from '../webviews/host';
@@ -139,11 +140,25 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 					return undefined;
 				}
 			},
-			list: async (p: { state: PrState | 'all' }) => {
+			list: async (p: { state: PrState | 'all'; page?: number }) => {
 				const h = await this.hosting(true);
-				return h.provider.list(p.state);
+				const seen = this.seenMap();
+				return (await h.provider.list(p.state, p.page ?? 1)).map((pr) => ({ ...pr, unseen: !seen[pr.number] || seen[pr.number] < pr.updatedAt }));
 			},
-			details: async (p: { number: number }) => ({ ...(await this.loadDetails(p.number)), pending: this.pending(p.number).length }),
+			details: async (p: { number: number }) => {
+				const d = await this.loadDetails(p.number);
+				await this.markSeen(p.number, d.updatedAt);
+				return { ...d, pending: this.pending(p.number).length };
+			},
+			openInWorktree: (p: { number: number }) => this.openInWorktree(p.number),
+			showInLog: async (p: { number: number }) => {
+				const repo = this.repo!;
+				const h = await this.hosting();
+				const d = this.details.get(p.number) ?? (await this.loadDetails(p.number));
+				await repo.fetch(h.target.remote).catch(() => undefined);
+				await vscode.commands.executeCommand('changeline.showLog', { repo: repo.root, branches: [`${h.target.remote}/${d.headRef}`] });
+			},
+			copyUrl: async (p: { url: string }) => vscode.env.clipboard.writeText(p.url),
 			edit: async (p: { number: number; title?: string; body?: string }) => {
 				const h = await this.hosting();
 				await h.provider.update(p.number, { title: p.title, body: p.body });
@@ -184,8 +199,41 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 					return false;
 				}
 				await h.provider.merge(p.number, p.method);
-				void vscode.window.showInformationMessage(vscode.l10n.t('Merged #{0}.', p.number));
+				const repo = this.repo!;
+				const head = d?.headRef;
+				const del = vscode.l10n.t('Delete Branch');
+				void vscode.window.showInformationMessage(vscode.l10n.t('Merged #{0}.', p.number), ...(head && !d?.headRepoUrl ? [del] : [])).then(async (choice) => {
+					if (choice !== del || !head) {
+						return;
+					}
+					try {
+						await repo.run(['push', h.target.remote, '--delete', head], { log: true }).catch(() => undefined);
+						const local = repo.refs.find((r) => r.type === 'head' && (r.shortName === head || r.upstream === `${h.target.remote}/${head}`));
+						if (local && !local.current) {
+							await repo.deleteBranch(local.shortName, true);
+						}
+						await repo.fetch(h.target.remote).catch(() => undefined);
+						void vscode.window.showInformationMessage(vscode.l10n.t('Deleted branch {0}.', head));
+					} catch (e) {
+						await showError(e);
+					}
+				});
 				return true;
+			},
+			react: async (p: { number: number; id: string; reaction: string }) => {
+				const h = await this.hosting();
+				const item = (this.details.get(p.number) ?? (await this.loadDetails(p.number))).timeline.find((x) => x.id === p.id);
+				if (item) {
+					await h.provider.react(p.number, item, p.reaction);
+				}
+			},
+			mentionCandidates: async () => {
+				const h = await this.hosting();
+				return h.provider.candidates('users').catch(() => []);
+			},
+			revokeApproval: async (p: { number: number }) => {
+				const h = await this.hosting();
+				await h.provider.revokeApproval(p.number);
 			},
 			setState: async (p: { number: number; state: 'open' | 'closed' }) => {
 				const h = await this.hosting();
@@ -220,6 +268,34 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 
 	refresh(): void {
 		this.rpc?.emit('refresh');
+	}
+
+	private seenMap(): Record<number, string> {
+		return this.context().workspaceState.get<Record<string, Record<number, string>>>('changeline.pr.seen', {})[this.repo?.root ?? ''] ?? {};
+	}
+
+	private async markSeen(n: number, updatedAt: string): Promise<void> {
+		const all = this.context().workspaceState.get<Record<string, Record<number, string>>>('changeline.pr.seen', {});
+		const root = this.repo?.root ?? '';
+		await this.context().workspaceState.update('changeline.pr.seen', { ...all, [root]: { ...(all[root] ?? {}), [n]: updatedAt } });
+	}
+
+	private context(): vscode.ExtensionContext {
+		return services().context;
+	}
+
+	/** JetBrains' "Open in Worktree": the head of the request in a new worktree, opened in a new window. */
+	private async openInWorktree(n: number): Promise<void> {
+		const repo = this.repo!;
+		const h = await this.hosting();
+		const d = this.details.get(n) ?? (await this.loadDetails(n));
+		const local = `pr/${n}-${d.headRef}`.replace(/[^\w./-]+/g, '-');
+		await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Fetching #{0}...', n) }, () =>
+			repo.run(['fetch', '--no-tags', h.target.remote, `+${h.provider.headRefSpec(n)}:refs/heads/${local}`], { log: true }),
+		);
+		await repo.getRefs();
+		const { newWorktree } = await import('../commands/worktrees');
+		await newWorktree(repo, local, true);
 	}
 
 	private async checkout(n: number): Promise<void> {
@@ -274,7 +350,7 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 					comments: reviewComments(d, f.path, this.pending(n), this.me),
 					pending: () => this.pending(n).length,
 					submit: async (c, mode = 'single') => {
-						const params: LineCommentParams = { body: c.body, path: f.path, line: c.line, side: c.side, commitSha: headSha, baseSha: base, inReplyTo: c.inReplyTo };
+						const params: LineCommentParams = { body: c.body, path: f.path, line: c.line, side: c.side, commitSha: headSha, baseSha: base, inReplyTo: c.inReplyTo, startLine: c.startLine };
 						if (mode === 'review' && !c.inReplyTo) {
 							await this.setPending(n, [...this.pending(n), params]);
 						} else {
@@ -385,34 +461,60 @@ export async function createPullRequest(repo: Repository): Promise<void> {
 	const headRef = (await repo.run(['symbolic-ref', '--quiet', '--short', `refs/remotes/${h.target.remote}/HEAD`], { acceptExitCodes: [1, 128] })).stdout.trim();
 	const defaultBase = headRef ? headRef.slice(h.target.remote.length + 1) : remoteBranches.find((b) => b === 'main' || b === 'master') ?? remoteBranches[0] ?? 'main';
 	const commits = await repo.log({ revisions: [`${h.target.remote}/${defaultBase}..HEAD`], limit: 50 }).catch(() => []);
-	const result = await showDialog({
-		title: h.target.kind === 'gitlab' ? vscode.l10n.t('Create Merge Request') : vscode.l10n.t('Create Pull Request'),
-		description: vscode.l10n.t('{0} · {1} → base branch', h.target.path, branch),
-		fields: [
-			{ id: 'base', type: 'combo', label: vscode.l10n.t('Base branch:'), value: defaultBase, options: remoteBranches.map((b) => ({ value: b, label: b })), required: true },
-			{ id: 'title', type: 'text', label: vscode.l10n.t('Title:'), value: commits.length === 1 ? commits[0].subject : branch.replace(/^[^/]+\//, '').replace(/[-_]/g, ' '), required: true, focus: true },
-			{ id: 'body', type: 'textarea', label: vscode.l10n.t('Description:'), rows: 8, value: commits.length > 1 ? commits.map((c) => `- ${c.subject}`).reverse().join('\n') : '' },
-			{ id: 'reviewers', type: 'text', label: vscode.l10n.t('Reviewers:'), placeholder: vscode.l10n.t('user names, comma separated') },
-			{ id: 'draft', type: 'checkbox', label: vscode.l10n.t('Create as draft') },
-		],
-		okLabel: vscode.l10n.t('Create'),
-		width: 680,
-	});
+	const changed = await repo.diffFiles(`${h.target.remote}/${defaultBase}`, 'HEAD').catch(() => []);
+	const remotes = await repo.getRemotes();
+	const labels = await h.provider.candidates('labels').catch(() => [] as string[]);
+	const template = await pullRequestTemplate(repo, h.target.kind);
+	const gitlab = h.target.kind === 'gitlab';
+	let values: Record<string, unknown> = {};
+	let result: Awaited<ReturnType<typeof showDialog>>;
+	for (;;) {
+		result = await showDialog({
+			title: gitlab ? vscode.l10n.t('Create Merge Request') : vscode.l10n.t('Create Pull Request'),
+			description: vscode.l10n.t('{0} · {1} → base branch', h.target.path, branch),
+			fields: [
+				{ id: 'base', type: 'combo', label: vscode.l10n.t('Base branch:'), value: String(values.base ?? defaultBase), options: remoteBranches.map((b) => ({ value: b, label: b })), required: true },
+				...(remotes.length > 1 ? [{ id: 'pushRemote', type: 'select' as const, label: vscode.l10n.t('Head repository (push to):'), value: String(values.pushRemote ?? pushRemote), options: remotes.map((r) => ({ value: r.name, label: `${r.name} (${r.fetchUrl ?? ''})` })) }] : []),
+				{ id: 'title', type: 'text', label: vscode.l10n.t('Title:'), value: String(values.title ?? (commits.length === 1 ? commits[0].subject : branch.replace(/^[^/]+\//, '').replace(/[-_]/g, ' '))), required: true, focus: true },
+				{ id: 'body', type: 'textarea', label: vscode.l10n.t('Description:'), rows: 8, value: String(values.body ?? (template ?? (commits.length > 1 ? commits.map((c) => `- ${c.subject}`).reverse().join('\n') : ''))) },
+				{ id: 'reviewers', type: 'text', label: vscode.l10n.t('Reviewers:'), value: String(values.reviewers ?? ''), placeholder: vscode.l10n.t('user names, comma separated') },
+				{ id: 'assignees', type: 'text', label: vscode.l10n.t('Assignees:'), value: String(values.assignees ?? ''), placeholder: vscode.l10n.t('user names, comma separated') },
+				...(labels.length ? [{ id: 'labels', type: 'checklist' as const, label: vscode.l10n.t('Labels:'), value: (values.labels as string[] | undefined) ?? [], options: labels.map((l) => ({ value: l, label: l })) }] : []),
+				{ id: 'draft', type: 'checkbox', label: vscode.l10n.t('Create as draft'), value: values.draft === true },
+				...(gitlab
+					? [
+							{ id: 'squash', type: 'checkbox' as const, label: vscode.l10n.t('Squash commits when the merge request is accepted'), value: values.squash === true },
+							{ id: 'removeSource', type: 'checkbox' as const, label: vscode.l10n.t('Delete source branch when the merge request is accepted'), value: values.removeSource !== false },
+						]
+					: []),
+				{ id: 'summary', type: 'label', label: `${plural(commits.length, '{0} commit', '{0} commits')} · ${plural(changed.length, '{0} file', '{0} files')}`, description: commits.slice(0, 8).map((c) => c.subject).join(' · ') },
+			],
+			okLabel: vscode.l10n.t('Create'),
+			extraButtons: [{ id: 'diff', label: vscode.l10n.t('Show Diff') }],
+			width: 680,
+		});
+		if (result?.button !== 'diff') {
+			break;
+		}
+		values = result.values;
+		await ComparePanel.show({ repo, title: vscode.l10n.t('Compare {0} with {1}', branch, String(values.base ?? defaultBase)), left: `${h.target.remote}/${String(values.base ?? defaultBase)}`, right: 'HEAD', leftLabel: String(values.base ?? defaultBase), rightLabel: branch, withCommits: true });
+	}
 	if (!result) {
 		return;
 	}
 	const v = result.values;
-	if (!repo.state.upstream || repo.state.ahead > 0) {
-		const push = await repo.push({ remote: pushRemote, source: 'HEAD', remoteBranch: branch, setUpstream: !repo.state.upstream });
+	const list = (x: unknown) => String(x ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+	const pushTo = String(v.pushRemote ?? pushRemote);
+	if (!repo.state.upstream || repo.state.ahead > 0 || pushTo !== pushRemote) {
+		const push = await repo.push({ remote: pushTo, source: 'HEAD', remoteBranch: branch, setUpstream: !repo.state.upstream || pushTo !== pushRemote });
 		if (push.rejected) {
 			void vscode.window.showErrorMessage(vscode.l10n.t('Push of {0} was rejected. Update the branch and try again.', branch));
 			return;
 		}
 	}
 	let head = branch;
-	if (h.target.kind === 'github' && pushRemote !== h.target.remote) {
-		const remotes = await repo.getRemotes();
-		const url = remotes.find((r) => r.name === pushRemote)?.fetchUrl ?? '';
+	if (h.target.kind === 'github' && pushTo !== h.target.remote) {
+		const url = remotes.find((r) => r.name === pushTo)?.fetchUrl ?? '';
 		const owner = /[:/]([^/:]+)\/[^/]+?(?:\.git)?\/?$/.exec(url)?.[1];
 		if (owner) {
 			head = `${owner}:${branch}`;
@@ -425,7 +527,11 @@ export async function createPullRequest(repo: Repository): Promise<void> {
 			head,
 			base: String(v.base).trim(),
 			draft: v.draft === true,
-			reviewers: String(v.reviewers ?? '').split(',').map((x) => x.trim()).filter(Boolean),
+			reviewers: list(v.reviewers),
+			assignees: list(v.assignees),
+			labels: Array.isArray(v.labels) ? v.labels : [],
+			squash: gitlab ? v.squash === true : undefined,
+			removeSourceBranch: gitlab ? v.removeSource === true : undefined,
 		});
 		const choice = await vscode.window.showInformationMessage(h.target.kind === 'gitlab' ? vscode.l10n.t('Created merge request !{0}: {1}', pr.number, pr.title) : vscode.l10n.t('Created pull request #{0}: {1}', pr.number, pr.title), vscode.l10n.t('Open in Browser'), vscode.l10n.t('Show Pull Requests'));
 		if (choice === vscode.l10n.t('Open in Browser')) {
@@ -438,3 +544,22 @@ export async function createPullRequest(repo: Repository): Promise<void> {
 	}
 }
 
+
+/** The pull request template of GitHub (.github/pull_request_template.md and the other places GitHub looks) or GitLab (.gitlab/merge_request_templates/Default.md). */
+async function pullRequestTemplate(repo: Repository, kind: 'github' | 'gitlab'): Promise<string | undefined> {
+	const fs = await import('fs');
+	const path = await import('path');
+	const find = (dir: string, pattern: RegExp) => {
+		try {
+			const name = fs.readdirSync(path.join(repo.root, dir)).find((f) => pattern.test(f));
+			return name ? path.join(repo.root, dir, name) : undefined;
+		} catch {
+			return undefined;
+		}
+	};
+	const file =
+		kind === 'gitlab'
+			? find('.gitlab/merge_request_templates', /^default\.md$/i) ?? find('.gitlab/merge_request_templates', /\.md$/i)
+			: find('.github', /^pull_request_template\.md$/i) ?? find('docs', /^pull_request_template\.md$/i) ?? find('', /^pull_request_template\.md$/i);
+	return file ? fs.readFileSync(file, 'utf8') : undefined;
+}

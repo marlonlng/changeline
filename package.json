@@ -336,6 +336,12 @@
 				"icon": "$(github)"
 			},
 			{
+				"command": "changeline.gitlab.share",
+				"title": "%command.gitlab.share%",
+				"category": "Changeline",
+				"icon": "$(repo)"
+			},
+			{
 				"command": "changeline.github.createGist",
 				"title": "%command.github.createGist%",
 				"category": "Changeline",

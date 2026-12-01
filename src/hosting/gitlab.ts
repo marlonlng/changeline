@@ -20,6 +20,8 @@ function mr(m: any): PullRequest {
 		baseRef: m.target_branch,
 		labels: m.labels ?? [],
 		commentsCount: m.user_notes_count,
+		assigneeLogins: (m.assignees ?? []).map((u: any) => u.username),
+		requestedReviewers: (m.reviewers ?? []).map((u: any) => u.username),
 	};
 }
 
@@ -57,13 +59,22 @@ export class GitLabProvider implements HostingProvider {
 		return { state: p.status === 'success' ? 'success' : p.status === 'failed' || p.status === 'canceled' ? 'failure' : 'pending', url: p.web_url };
 	}
 
+	async revokeApproval(n: number): Promise<void> {
+		await this.call(`${this.base}/merge_requests/${n}/unapprove`, 'POST');
+	}
+
+	async react(n: number, comment: PrTimelineItem, reaction: string): Promise<void> {
+		const name = ({ '+1': 'thumbsup', '-1': 'thumbsdown', laugh: 'smile', hooray: 'tada', confused: 'confused', heart: 'heart', rocket: 'rocket', eyes: 'eyes' } as Record<string, string>)[reaction] ?? reaction;
+		await this.call(`${this.base}/merge_requests/${n}/notes/${comment.id}/award_emoji`, 'POST', { name });
+	}
+
 	async protectedBranches(): Promise<string[]> {
 		return (await this.call<any[]>(`${this.base}/protected_branches?per_page=100`)).map((b) => String(b.name));
 	}
 
-	async list(state: PrState | 'all'): Promise<PullRequest[]> {
+	async list(state: PrState | 'all', page = 1): Promise<PullRequest[]> {
 		const apiState = state === 'open' ? 'opened' : state;
-		return (await this.call<any[]>(`${this.base}/merge_requests?state=${apiState}&per_page=100&order_by=updated_at`)).map(mr);
+		return (await this.call<any[]>(`${this.base}/merge_requests?state=${apiState}&per_page=100&order_by=updated_at&page=${page}`)).map(mr);
 	}
 
 	async details(n: number): Promise<PrDetails> {
@@ -139,17 +150,19 @@ export class GitLabProvider implements HostingProvider {
 	}
 
 	async create(params: CreatePrParams): Promise<PullRequest> {
-		let reviewerIds: number[] = [];
-		if (params.reviewers.length) {
-			const users = await Promise.all(params.reviewers.map((u) => this.call<any[]>(`/users?username=${encodeURIComponent(u)}`)));
-			reviewerIds = users.map((list) => list[0]?.id).filter((id): id is number => typeof id === 'number');
-		}
+		const ids = async (names: string[]) => (await Promise.all(names.map((u) => this.call<any[]>(`/users?username=${encodeURIComponent(u)}`)))).map((list) => list[0]?.id).filter((id): id is number => typeof id === 'number');
+		const reviewerIds = params.reviewers.length ? await ids(params.reviewers) : [];
+		const assigneeIds = params.assignees?.length ? await ids(params.assignees) : [];
 		const m = await this.call<any>(`${this.base}/merge_requests`, 'POST', {
 			source_branch: params.head,
 			target_branch: params.base,
 			title: params.draft && !/^draft:/i.test(params.title) ? `Draft: ${params.title}` : params.title,
 			description: params.body,
 			reviewer_ids: reviewerIds.length ? reviewerIds : undefined,
+			assignee_ids: assigneeIds.length ? assigneeIds : undefined,
+			labels: params.labels?.length ? params.labels.join(',') : undefined,
+			squash: params.squash,
+			remove_source_branch: params.removeSourceBranch,
 		});
 		return mr(m);
 	}
