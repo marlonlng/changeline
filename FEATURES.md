@@ -96,7 +96,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | Update Project (merge / rebase / branch default / reset to the remote branch; submodules on a branch are updated like repositories, detached ones with git submodule update); submodules registered as repositories at any depth; update info for every updated repository, filtered by `changeline.update.filterPaths`, opened right away with `changeline.update.showUpdateInfo` | ⌘T | I (fetch, merge, rebase), E (reset, Update info, submodules) |
 | Clean working tree before update / smart checkout / rebase: Using Stash or Using Shelf | `changeline.saveChanges`, radio in the Update Project dialog | E |
 | Pull dialog, Fetch, auto fetch, Fetch tags (auto / sync / always / never) | Commands, `changeline.fetch.tags` | I |
-| Push dialog (target editing, Edit all targets, new branch, tags, hooks, force with lease, protected branches incl. rules loaded from GitHub / GitLab, rejected push with Rebase / Merge, Update all repositories and Remember the update method) | ⇧⌘K | I, V (push, new branch), S 08 |
+| Push dialog (target editing with completion of the remote branches, Define Remote with a URL test and fetch, Edit all targets, new branch, tags, hooks, force with lease, protected branches incl. rules loaded from GitHub / GitLab, rejected push with Rebase / Merge, Update all repositories and Remember the update method) | ⇧⌘K | I, V (push, new branch), S 08 |
 | Manage Remotes, Clone (URL, GitHub or GitLab list, shallow clone, recursive submodules), Unshallow Repository, Create Git Repository, Worktrees, Configure GPG Key | Commands | I |
 | Checkout & Update (2026.1): checkout a tracked branch and pull its upstream; Update of a branch that is checked out in another worktree fast-forwards it there (or offers Open Worktree) | Branch actions, log branches pane | E |
 | Worktrees (2026.1): Checkout in New Worktree, Worktrees tab in the Git panel (open in a new window, Lock / Unlock, delete several, Prune, New Worktree), worktrees listed in the branches popup and opened in a new window, Lock / Unlock, Prune, files of `.worktreeinclude` copied and the setup script run (`changeline.worktrees.setupScript`), both as options of Create Worktree, which also takes tags | Branches popup, log branches pane, Worktrees tab, Manage Worktrees | I (worktree add / list), E (.worktreeinclude, Worktrees tab) |
@@ -119,7 +119,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | Viewed checkbox per changed file | Files tab | M, V |
 | Review comments in the editor while the branch of the request is checked out: reply, Add Single Comment, Start Review, Resolve | Comments in the editor | E |
 | Create pull request (base branch, head repository of a fork, title, description from the pull request / merge request template, reviewers, assignees, labels, draft, GitLab squash and delete source branch, commits and files with Show Diff); offered after pushing a new branch | Command, PR toolbar, push notification | M |
-| Share Project on GitHub / GitLab, Create Gist, Sync Fork, Open in Browser | Commands | M |
+| Share Project on GitHub / GitLab, Create Gist, Sync Fork, Open in Browser (asks for the remote when there are several) | Commands | M |
 | GitHub Enterprise, self-managed GitLab | Settings `changeline.github.enterpriseHosts`, `changeline.gitlab.hosts` | M |
 
 ## Platforms

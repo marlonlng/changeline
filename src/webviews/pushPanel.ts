@@ -14,6 +14,8 @@ interface PushTarget {
 	source: string;
 	sourceLabel: string;
 	remotes: string[];
+	/** Branch names of each remote, for the completion of the target branch. */
+	remoteBranches: Record<string, string[]>;
 	remote?: string;
 	remoteBranch: string;
 	exists: boolean;
@@ -49,6 +51,7 @@ async function buildTarget(repo: Repository, source?: string, remote?: string, r
 		source: source ?? 'HEAD',
 		sourceLabel: source ? source.slice(0, 8) : branch ?? 'HEAD',
 		remotes,
+		remoteBranches: Object.fromEntries(remotes.map((name) => [name, repo.refs.filter((x) => x.type === 'remote' && x.remote === name && !x.shortName.endsWith('/HEAD')).map((x) => x.shortName.slice(name.length + 1))])),
 		remote: r,
 		remoteBranch: rb,
 		exists: false,
@@ -140,16 +143,34 @@ export class PushPanel extends WebviewPanelBase {
 				await openDiff({ targets: files.map((f) => commitFileTarget(repo, c, f)), index: Math.max(0, files.findIndex((f) => f.path === p.path)) });
 			},
 			defineRemote: async (p: { root: string }) => {
-				const url = await vscode.window.showInputBox({ prompt: vscode.l10n.t('Remote URL'), placeHolder: vscode.l10n.t('https://github.com/user/repo.git or git@github.com:user/repo.git'), ignoreFocusOut: true });
-				if (!url) {
-					return undefined;
-				}
-				const name = await vscode.window.showInputBox({ prompt: vscode.l10n.t('Remote name'), value: 'origin', ignoreFocusOut: true });
-				if (!name) {
-					return undefined;
-				}
 				const repo = this.repo(p.root);
+				const existing = (await repo.getRemotes()).map((r) => r.name);
+				const result = await showDialog(
+					{
+						title: vscode.l10n.t('Define Remote'),
+						fields: [
+							{ id: 'name', type: 'text', label: vscode.l10n.t('Name:'), value: existing.includes('origin') ? '' : 'origin', required: true },
+							{ id: 'url', type: 'text', label: vscode.l10n.t('URL:'), placeholder: vscode.l10n.t('https://github.com/user/repo.git or git@github.com:user/repo.git'), required: true, focus: true },
+						],
+						okLabel: 'OK',
+						width: 560,
+					},
+					(v) => (existing.includes(String(v.name ?? '').trim()) ? { name: vscode.l10n.t('A remote with this name already exists.') } : {}),
+				);
+				const name = String(result?.values.name ?? '').trim();
+				const url = String(result?.values.url ?? '').trim();
+				if (!result || !name || !url) {
+					return undefined;
+				}
+				const reachable = await repo.run(['ls-remote', '--heads', url], { acceptExitCodes: [128] }).then((r) => r.exitCode === 0, () => false);
+				if (!reachable && (await vscode.window.showWarningMessage(vscode.l10n.t('Remote URL test failed: {0} cannot be reached. Define the remote anyway?', url), { modal: true }, vscode.l10n.t('Define Anyway'))) !== vscode.l10n.t('Define Anyway')) {
+					return undefined;
+				}
 				await repo.addRemote(name, url);
+				if (reachable) {
+					await repo.fetch(name).catch(() => undefined);
+					await repo.getRefs();
+				}
 				const idx = this.targets.findIndex((t) => t.root === p.root);
 				this.targets[idx] = await buildTarget(repo, undefined, name);
 				return this.targets[idx];

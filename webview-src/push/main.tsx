@@ -15,6 +15,7 @@ interface Target {
 	source: string;
 	sourceLabel: string;
 	remotes: string[];
+	remoteBranches?: Record<string, string[]>;
 	remote?: string;
 	remoteBranch: string;
 	exists: boolean;
@@ -236,8 +237,14 @@ function TargetEditor(props: { target: Target; onDone: (remote: string, branch: 
 				))}
 			</select>
 			<span>:</span>
+			<datalist id={`branches-${props.target.root}`}>
+				{(props.target.remoteBranches?.[remote] ?? []).map((b) => (
+					<option value={b} />
+				))}
+			</datalist>
 			<input
 				type="text"
+				list={`branches-${props.target.root}`}
 				value={branch}
 				ref={(el) => {
 					if (el) {

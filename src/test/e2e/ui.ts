@@ -923,10 +923,63 @@ test('push dialog: commits to push, new branch marker, push to a remote', async 
 	await vscode.commands.executeCommand('changeline.push', r);
 	v = await webview(/^Push Commits/);
 	await v.waitFor(`!!document.querySelector('.new-badge') && document.querySelectorAll('.commit').length === 1`, 'new branch marker');
+	await v.click('.target-link');
+	await v.waitFor(`[...document.querySelectorAll('.target-editor datalist option')].some((o) => o.value === 'main')`, 'existing remote branches offered for the target');
+	await v.eval(`document.querySelector('.target-editor input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+	await v.waitFor(`!document.querySelector('.target-editor')`, 'target editor closed');
 	await v.clickText('.footer .jg-btn.primary', 'Push');
 	await waitFor(async () => lsRemote('refs/heads/push-new') === (await r.revParse('HEAD')), 'new branch pushed');
 	await r.checkout('main');
 	await closeAll();
+
+	const second = fs.mkdtempSync(path.join(os.tmpdir(), 'jg-remote2-'));
+	cp.execFileSync('git', ['init', '-q', '--bare', second]);
+	await r.addRemote('mirror', `https://github.com/acme/mirror.git`);
+	await r.run(['remote', 'set-url', 'origin', 'https://gitlab.com/acme/site.git']);
+	const w = vscode.window as any;
+	const pick = w.showQuickPick;
+	const env = vscode.env as any;
+	const open = env.openExternal;
+	let offered: string[] = [];
+	let opened = '';
+	w.showQuickPick = async (items: any) => {
+		const list = await items;
+		offered = list.map((i: any) => i.label);
+		return list.find((i: any) => i.label === 'mirror');
+	};
+	env.openExternal = async (uri: vscode.Uri) => ((opened = uri.toString()), true);
+	try {
+		const { openInBrowser } = await import('../../commands/history');
+		await openInBrowser(r, 'commit', (await r.revParse('HEAD'))!);
+	} finally {
+		w.showQuickPick = pick;
+		env.openExternal = open;
+		await r.run(['remote', 'set-url', 'origin', remote]);
+		await r.removeRemote('mirror');
+	}
+	assert.deepEqual(offered.sort(), ['mirror', 'origin'], 'Open in Browser asks which remote');
+	assert.match(opened, /^https:\/\/github\.com\/acme\/mirror\/commit\//);
+
+	await r.removeRemote('origin');
+	api._test.setDialogResponder((spec) => (spec.title === 'Define Remote' ? { button: 'ok', values: { name: 'defined', url: second } } : undefined));
+	try {
+		await vscode.commands.executeCommand('changeline.push', r);
+		v = await webview(/^Push Commits/);
+		await v.clickText('.target-head a.jg-link', 'Define remote');
+		await v.waitFor(`document.querySelector('.target-link')?.textContent.trim().startsWith('defined :')`, 'remote defined from the push dialog');
+		assert.ok((await r.getRemotes()).some((x) => x.name === 'defined'));
+	} finally {
+		api._test.setDialogResponder(undefined);
+		await closeAll();
+		await r.removeRemote('defined').catch(() => undefined);
+		await r.addRemote('origin', remote).catch(() => undefined);
+		await r.run(['fetch', '-q', 'origin']);
+		await r.run(['branch', '--set-upstream-to', 'origin/main', 'main']).catch(() => undefined);
+		await r.run(['branch', '--set-upstream-to', 'origin/push-new', 'push-new']).catch(() => undefined);
+		await r.refresh();
+		await r.getRefs();
+		fs.rmSync(second, { recursive: true, force: true });
+	}
 });
 
 /** The rows of the open quick pick as the workbench renders them. */

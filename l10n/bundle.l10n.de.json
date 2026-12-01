@@ -686,9 +686,7 @@
 	"No remotes defined. Use \"Define remote\" to add one.": "Keine Remotes definiert. Fügen Sie über „Remote festlegen“ eines hinzu.",
 	"Push Commits to {0}": "Commits nach {0} pushen",
 	"Push Commits": "Commits pushen",
-	"Remote URL": "Remote-URL",
 	"https://github.com/user/repo.git or git@github.com:user/repo.git": "https://github.com/user/repo.git oder git@github.com:user/repo.git",
-	"Remote name": "Remote-Name",
 	"Force push to the protected branch '{0}' is not allowed (setting changeline.push.protectedBranches).": "Ein Force-Push auf den geschützten Branch „{0}“ ist nicht erlaubt (Einstellung changeline.push.protectedBranches).",
 	"Force push {0}? Commits on the remote that are not in your branch will be lost.": "Force-Push von {0}? Commits auf dem Remote, die nicht in Ihrem Branch sind, gehen verloren.",
 	"Force Push": "Force-Push",
@@ -1409,5 +1407,9 @@
 	"Copy files listed in .worktreeinclude ({0})": "In .worktreeinclude aufgeführte Dateien kopieren ({0})",
 	"Copy files listed in .worktreeinclude (none found)": "In .worktreeinclude aufgeführte Dateien kopieren (keine gefunden)",
 	"Run setup script: {0}": "Setup-Skript ausführen: {0}",
-	"Run setup script (set changeline.worktrees.setupScript)": "Setup-Skript ausführen (changeline.worktrees.setupScript setzen)"
+	"Run setup script (set changeline.worktrees.setupScript)": "Setup-Skript ausführen (changeline.worktrees.setupScript setzen)",
+	"Choose the remote": "Remote auswählen",
+	"A remote with this name already exists.": "Es gibt bereits ein Remote mit diesem Namen.",
+	"Remote URL test failed: {0} cannot be reached. Define the remote anyway?": "Test der Remote-URL fehlgeschlagen: {0} ist nicht erreichbar. Remote trotzdem definieren?",
+	"Define Anyway": "Trotzdem definieren"
 }

@@ -224,8 +224,18 @@ async function applyPartialPatch(repo: Repository, from: string | undefined, to:
 }
 
 export async function openInBrowser(repo: Repository, kind: 'commit' | 'file', hash: string, relPath?: string, lines?: [number, number]): Promise<void> {
-	const remotes = await repo.getRemotes();
-	const remote = remotes.find((r) => r.name === (repo.state.upstream?.split('/')[0] ?? 'origin')) ?? remotes[0];
+	const remotes = (await repo.getRemotes()).filter((r) => remoteWebUrl(r.fetchUrl ?? r.pushUrl ?? ''));
+	let remote = remotes.length === 1 ? remotes[0] : undefined;
+	if (remotes.length > 1) {
+		const pick = await vscode.window.showQuickPick(
+			remotes.map((r) => ({ label: r.name, description: remoteWebUrl(r.fetchUrl ?? r.pushUrl ?? '')!.base, remote: r })),
+			{ title: vscode.l10n.t('Open in Browser'), placeHolder: vscode.l10n.t('Choose the remote') },
+		);
+		if (!pick) {
+			return;
+		}
+		remote = pick.remote;
+	}
 	const web = remote && remoteWebUrl(remote.fetchUrl ?? remote.pushUrl ?? '');
 	if (!web) {
 		void vscode.window.showWarningMessage(vscode.l10n.t('Could not determine a web URL for the remote of this repository.'));
