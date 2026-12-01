@@ -425,6 +425,12 @@
 				"icon": "$(diff)"
 			},
 			{
+				"command": "changeline.compareWith",
+				"title": "%command.compareWith%",
+				"category": "Changeline",
+				"icon": "$(diff)"
+			},
+			{
 				"command": "changeline.compareWithEditor",
 				"title": "%command.compareWithEditor%",
 				"category": "Changeline",
@@ -2892,7 +2898,12 @@
 				},
 				{
 					"command": "changeline.compareFiles",
-					"when": "listDoubleSelection && !explorerResourceIsFolder",
+					"when": "listMultiSelection && !explorerResourceIsFolder",
+					"group": "3_compare@9"
+				},
+				{
+					"command": "changeline.compareWith",
+					"when": "!listMultiSelection && !explorerResourceIsFolder",
 					"group": "3_compare@9"
 				},
 				{

@@ -61,6 +61,7 @@ cmd('changeline.logRemote.remove', 'Remove Remote', 'trash')
 cmd('changeline.init', 'Create Git Repository...', 'repo')
 cmd('changeline.applyPatch', 'Apply Patch...', 'file-add')
 cmd('changeline.compareFiles', 'Compare Files', 'diff')
+cmd('changeline.compareWith', 'Compare With...', 'diff')
 cmd('changeline.compareWithEditor', 'Compare File with Editor', 'diff')
 cmd('changeline.blankDiff', 'Open Blank Diff Window', 'diff')
 cmd('changeline.compareDirectories', 'Compare Directories', 'diff')
@@ -459,7 +460,8 @@ menus['changeline.explorerGit'] = [O(command=c, group=g) for c, g, w in GIT_FILE
 menus['editor/context'] = [O(submenu='changeline.editorGit', when='changeline.hasRepository && resourceScheme == file', group='z_changeline@1')]
 menus['explorer/context'] = [
     O(submenu='changeline.explorerGit', when='changeline.hasRepository', group='7_modification@9'),
-    O(command='changeline.compareFiles', when='listDoubleSelection && !explorerResourceIsFolder', group='3_compare@9'),
+    O(command='changeline.compareFiles', when='listMultiSelection && !explorerResourceIsFolder', group='3_compare@9'),
+    O(command='changeline.compareWith', when='!listMultiSelection && !explorerResourceIsFolder', group='3_compare@9'),
     O(command='changeline.compareWithEditor', when='!listMultiSelection && !explorerResourceIsFolder && activeEditor', group='3_compare@10'),
     O(command='changeline.compareDirectories', when='explorerResourceIsFolder', group='3_compare@11'),
 ]

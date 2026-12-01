@@ -58,7 +58,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | Change markers in the scrollbar, click jumps to the change | Overview bar of the diff viewer | U, V, S 02 |
 | Jump to source (F4), open in native diff editor, Show Diff in External Tool (`changeline.externalDiff.command`) | Toolbar, F4 in Local Changes | E |
 | Commit details (message, author, date, hash) above diffs from the log and file history (2025.1) | Diff viewer header | E |
-| Compare with Clipboard (file or selection; » takes changes from the clipboard into the file; files outside a repository in the VS Code diff editor), Compare Files, Compare File with Editor, Open Blank Diff Window | Editor → Git menu, explorer, commands | E |
+| Compare with Clipboard (file or selection; » takes changes from the clipboard into the file; files outside a repository in the VS Code diff editor), Compare Files (two files, or three in the three-side viewer), Compare With... (one file and a file chooser), Compare File with Editor, Open Blank Diff Window | Editor → Git menu, explorer, commands | E |
 | Compare Directories (left only, right only, different, equal; compare by contents, size or timestamp; name filter; synchronize selected files to the left or right) | Explorer → Compare Directories, command | U, V |
 | Three-side viewer: Show Changes to Parents of a merge commit, Compare HEAD, Staged and Local Versions | Log changed files of a merge commit, Local Changes in staging area mode | V |
 | Several diffs at once: local changes reuse one preview tab, comparisons with branches, revisions, history and the clipboard open their own tab | Diff tabs | V |

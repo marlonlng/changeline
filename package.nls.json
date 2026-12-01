@@ -50,6 +50,7 @@
 	"command.init": "Create Git Repository...",
 	"command.applyPatch": "Apply Patch...",
 	"command.compareFiles": "Compare Files",
+	"command.compareWith": "Compare With...",
 	"command.compareWithEditor": "Compare File with Editor",
 	"command.blankDiff": "Open Blank Diff Window",
 	"command.compareDirectories": "Compare Directories",

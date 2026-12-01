@@ -941,10 +941,28 @@ test('compare two files of the project and a file with the editor', async () => 
 		const second = await waitFor(() => api._test.diffPanel(), 'diff panel with the editor');
 		const withEditor = (await second.request('ready')) as { left: string; right: string };
 		assert.deepEqual([withEditor.left, withEditor.right], ['one\ntwo\n', 'one\n']);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+
+		const w = vscode.window as any;
+		const open = w.showOpenDialog;
+		w.showOpenDialog = async () => [vscode.Uri.file(repo.absolutePath('cmp-b.txt'))];
+		try {
+			await vscode.commands.executeCommand('changeline.compareWith', vscode.Uri.file(repo.absolutePath('cmp-a.txt')));
+		} finally {
+			w.showOpenDialog = open;
+		}
+		const chosen = await waitFor(() => api._test.diffPanel(), 'diff with the chosen file');
+		assert.deepEqual(((await chosen.request('ready')) as { right: string }).right, 'one\nTWO\n', 'Compare With... asks for the other file');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		fs.writeFileSync(repo.absolutePath('cmp-c.txt'), 'ONE\ntwo\n');
+		const three = ['cmp-a.txt', 'cmp-b.txt', 'cmp-c.txt'].map((f) => vscode.Uri.file(repo.absolutePath(f)));
+		await vscode.commands.executeCommand('changeline.compareFiles', three[0], three);
+		await waitFor(() => hasTab('cmp-a.txt ↔ cmp-b.txt ↔ cmp-c.txt'), 'three files in the three-side viewer');
 	} finally {
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 		fs.rmSync(repo.absolutePath('cmp-a.txt'), { force: true });
 		fs.rmSync(repo.absolutePath('cmp-b.txt'), { force: true });
+		fs.rmSync(repo.absolutePath('cmp-c.txt'), { force: true });
 		await repo.refresh();
 	}
 });

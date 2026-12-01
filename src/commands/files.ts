@@ -13,6 +13,7 @@ import { ConflictsPanel } from '../webviews/conflictsPanel';
 import { showDialog } from '../webviews/dialogPanel';
 import type { Repository } from '../git/repository';
 import { formatPatchInfo, isPatch, patchFiles } from '../shared/patch';
+import { showThreeSide } from '../webviews/mergePanel';
 import { changedFilesUnder, ignoreInRepository, rollbackDialog } from './changes';
 import { CommandContext, confirm, handleOutcome, resolveRepo, uriOf } from './common';
 import { openInBrowser } from './history';
@@ -51,10 +52,23 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 		const change = currentChange(f);
 		await openDiff({ targets: [localChangeTarget(f.repo, change, change.status === '?' ? 'unversioned' : 'changelist')], index: 0 });
 	});
+	ctx.register('changeline.compareWith', (arg?: unknown) => vscode.commands.executeCommand('changeline.compareFiles', arg, [arg]));
 	ctx.register('changeline.compareFiles', async (arg?: unknown, args?: unknown[]) => {
 		const uris = (Array.isArray(args) && args.length ? args : [arg]).map(uriOf).filter((u): u is vscode.Uri => !!u && u.scheme === 'file');
+		if (uris.length === 1) {
+			const picked = await vscode.window.showOpenDialog({ title: vscode.l10n.t('Compare {0} With', basename(uris[0].fsPath)), defaultUri: vscode.Uri.file(path.dirname(uris[0].fsPath)), canSelectMany: false });
+			if (picked?.[0]) {
+				await compareTwo(uris[0], picked[0]);
+			}
+			return;
+		}
+		if (uris.length === 3) {
+			const read = (u: vscode.Uri) => ({ text: fs.readFileSync(u.fsPath, 'utf8'), title: vscode.workspace.asRelativePath(u) });
+			void showThreeSide(uris.map((u) => basename(u.fsPath)).join(' ↔ '), uris[1].fsPath, read(uris[0]), read(uris[1]), read(uris[2]));
+			return;
+		}
 		if (uris.length !== 2) {
-			void vscode.window.showInformationMessage(vscode.l10n.t('Select two files to compare.'));
+			void vscode.window.showInformationMessage(vscode.l10n.t('Select two or three files to compare.'));
 			return;
 		}
 		await compareTwo(uris[0], uris[1]);

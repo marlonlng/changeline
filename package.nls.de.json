@@ -393,5 +393,6 @@
 	"config.removeDeletedFiles": "Mit Staging-Bereich: was passiert, wenn eine versionierte Datei in VS Code gelöscht wird (*When files are deleted*). Ohne ihn ist das Löschen ohnehin eine Änderung seiner Changelist.",
 	"config.removeDeletedFiles.ask": "Fragen, ob das Löschen gestaged werden soll",
 	"config.removeDeletedFiles.silently": "Das Löschen still stagen",
-	"config.removeDeletedFiles.never": "Nichts tun"
+	"config.removeDeletedFiles.never": "Nichts tun",
+	"command.compareWith": "Vergleichen mit..."
 }

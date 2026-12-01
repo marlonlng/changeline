@@ -1291,7 +1291,6 @@
 	"The external merge tool exited with code {0}. Use its result for {1} anyway?": "Das externe Merge-Tool endete mit Code {0}. Sein Ergebnis für {1} trotzdem verwenden?",
 	"Show Diff in External Tool": "Diff im externen Tool zeigen",
 	"Merge in External Tool": "Im externen Tool mergen",
-	"Select two files to compare.": "Wählen Sie zwei Dateien zum Vergleichen aus.",
 	"Open the file to compare with in an editor first.": "Öffnen Sie zuerst die Vergleichsdatei in einem Editor.",
 	"Blank Diff (paste the texts to compare)": "Leerer Diff (Texte zum Vergleichen einfügen)",
 	"No language model is available. Install an extension that provides one, e.g. GitHub Copilot.": "Es ist kein Sprachmodell verfügbar. Installieren Sie eine Extension, die eines bereitstellt, z. B. GitHub Copilot.",
@@ -1372,5 +1371,7 @@
 	"Press Shift+F7 again to go to the previous file": "Erneut Umschalt+F7 drücken, um zur vorherigen Datei zu wechseln",
 	"Go to the next file after reaching last change": "Nach der letzten Änderung zur nächsten Datei wechseln",
 	"Revert (Ctrl/Cmd+click: Append)": "Zurücksetzen (Strg/Cmd+Klick: Anhängen)",
-	"Replace on the left (Ctrl/Cmd+click: Append)": "Links ersetzen (Strg/Cmd+Klick: Anhängen)"
+	"Replace on the left (Ctrl/Cmd+click: Append)": "Links ersetzen (Strg/Cmd+Klick: Anhängen)",
+	"Compare {0} With": "{0} vergleichen mit",
+	"Select two or three files to compare.": "Wählen Sie zwei oder drei Dateien zum Vergleichen aus."
 }
