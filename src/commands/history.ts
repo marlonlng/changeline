@@ -91,6 +91,9 @@ async function selectedCommits(arg?: LogArg): Promise<{ repo: Repository; commit
 export async function editCommitMessage(repo: Repository, hash: string): Promise<void> {
 	const c = await repo.getCommit(hash);
 	const isHead = c.hash === repo.state.head;
+	if (isHead && (await refuseProtected(repo, [c], vscode.l10n.t('Edit Commit Message')))) {
+		return;
+	}
 	const check = isHead ? { base: c.parents[0] } : await checkRewritable(repo, [c], vscode.l10n.t('Edit Commit Message'));
 	if (!check) {
 		return;
@@ -115,13 +118,32 @@ export async function editCommitMessage(repo: Repository, hash: string): Promise
 
 /** Whether one of the commits is on a remote branch that `changeline.push.protectedBranches` protects. */
 async function pushedToProtectedBranch(repo: Repository, hashes: string[]): Promise<boolean> {
+	return !!(await protectedBranchContaining(repo, hashes));
+}
+
+/** The protected remote branch (`changeline.push.protectedBranches`) that contains one of the commits. */
+async function protectedBranchContaining(repo: Repository, hashes: string[]): Promise<string | undefined> {
 	const patterns = config<string[]>('push.protectedBranches', ['master', 'main']);
 	for (const hash of hashes) {
 		const out = (await repo.run(['branch', '-r', '--contains', hash, '--format=%(refname:short)'], { acceptExitCodes: [129] })).stdout;
-		const branches = out.split('\n').map((b) => b.trim().replace(/^[^/]+\//, '')).filter(Boolean);
-		if (branches.some((b) => patterns.some((p) => matchBranch(p, b)))) {
-			return true;
+		const hit = out
+			.split('\n')
+			.map((b) => b.trim())
+			.filter(Boolean)
+			.find((b) => patterns.some((p) => matchBranch(p, b.replace(/^[^/]+\//, ''))));
+		if (hit) {
+			return hit;
 		}
+	}
+	return undefined;
+}
+
+/** JetBrains refuses to rewrite commits that are already pushed to a protected branch. */
+async function refuseProtected(repo: Repository, commits: { hash: string }[], action: string): Promise<boolean> {
+	const branch = await protectedBranchContaining(repo, commits.map((c) => c.hash));
+	if (branch) {
+		void vscode.window.showWarningMessage(vscode.l10n.t('{0} is not possible: the commits are already pushed to the protected branch {1}.', action, branch));
+		return true;
 	}
 	return false;
 }
@@ -137,6 +159,9 @@ async function checkRewritable(repo: Repository, commits: CommitInfo[], action: 
 			void vscode.window.showWarningMessage(vscode.l10n.t('{0} is not possible: commit {1} is not in the current branch.', action, shortHash(c.hash)));
 			return undefined;
 		}
+	}
+	if (await refuseProtected(repo, commits, action)) {
+		return undefined;
 	}
 	const oldest = commits[commits.length - 1];
 	const base = oldest.parents[0];
@@ -602,6 +627,9 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 			void vscode.window.showWarningMessage(vscode.l10n.t('Only the last commit (HEAD) can be undone.'));
 			return;
 		}
+		if (await refuseProtected(repo, [c], vscode.l10n.t('Undo Commit'))) {
+			return;
+		}
 		if (repo.state.upstream && (await repo.isAncestor(c.hash, `refs/remotes/${repo.state.upstream}`))) {
 			if (!(await confirm(vscode.l10n.t('The commit was already pushed to {0}. Undo it anyway?', repo.state.upstream), vscode.l10n.t('Undo Commit')))) {
 				return;
@@ -629,7 +657,7 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 	});
 	ctx.register('changeline.log.fixup', async (arg?: LogArg) => {
 		const sel = await selectedCommits(arg);
-		if (sel) {
+		if (sel && !(await refuseProtected(sel.repo, sel.commits, vscode.l10n.t('Fixup')))) {
 			commit.setMessage(`fixup! ${sel.commits[0].subject}`);
 			commit.setRebaseTarget(sel.repo, sel.commits[0].hash);
 			await vscode.commands.executeCommand('changeline.commit');
@@ -637,7 +665,7 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 	});
 	ctx.register('changeline.log.squashInto', async (arg?: LogArg) => {
 		const sel = await selectedCommits(arg);
-		if (sel) {
+		if (sel && !(await refuseProtected(sel.repo, sel.commits, vscode.l10n.t('Squash Into')))) {
 			commit.setMessage(`squash! ${sel.commits[0].subject}\n\n`);
 			commit.setRebaseTarget(sel.repo, sel.commits[0].hash);
 			await vscode.commands.executeCommand('changeline.commit');

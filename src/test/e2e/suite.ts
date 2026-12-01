@@ -2738,6 +2738,34 @@ test('Commit Suggestion applies the suggested lines and commits them', async () 
 	}
 });
 
+test('history of a protected branch cannot be rewritten', async () => {
+	const repo = mainRepo();
+	const os = await import('os');
+	const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-prot-'));
+	await repo.run(['init', '--bare', '-q', bare]);
+	await repo.addRemote('protremote', bare);
+	await vscode.commands.executeCommand('changeline.showLog');
+	const c = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+	c.setSelection([]);
+	const warnings: string[] = [];
+	const restore = stubWindow({ warning: (m) => (warnings.push(m), undefined), info: () => undefined });
+	try {
+		const pushed = await commitFile('prot.txt', 'p\n', 'pushed to main');
+		await repo.run(['push', '-q', 'protremote', 'HEAD:refs/heads/main']);
+		await repo.run(['fetch', '-q', 'protremote']);
+		await vscode.commands.executeCommand('changeline.log.editMessage', { logId: c.id, hash: pushed });
+		assert.match(warnings.at(-1) ?? '', /Edit Commit Message is not possible: the commits are already pushed to the protected branch protremote\/main/);
+		await vscode.commands.executeCommand('changeline.log.dropCommits', { logId: c.id, hash: pushed });
+		assert.match(warnings.at(-1) ?? '', /^Drop Commits is not possible/);
+		assert.equal((await repo.getCommit('HEAD')).subject, 'pushed to main', 'nothing rewritten');
+	} finally {
+		restore();
+		await repo.removeRemote('protremote').catch(() => undefined);
+		await repo.refresh();
+		fs.rmSync(bare, { recursive: true, force: true });
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

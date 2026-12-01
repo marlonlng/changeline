@@ -1487,5 +1487,7 @@
 	"Search Commits in {0}": "Commits in {0} durchsuchen",
 	"Hash, message, author, branch or tag": "Hash, Nachricht, Autor, Branch oder Tag",
 	"Branches and Tags": "Branches und Tags",
-	"Indexing commits of {0}...": "Commits von {0} werden indiziert..."
+	"Indexing commits of {0}...": "Commits von {0} werden indiziert...",
+	"{0} is not possible: the commits are already pushed to the protected branch {1}.": "{0} ist nicht möglich: Die Commits sind bereits in den geschützten Branch {1} gepusht.",
+	"Squash Into": "Squash Into"
 }
