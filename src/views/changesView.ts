@@ -6,6 +6,7 @@ import { services } from '../services';
 import type { FileChange } from '../shared/types';
 import { basename, config, dirname, plural, samePath, statusLabel } from '../util';
 import { workingChunks } from '../chunks';
+import { draggedShelfNodes, SHELF_MIME } from './shelfView';
 import { changeUri } from './decorations';
 
 export type ChangeGroup = 'changelist' | 'unversioned' | 'conflicts' | 'staged' | 'unstaged' | 'ignored';
@@ -52,7 +53,7 @@ const MIME = 'application/vnd.code.tree.changeline.changes';
 
 export class ChangesView implements vscode.TreeDataProvider<ChangeNode>, vscode.TreeDragAndDropController<ChangeNode>, vscode.Disposable {
 	readonly dragMimeTypes = [MIME, 'text/uri-list'];
-	readonly dropMimeTypes = [MIME];
+	readonly dropMimeTypes = [MIME, SHELF_MIME];
 
 	private roots: GroupNode[] = [];
 	private readonly onDidChangeTreeDataEmitter = new vscode.EventEmitter<ChangeNode | undefined | void>();
@@ -387,6 +388,11 @@ export class ChangesView implements vscode.TreeDataProvider<ChangeNode>, vscode.
 	}
 
 	async handleDrop(target: ChangeNode | undefined, data: vscode.DataTransfer): Promise<void> {
+		const shelved = data.get(SHELF_MIME);
+		if (shelved) {
+			await vscode.commands.executeCommand('changeline.shelf.unshelveDropped', draggedShelfNodes(String(shelved.value)), target?.group === 'changelist' ? target.listId : undefined);
+			return;
+		}
 		const item = data.get(MIME);
 		if (!item || !target) {
 			return;

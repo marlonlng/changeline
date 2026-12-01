@@ -6,13 +6,13 @@ import { groupByRepo } from '../commit';
 import { localChangeTarget, openDiff } from '../diff';
 import type { Repository } from '../git/repository';
 import { services } from '../services';
-import { basename, config, plural } from '../util';
+import { basename, config, formatDate, plural, shortHash } from '../util';
 import type { ChangeNode, ChangesView, FileNode } from '../views/changesView';
 import { stageFiles, unstageFiles } from '../views/changesView';
 import type { CommitMessageView } from '../views/commitMessageView';
 import { showDialog } from '../webviews/dialogPanel';
 import { newChangelistDialog, pickChangelist } from './changelistPicker';
-import { CommandContext, confirm, savePatch } from './common';
+import { CommandContext, confirm, resolveRepo, savePatch } from './common';
 
 /** Opens the diff for a file of the Local Changes tree, navigable through all files of its group. */
 export async function openChangeDiff(view: ChangesView, node: FileNode, native = false): Promise<void> {
@@ -226,6 +226,25 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 			services().changelists.setActive(target.listId);
 		}
 	});
+	ctx.register('changeline.amendSpecificCommit', async () => {
+		const repo = view.includedFiles()[0]?.repo ?? (await resolveRepo());
+		if (!repo?.state.head) {
+			return;
+		}
+		const upstream = repo.state.upstream;
+		const commits = await repo.log({ revisions: upstream ? [`${upstream}..HEAD`] : ['HEAD'], limit: 50, skip: 0, noMerges: true });
+		if (!commits.length) {
+			void vscode.window.showInformationMessage(vscode.l10n.t('There are no local commits to amend.'));
+			return;
+		}
+		const pick = await vscode.window.showQuickPick(
+			commits.map((c) => ({ label: c.subject, description: shortHash(c.hash), detail: `${c.author} · ${formatDate(c.authorDate)}`, hash: c.hash })),
+			{ title: vscode.l10n.t('Amend Specific Commit'), placeHolder: vscode.l10n.t('The included changes are added to the chosen commit') },
+		);
+		if (pick) {
+			await commit.amendSpecific(repo, pick.hash);
+		}
+	});
 	ctx.register('changeline.commitAndPush', async () => {
 		if (!commit.message.trim()) {
 			await vscode.commands.executeCommand('changeline.commit');
@@ -286,6 +305,15 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 		const name = node?.type === 'group' && node.list ? node.list.name : commit.message.split('\n')[0] || services().changelists.active.name;
 		await services().shelf.shelve(name, files.map((f) => ({ repo: f.repo, change: f.change })));
 		vscode.window.setStatusBarMessage(vscode.l10n.t('$(inbox) Shelved {0}: {1}', plural(files.length, '{0} file', '{0} files'), name), 4000);
+	});
+	ctx.register('changeline.changes.shelveFiles', async (ids: string[]) => {
+		const wanted = new Set(ids);
+		const files = view.allFiles().filter((f) => wanted.has(f.id) && f.group !== 'unversioned' && f.group !== 'ignored');
+		if (files.length) {
+			const name = commit.message.split('\n')[0] || services().changelists.listOf(files[0].abs).name;
+			await services().shelf.shelve(name, files.map((f) => ({ repo: f.repo, change: f.change })));
+			vscode.window.setStatusBarMessage(vscode.l10n.t('$(inbox) Shelved {0}: {1}', plural(files.length, '{0} file', '{0} files'), name), 4000);
+		}
 	});
 	ctx.register('changeline.changes.addToVcs', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
 		for (const [repo, list] of groupByRepo(sel(node, nodes).filter((f) => f.group === 'unversioned' || f.group === 'ignored'))) {

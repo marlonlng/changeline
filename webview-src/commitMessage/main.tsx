@@ -213,6 +213,7 @@ function App() {
 			)}
 			<div class="top-row">
 				<Checkbox checked={st.amend} onChange={(v) => send('setAmend', { amend: v })} label={t('Amend')} title={t('Amend the last commit (replace it)')} />
+				<IconButton icon="chevron-down" title={t('Amend Specific Commit...')} disabled={st.busy || st.count === 0} onClick={() => send('amendSpecific')} />
 				<span class="spacer" />
 				{st.canGenerate && <IconButton icon={st.generating ? 'loading' : 'sparkle'} title={t('Generate Commit Message')} disabled={st.generating} onClick={() => send('generate')} />}
 				<IconButton icon="history" title={t('Show Commit Message History (⌘M)')} onClick={() => send('history')} />

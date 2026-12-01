@@ -14,6 +14,7 @@ cmd('changeline.vcsOperations', 'VCS Operations Popup...', 'source-control')
 cmd('changeline.branches', 'Branches...', 'git-branch')
 cmd('changeline.commit', 'Commit...', 'check')
 cmd('changeline.commitAndPush', 'Commit and Push...', 'repo-push')
+cmd('changeline.amendSpecificCommit', 'Amend Specific Commit...', 'edit')
 cmd('changeline.commitFile', 'Commit File...', 'check')
 cmd('changeline.push', 'Push...', 'arrow-up')
 cmd('changeline.pull', 'Pull...', 'arrow-down')
@@ -538,6 +539,7 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.statusBar.showBranch', setting('boolean', True, 'Show the current branch in the status bar.')),
     ('changeline.decorations.highlightDirectories', setting('boolean', False, 'Color folders that contain changed files in the Explorer (*Highlight directories that contain modified files*). Works together with `changeline.decorations.explorer`.')),
     ('changeline.changelists.highlightInactive', setting('boolean', False, 'Highlight files from changelists that are not active in the Explorer and in editor tabs (*Highlight files from non-active changelists*).')),
+    ('changeline.changelists.createAutomatically', setting('boolean', False, 'Put changes taken from a commit (Cherry-Pick / Revert Selected Changes) into a new changelist named after the commit (*Create changelists automatically*).')),
     ('changeline.changelists.removeEmptyInactive', setting('string', 'ask', 'What happens to an empty changelist when another one is made active.', enum=['ask', 'silently', 'never'], enumDescriptions=['Ask whether to delete it', 'Delete it silently', 'Keep it'])),
     ('changeline.decorations.explorer', setting('boolean', False, 'Color files in the Explorer by their Git status (JetBrains file status colors). Usually the built-in Git extension already does this.')),
     ('changeline.issueNavigation', setting('array', [], 'Issue navigation like in JetBrains IDEs: issue IDs in commit messages that match `pattern` (a regular expression) link to `link`, where `$0` is the whole match and `$1`… its groups. `#123` links to GitHub and GitLab issues automatically.', items=O(type='object', properties=O(pattern=O(type='string'), link=O(type='string')), required=['pattern', 'link']))),

@@ -9,7 +9,18 @@ export type ShelfNode =
 	| { type: 'file'; list: ShelvedList; repoIndex: number; file: ShelvedFile }
 	| { type: 'deleted'; lists: ShelvedList[] };
 
-export class ShelfView implements vscode.TreeDataProvider<ShelfNode>, vscode.Disposable {
+export const SHELF_MIME = 'application/vnd.code.tree.changeline.shelf';
+const CHANGES_MIME = 'application/vnd.code.tree.changeline.changes';
+const dragged = new Map<string, ShelfNode[]>();
+
+/** Shelf nodes being dragged, by the id put into the drag data (the Local Changes view unshelves them on drop). */
+export function draggedShelfNodes(id: string): ShelfNode[] {
+	return dragged.get(id) ?? [];
+}
+
+export class ShelfView implements vscode.TreeDataProvider<ShelfNode>, vscode.TreeDragAndDropController<ShelfNode>, vscode.Disposable {
+	readonly dragMimeTypes = [SHELF_MIME];
+	readonly dropMimeTypes = [CHANGES_MIME];
 	private lists: ShelvedList[] = [];
 	private readonly onDidChangeTreeDataEmitter = new vscode.EventEmitter<void>();
 	readonly onDidChangeTreeData = this.onDidChangeTreeDataEmitter.event;
@@ -17,9 +28,27 @@ export class ShelfView implements vscode.TreeDataProvider<ShelfNode>, vscode.Dis
 	private disposables: vscode.Disposable[] = [];
 
 	constructor() {
-		this.treeView = vscode.window.createTreeView('changeline.shelf', { treeDataProvider: this, canSelectMany: true, showCollapseAll: true });
+		this.treeView = vscode.window.createTreeView('changeline.shelf', { treeDataProvider: this, canSelectMany: true, showCollapseAll: true, dragAndDropController: this });
 		this.disposables.push(this.treeView, services().shelf.onDidChange(() => void this.refresh()));
 		void this.refresh();
+	}
+
+	handleDrag(source: readonly ShelfNode[], data: vscode.DataTransfer): void {
+		const nodes = source.filter((n) => n.type !== 'deleted');
+		if (nodes.length) {
+			const id = `${Date.now()}`;
+			dragged.clear();
+			dragged.set(id, nodes);
+			data.set(SHELF_MIME, new vscode.DataTransferItem(id));
+		}
+	}
+
+	/** Dropping changes from Local Changes on the shelf shelves them silently, like dragging them to the Shelf tab in JetBrains IDEs. */
+	async handleDrop(_target: ShelfNode | undefined, data: vscode.DataTransfer): Promise<void> {
+		const item = data.get(CHANGES_MIME);
+		if (item) {
+			await vscode.commands.executeCommand('changeline.changes.shelveFiles', item.value as string[]);
+		}
 	}
 
 	async refresh(): Promise<void> {

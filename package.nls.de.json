@@ -312,5 +312,7 @@
 	"config.addNewFiles.ask": "Fragen, ob sie zu Git hinzugefügt werden soll",
 	"config.addNewFiles.silently": "Ohne Nachfrage zu Git hinzufügen",
 	"config.addNewFiles.never": "Nicht hinzufügen",
-	"command.commitAndPush": "Commit und Push..."
+	"command.commitAndPush": "Commit und Push...",
+	"config.changelists.createAutomatically": "Aus einem Commit übernommene Änderungen (Cherry-Pick / Revert Selected Changes) in eine neue Changelist mit dem Namen des Commits legen (*Create changelists automatically*).",
+	"command.amendSpecificCommit": "Bestimmten Commit amenden..."
 }

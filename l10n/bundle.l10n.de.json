@@ -1137,5 +1137,12 @@
 	"Added {0} to {1}": "{0} zu {1} hinzugefügt",
 	"Always Add": "Immer hinzufügen",
 	"Add {0} to Git?": "{0} zu Git hinzufügen?",
-	"Don't Ask Again": "Nicht mehr fragen"
+	"Don't Ask Again": "Nicht mehr fragen",
+	"Select Target Changelist": "Ziel-Changelist auswählen",
+	"Revert \"{0}\"": "Revert \"{0}\"",
+	"There are no local commits to amend.": "Es gibt keine lokalen Commits zum Amenden.",
+	"Amend Specific Commit": "Bestimmten Commit amenden",
+	"The included changes are added to the chosen commit": "Die einbezogenen Änderungen kommen in den gewählten Commit",
+	"Amended commit \"{0}\".": "Commit \"{0}\" geändert (amend).",
+	"Amend Specific Commit...": "Bestimmten Commit amenden..."
 }

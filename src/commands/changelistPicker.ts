@@ -99,3 +99,41 @@ export async function removeIfEmpty(list: Changelist): Promise<void> {
 		cl.remove(list.id);
 	}
 }
+
+/**
+ * JetBrains' "Select Target Changelist" of Undo Commit: an existing changelist or a new one named after the commit
+ * message. Returns the id, or undefined in staging area mode or when cancelled.
+ */
+export async function selectTargetChangelist(subject: string): Promise<string | undefined> {
+	const cl = services().changelists;
+	if (config('commit.useStagingArea', false)) {
+		return undefined;
+	}
+	const result = await showDialog({
+		title: vscode.l10n.t('Select Target Changelist'),
+		fields: [
+			{ id: 'changelist', type: 'combo', label: vscode.l10n.t('Name:'), value: subject, options: cl.all.map((l) => ({ value: l.name, label: l.name })), required: true, focus: true },
+			{ id: 'active', type: 'checkbox', label: vscode.l10n.t('Set active'), value: false },
+		],
+		okLabel: 'OK',
+		width: 520,
+	});
+	const name = String(result?.values.changelist ?? '').trim();
+	if (!result || !name) {
+		return undefined;
+	}
+	const list = cl.findByName(name) ?? cl.create(name);
+	if (result.values.active === true) {
+		cl.setActive(list.id);
+	}
+	return list.id;
+}
+
+/** JetBrains' "Create changelists automatically": changes taken from a commit go to a new changelist named after it. */
+export function automaticChangelist(subject: string): string | undefined {
+	if (!config('changelists.createAutomatically', false) || config('commit.useStagingArea', false)) {
+		return undefined;
+	}
+	const cl = services().changelists;
+	return (cl.findByName(subject) ?? cl.create(subject)).id;
+}

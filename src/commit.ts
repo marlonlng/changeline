@@ -617,6 +617,33 @@ export class CommitController implements vscode.Disposable {
 		return true;
 	}
 
+	/**
+	 * Amends an earlier commit of the current branch with the included changes: commits them as "fixup!" and folds
+	 * them into the chosen commit with a non-interactive autosquash rebase (other local changes are stashed meanwhile).
+	 */
+	async amendSpecific(repo: Repository, hash: string): Promise<boolean> {
+		const target = await repo.getCommit(hash);
+		if (target.hash === repo.state.head) {
+			this.setAmend(true);
+			return true;
+		}
+		if (!(await this.commit({ message: `fixup! ${target.subject}`, amend: false, push: false, options: this.options }))) {
+			return false;
+		}
+		const outcome = this.outcomeOf(await repo.runOp(['rebase', '-i', '--autosquash', '--autostash', target.parents[0] ?? '--root'], { env: { GIT_SEQUENCE_EDITOR: 'true' }, acceptExitCodes: [1] }));
+		await repo.refresh();
+		if (!outcome) {
+			void vscode.commands.executeCommand('changeline.resolveConflicts');
+			return false;
+		}
+		void vscode.window.showInformationMessage(vscode.l10n.t('Amended commit "{0}".', target.subject));
+		return true;
+	}
+
+	private outcomeOf(r: { exitCode: number }): boolean {
+		return r.exitCode === 0;
+	}
+
 	/** Offers to delete changelists that became empty, like JetBrains does. */
 	private async cleanupChangelists(): Promise<void> {
 		const cl = services().changelists;

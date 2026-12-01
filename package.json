@@ -148,6 +148,12 @@
 				"icon": "$(repo-push)"
 			},
 			{
+				"command": "changeline.amendSpecificCommit",
+				"title": "%command.amendSpecificCommit%",
+				"category": "Changeline",
+				"icon": "$(edit)"
+			},
+			{
 				"command": "changeline.commitFile",
 				"title": "%command.commitFile%",
 				"category": "Changeline",
@@ -3181,6 +3187,11 @@
 					"type": "boolean",
 					"default": false,
 					"markdownDescription": "%config.changelists.highlightInactive%"
+				},
+				"changeline.changelists.createAutomatically": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.changelists.createAutomatically%"
 				},
 				"changeline.changelists.removeEmptyInactive": {
 					"type": "string",

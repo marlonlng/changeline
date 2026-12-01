@@ -8,7 +8,7 @@ import { commitFileTarget, openDiff, revisionTarget } from '../diff';
 import type { Repository } from '../git/repository';
 import { services } from '../services';
 import type { CommitInfo, FileChange } from '../shared/types';
-import { basename, capitalize, plural, remoteWebUrl, shortHash } from '../util';
+import { basename, capitalize, config, plural, remoteWebUrl, shortHash } from '../util';
 import { LogController, LogScope, LogViewProvider } from '../views/logController';
 import { ComparePanel } from '../webviews/comparePanel';
 import { showDialog } from '../webviews/dialogPanel';
@@ -16,6 +16,7 @@ import { renderWebviewHtml, webviewOptions } from '../webviews/host';
 import { PushPanel } from '../webviews/pushPanel';
 import { RebasePanel } from '../webviews/rebasePanel';
 import { newBranch, newTag, resetDialog } from './branches';
+import { automaticChangelist, selectTargetChangelist } from './changelistPicker';
 import { CommandContext, confirm, handleOutcome, resolveRepo, savePatch, uriOf, withSmartStash } from './common';
 
 /** A log in an editor tab (file history, update info, ...). */
@@ -121,6 +122,11 @@ async function applyPartialPatch(repo: Repository, from: string | undefined, to:
 			}
 		} else {
 			await repo.unstage([file.path]).catch(() => undefined);
+			const subject = (await repo.getCommit(to).catch(() => undefined))?.subject;
+			const list = subject && automaticChangelist(reverse ? vscode.l10n.t('Revert "{0}"', subject) : subject);
+			if (list) {
+				services().changelists.move([repo.absolutePath(file.path)], list);
+			}
 			void vscode.window.showInformationMessage(reverse ? vscode.l10n.t('Reverted changes of {0} from {1}.', file.path, shortHash(to)) : vscode.l10n.t('Applied changes of {0} from {1}.', file.path, shortHash(to)));
 		}
 	} finally {
@@ -343,7 +349,16 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 			}
 		}
 		const full = await repo.getCommit(c.hash);
+		const files = await repo.getCommitFiles(c.hash, c.parents);
+		const target = config('commit.useStagingArea', false) ? undefined : await selectTargetChangelist(c.subject);
+		if (!target && !config('commit.useStagingArea', false)) {
+			return;
+		}
 		await repo.reset(c.parents[0] ?? 'HEAD', 'soft');
+		await repo.refresh();
+		if (target) {
+			services().changelists.move(files.map((f) => repo.absolutePath(f.path)), target);
+		}
 		commit.setMessage(full.body);
 		void vscode.window.showInformationMessage(vscode.l10n.t('Undid commit "{0}". Its changes are back in the Commit tool window.', c.subject));
 	});

@@ -719,6 +719,54 @@ test('shelf: Show Diff with Local compares the shelved file with the local one',
 	}
 });
 
+test('amend a specific earlier commit with the included changes (fixup and autosquash)', async () => {
+	const s = api._test.services();
+	const repo = mainRepo();
+	const target = await commitFile('amend-a.txt', 'a\n', 'amend target');
+	await commitFile('amend-b.txt', 'b\n', 'amend later');
+	fs.writeFileSync(repo.absolutePath('amend-a.txt'), 'a amended\n');
+	fs.writeFileSync(repo.absolutePath('amend-b.txt'), 'b local only\n');
+	await repo.refresh();
+	await waitFor(() => api._test.changesView.allFiles().some((f) => f.change.path === 'amend-a.txt'), 'change listed');
+	s.changelists.includeOnly([repo.absolutePath('amend-a.txt')]);
+	try {
+		assert.equal(await api._test.commit.amendSpecific(repo, target), true);
+		const head = await repo.getCommit('HEAD');
+		assert.equal(head.subject, 'amend later', 'the later commit stays on top');
+		assert.equal((await repo.getCommit('HEAD~1')).subject, 'amend target', 'no fixup commit left');
+		assert.equal((await repo.getContent('HEAD~1', 'amend-a.txt')).toString(), 'a amended\n', 'the change went into the earlier commit');
+		assert.equal(read('amend-b.txt'), 'b local only\n', 'other local changes survived the rebase');
+	} finally {
+		await repo.run(['checkout', '--', 'amend-b.txt']).catch(() => undefined);
+		await repo.refresh();
+	}
+});
+
+test('drag and drop between Local Changes and the shelf shelves and unshelves into a changelist', async () => {
+	const s = api._test.services();
+	const repo = mainRepo();
+	await commitFile('dnd.txt', 'base\n', 'dnd base');
+	fs.writeFileSync(repo.absolutePath('dnd.txt'), 'dragged\n');
+	await repo.refresh();
+	const file = await waitFor(() => api._test.changesView.allFiles().find((f) => f.change.path === 'dnd.txt'), 'dnd.txt listed');
+	const before = (await s.shelf.list()).length;
+	await vscode.commands.executeCommand('changeline.changes.shelveFiles', [file.id]);
+	assert.equal(read('dnd.txt'), 'base\n', 'dropping on the shelf shelved the change');
+	const list = (await s.shelf.list()).find((l) => !l.deleted && l.repos.some((r) => r.files.some((f) => f.path === 'dnd.txt')))!;
+	assert.ok(list && (await s.shelf.list()).length > before);
+	const target = s.changelists.create('Dropped here');
+	try {
+		await vscode.commands.executeCommand('changeline.shelf.unshelveDropped', [{ type: 'list', list }], target.id);
+		assert.equal(read('dnd.txt'), 'dragged\n', 'dropping on Local Changes unshelved it');
+		await repo.refresh();
+		assert.equal(s.changelists.listOf(repo.absolutePath('dnd.txt')).id, target.id, 'into the changelist it was dropped on');
+	} finally {
+		await repo.run(['checkout', '--', 'dnd.txt']).catch(() => undefined);
+		s.changelists.remove(target.id);
+		await repo.refresh();
+	}
+});
+
 test('review comments in the editor: threads, review comment, reply, resolve', async () => {
 	const { PrEditorComments } = await import('../../views/prEditorComments');
 	const repo = mainRepo();
@@ -1053,6 +1101,9 @@ test('log context menus on commits and changed files', async () => {
 			if (spec.title === 'Git Reset') {
 				return { button: 'ok', values: { mode: 'keep' } };
 			}
+			if (spec.title === 'Select Target Changelist') {
+				return { button: 'ok', values: { changelist: 'Undone', active: false } };
+			}
 			throw new Error(`unexpected dialog ${spec.title}`);
 		});
 		await onCommit('changeline.log.newBranch', h1);
@@ -1082,6 +1133,10 @@ test('log context menus on commits and changed files', async () => {
 		await onCommit('changeline.log.undoCommit', repo.state.head!);
 		assert.equal(await repo.revParse('HEAD'), picked);
 		assert.match(api._test.commit.message, /^Revert "side commit"/);
+		const undone = api._test.services().changelists.findByName('Undone');
+		assert.ok(undone, 'Select Target Changelist created the changelist');
+		assert.equal(api._test.services().changelists.listOf(repo.absolutePath('side.txt')).id, undone!.id, 'the undone changes are in it');
+		api._test.services().changelists.remove(undone!.id);
 		api._test.commit.setMessage('');
 		await repo.restore(['side.txt']);
 		assert.equal(read('side.txt'), 'side\n');

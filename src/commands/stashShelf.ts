@@ -295,6 +295,15 @@ export function registerStashShelfCommands(ctx: CommandContext, stashView: Stash
 			}
 		}
 	});
+	ctx.register('changeline.shelf.unshelveDropped', async (nodes: ShelfNode[], listId?: string) => {
+		for (const { list, only } of listsOf(nodes[0], nodes)) {
+			const paths = list.repos.flatMap((r, ri) => r.files.filter((f) => !only || only.has(`${ri}:${f.path}`)).map((f) => path.join(r.repoRoot, ...f.path.split('/'))));
+			await unshelveList(list, only);
+			if (listId) {
+				services().changelists.move(paths, listId);
+			}
+		}
+	});
 	ctx.register('changeline.shelf.unshelveSilently', async (n?: ShelfNode, ns?: ShelfNode[]) => {
 		for (const { list, only } of listsOf(n, ns)) {
 			await unshelveList(list, only);

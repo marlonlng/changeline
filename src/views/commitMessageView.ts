@@ -162,6 +162,7 @@ export class CommitMessageView implements vscode.WebviewViewProvider, vscode.Dis
 			ready: () => this.state(true),
 			setMessage: (p: { message: string }) => this.controller.setMessage(p.message, true),
 			setAmend: (p: { amend: boolean }) => this.controller.setAmend(p.amend),
+			amendSpecific: () => vscode.commands.executeCommand('changeline.amendSpecificCommit'),
 			setOptions: (p: Record<string, unknown>) => this.controller.setOptions(p),
 			commit: (p: { message: string; amend: boolean; push: boolean }) =>
 				this.controller.commit({ message: p.message, amend: p.amend, push: p.push, options: this.controller.options }),
