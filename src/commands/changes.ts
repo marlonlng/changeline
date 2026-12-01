@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import type { CommitController } from '../commit';
 import { groupByRepo } from '../commit';
+import { listPart, moveToList } from '../listParts';
 import { localChangeTarget, openDiff } from '../diff';
 import type { Repository } from '../git/repository';
 import { services } from '../services';
@@ -76,15 +77,28 @@ export async function rollbackDialog(view: ChangesView, files: FileNode[]): Prom
 	if (!selected.length) {
 		return;
 	}
-	for (const [repo, list] of groupByRepo(selected)) {
-		if (list.some((f) => f.group === 'staged')) {
-			await repo.unstage(list.filter((f) => f.group === 'staged').map((f) => f.change.path));
+	for (const [repo, files] of groupByRepo(selected)) {
+		if (files.some((f) => f.group === 'staged')) {
+			await repo.unstage(files.filter((f) => f.group === 'staged').map((f) => f.change.path));
 		}
-		if (view.stagingMode && list.every((f) => f.group === 'unstaged')) {
-			await repo.discardWorktreeChanges(list.filter((f) => f.change.status !== 'A').map((f) => f.change.path));
+		if (view.stagingMode && files.every((f) => f.group === 'unstaged')) {
+			await repo.discardWorktreeChanges(files.filter((f) => f.change.status !== 'A').map((f) => f.change.path));
 			continue;
 		}
-		await repo.rollback(list.map((f) => f.change), result.values.deleteAdded === true);
+		const list: FileNode[] = [];
+		for (const f of files) {
+			const part = f.group === 'changelist' ? await listPart(repo, f.change, f.listId) : undefined;
+			if (part) {
+				await fs.promises.writeFile(f.abs, part.without, 'utf8');
+			} else {
+				list.push(f);
+			}
+		}
+		if (list.length) {
+			await repo.rollback(list.map((f) => f.change), result.values.deleteAdded === true);
+		} else {
+			await repo.refresh();
+		}
 	}
 	void vscode.window.showInformationMessage(vscode.l10n.t('Rolled back {0}.', plural(selected.length, '{0} file', '{0} files')));
 }
@@ -92,11 +106,11 @@ export async function rollbackDialog(view: ChangesView, files: FileNode[]): Prom
 export async function moveToChangelist(files: FileNode[]): Promise<void> {
 	const id = await pickChangelist(vscode.l10n.t('Move {0} to Another Changelist', plural(files.length, '{0} file', '{0} files')));
 	if (id) {
-		services().changelists.move(files.filter((f) => f.group === 'changelist').map((f) => f.abs), id);
+		await moveToList(files.filter((f) => f.group === 'changelist'), id);
 	}
 }
 
-export async function shelveDialog(files: { repo: Repository; change: import('../shared/types').FileChange }[], defaultName: string): Promise<void> {
+export async function shelveDialog(files: { repo: Repository; change: import('../shared/types').FileChange; listId?: string }[], defaultName: string): Promise<void> {
 	const tracked = files.filter((f) => f.change.status !== '!');
 	if (!tracked.length) {
 		void vscode.window.showInformationMessage(vscode.l10n.t('No changes to shelve.'));
@@ -292,7 +306,7 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 			files = view.includedFiles();
 		}
 		const name = node?.type === 'group' && node.list ? node.list.name : commit.message.split('\n')[0] || services().changelists.active.name;
-		await shelveDialog(files.map((f) => ({ repo: f.repo, change: f.change })), name);
+		await shelveDialog(files.map((f) => ({ repo: f.repo, change: f.change, listId: f.group === 'changelist' ? f.listId : undefined })), name);
 	});
 	ctx.register('changeline.changes.shelveSilently', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
 		let files = sel(node, nodes);
@@ -303,7 +317,7 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 			return;
 		}
 		const name = node?.type === 'group' && node.list ? node.list.name : commit.message.split('\n')[0] || services().changelists.active.name;
-		await services().shelf.shelve(name, files.map((f) => ({ repo: f.repo, change: f.change })));
+		await services().shelf.shelve(name, files.map((f) => ({ repo: f.repo, change: f.change, listId: f.group === 'changelist' ? f.listId : undefined })));
 		vscode.window.setStatusBarMessage(vscode.l10n.t('$(inbox) Shelved {0}: {1}', plural(files.length, '{0} file', '{0} files'), name), 4000);
 	});
 	ctx.register('changeline.changes.compareThreeVersions', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
@@ -321,7 +335,7 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 		const files = view.allFiles().filter((f) => wanted.has(f.id) && f.group !== 'unversioned' && f.group !== 'ignored');
 		if (files.length) {
 			const name = commit.message.split('\n')[0] || services().changelists.listOf(files[0].abs).name;
-			await services().shelf.shelve(name, files.map((f) => ({ repo: f.repo, change: f.change })));
+			await services().shelf.shelve(name, files.map((f) => ({ repo: f.repo, change: f.change, listId: f.group === 'changelist' ? f.listId : undefined })));
 			vscode.window.setStatusBarMessage(vscode.l10n.t('$(inbox) Shelved {0}: {1}', plural(files.length, '{0} file', '{0} files'), name), 4000);
 		}
 	});
@@ -371,10 +385,21 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 		}
 		let patch = '';
 		for (const [repo, list] of groupByRepo(files)) {
-			const tracked = list.filter((f) => f.change.status !== '?').flatMap((f) => (f.change.origPath ? [f.change.path, f.change.origPath] : [f.change.path]));
+			const partial: { path: string; content: string }[] = [];
+			const whole: FileNode[] = [];
+			for (const f of list) {
+				const part = f.group === 'changelist' ? await listPart(repo, f.change, f.listId) : undefined;
+				if (part) {
+					partial.push({ path: f.change.path, content: part.only });
+				} else {
+					whole.push(f);
+				}
+			}
+			const tracked = whole.filter((f) => f.change.status !== '?').flatMap((f) => (f.change.origPath ? [f.change.path, f.change.origPath] : [f.change.path]));
 			if (tracked.length) {
 				patch += await repo.createPatch({ from: repo.state.head ? 'HEAD' : undefined, cached: !repo.state.head, paths: tracked });
 			}
+			patch += await repo.patchWithContents(partial);
 			for (const f of list.filter((x) => x.change.status === '?')) {
 				patch += await repo.createUntrackedPatch(f.change.path);
 			}

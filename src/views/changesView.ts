@@ -6,6 +6,7 @@ import { services } from '../services';
 import type { FileChange } from '../shared/types';
 import { basename, config, dirname, plural, samePath, statusLabel } from '../util';
 import { workingChunks } from '../chunks';
+import { moveToList } from '../listParts';
 import { draggedShelfNodes, SHELF_MIME } from './shelfView';
 import { changeUri } from './decorations';
 
@@ -404,7 +405,7 @@ export class ChangesView implements vscode.TreeDataProvider<ChangeNode>, vscode.
 		}
 		const s = services();
 		if (target.listId && target.group === 'changelist') {
-			s.changelists.move(files.filter((f) => f.group === 'changelist').map((f) => f.abs), target.listId);
+			await moveToList(files.filter((f) => f.group === 'changelist'), target.listId);
 			return;
 		}
 		if (target.group === 'staged') {

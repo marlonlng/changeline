@@ -1804,6 +1804,74 @@ test('log: Compare Versions of two selected commits', async () => {
 	}
 });
 
+test('partial changelists: Create Patch, Shelve, Move and Rollback act on the chunks of the chosen changelist only', async () => {
+	const s = api._test.services();
+	const repo = mainRepo();
+	const cl = s.changelists;
+	const view = api._test.changesView;
+	const base = Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n') + '\n';
+	await commitFile('parts.txt', base, 'parts base');
+	const lines = base.split('\n');
+	const edited = ['TOP', ...lines.slice(1, -2), 'BOTTOM', ''].join('\n');
+	const abs = repo.absolutePath('parts.txt');
+	fs.writeFileSync(abs, edited);
+	await repo.refresh();
+	await waitFor(() => view.allFiles().some((f) => f.abs === abs), 'parts.txt changed');
+	const { diffLines, splitLines, chunkKey } = await import('../../shared/diff');
+	const other = cl.create('Parts Other');
+	const nodeIn = (listId: string) => view.groups.find((g) => g.list?.id === listId)?.files.find((f) => f.abs === abs);
+	const split = async () => {
+		await repo.refresh();
+		const ol = splitLines(base);
+		const nl = splitLines(read('parts.txt'));
+		const keys = diffLines(ol, nl).map((c) => chunkKey(c, ol, nl));
+		assert.equal(keys.length, 2);
+		cl.moveChunk(abs, keys[1], other.id);
+		return waitFor(() => nodeIn(other.id) && nodeIn(cl.active.id) && nodeIn(other.id), 'the file in both changelists');
+	};
+	api._test.setDialogResponder((spec): DialogResult | undefined =>
+		spec.fields.some((f) => f.id === 'reverse')
+			? { button: 'ok', values: { target: 'clip', base: repo.root, reverse: false } }
+			: spec.title.startsWith('Move')
+				? { button: 'ok', values: { changelist: cl.active.name, comment: '', active: false } }
+				: spec.title === 'Rollback Changes'
+					? { button: 'ok', values: { files: (spec.fields.find((f) => f.id === 'files') as { options: { value: string }[] }).options.map((o) => o.value) } }
+					: undefined,
+	);
+	try {
+		let node = await split();
+		await vscode.commands.executeCommand('changeline.changes.createPatch', node, [node]);
+		const patch = await vscode.env.clipboard.readText();
+		assert.match(patch, /^\+BOTTOM$/m, 'the chunk of the changelist is in the patch');
+		assert.doesNotMatch(patch, /TOP/, 'the chunk of the other changelist is not');
+
+		const before = new Set((await s.shelf.list()).map((l) => l.id));
+		await vscode.commands.executeCommand('changeline.changes.shelveSilently', node, [node]);
+		assert.equal(read('parts.txt'), ['TOP', ...lines.slice(1, -2), lines[lines.length - 2], ''].join('\n'), 'only the chunk of the changelist left the working file');
+		const shelved = (await s.shelf.list()).find((l) => !before.has(l.id) && !l.deleted)!;
+		assert.ok(shelved, 'shelved list created');
+		await s.shelf.unshelve(shelved, (root) => s.repos.getByRoot(root));
+		assert.equal(read('parts.txt'), edited, 'unshelved next to the remaining chunk');
+
+		node = await split();
+		await vscode.commands.executeCommand('changeline.changes.moveToChangelist', node, [node]);
+		await waitFor(() => !cl.hasPartialLists(abs) && cl.listOf(abs).id === cl.active.id, 'the chunk moved back, the file is whole again');
+		assert.equal(read('parts.txt'), edited, 'moving does not touch the file');
+
+		node = await split();
+		await vscode.commands.executeCommand('changeline.changes.rollback', node, [node]);
+		assert.equal(read('parts.txt'), ['TOP', ...lines.slice(1, -2), lines[lines.length - 2], ''].join('\n'), 'rollback reverted only the chunk of the changelist');
+	} finally {
+		api._test.setDialogResponder(undefined);
+		await repo.restore(['parts.txt']);
+		await repo.refresh();
+		const list = cl.findByName('Parts Other');
+		if (list) {
+			cl.remove(list.id);
+		}
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

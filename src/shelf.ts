@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Repository } from './git/repository';
+import { listPart, ListPart } from './listParts';
 import { Emitter } from './shared/emitter';
 import { autoMerge } from './shared/diff3';
 import { isBinary, splitLines } from './shared/diff';
@@ -112,13 +113,18 @@ export class ShelfManager {
 	}
 
 	/** Shelves the given changes and (unless `keepLocal`) reverts them. */
-	async shelve(name: string, changes: { repo: Repository; change: FileChange }[], keepLocal = false): Promise<ShelvedList> {
+	async shelve(name: string, changes: { repo: Repository; change: FileChange; listId?: string }[], keepLocal = false): Promise<ShelvedList> {
 		const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const byRepo = new Map<Repository, FileChange[]>();
+		const parts = new Map<FileChange, ListPart>();
 		for (const c of changes) {
 			const arr = byRepo.get(c.repo) ?? [];
 			arr.push(c.change);
 			byRepo.set(c.repo, arr);
+			const part = await listPart(c.repo, c.change, c.listId);
+			if (part) {
+				parts.set(c.change, part);
+			}
 		}
 		const list: ShelvedList = { id, name, date: Date.now(), repos: [] };
 		let repoIndex = 0;
@@ -128,7 +134,8 @@ export class ShelfManager {
 				const status: ChangeStatus = f.status === '?' ? 'A' : f.status;
 				let binary = false;
 				if (status !== 'D') {
-					const content = await repo.readWorkingFile(f.path);
+					const part = parts.get(f);
+					const content = part ? Buffer.from(part.only, 'utf8') : await repo.readWorkingFile(f.path);
 					if (content === undefined) {
 						continue;
 					}
@@ -139,8 +146,9 @@ export class ShelfManager {
 				}
 				entry.files.push({ path: f.path, origPath: f.origPath, status, binary });
 			}
-			const tracked = files.filter((f) => f.status !== '?').flatMap((f) => (f.origPath ? [f.path, f.origPath] : [f.path]));
+			const tracked = files.filter((f) => f.status !== '?' && !parts.has(f)).flatMap((f) => (f.origPath ? [f.path, f.origPath] : [f.path]));
 			let patch = tracked.length && repo.state.head ? await repo.createPatch({ from: 'HEAD', paths: tracked }) : '';
+			patch += await repo.patchWithContents(files.filter((f) => parts.has(f)).map((f) => ({ path: f.path, content: parts.get(f)!.only })));
 			for (const f of files.filter((x) => x.status === '?')) {
 				patch += await repo.createUntrackedPatch(f.path);
 			}
@@ -152,7 +160,15 @@ export class ShelfManager {
 		await this.save(list);
 		if (!keepLocal) {
 			for (const [repo, files] of byRepo) {
-				await repo.rollback(files, true);
+				for (const f of files.filter((x) => parts.has(x))) {
+					await fs.promises.writeFile(repo.absolutePath(f.path), parts.get(f)!.without, 'utf8');
+				}
+				const whole = files.filter((x) => !parts.has(x));
+				if (whole.length) {
+					await repo.rollback(whole, true);
+				} else {
+					await repo.refresh();
+				}
 			}
 		}
 		return list;

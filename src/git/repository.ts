@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { fromGitPath, isInside, shellPath, toGitPath } from '../paths';
 import { Emitter } from '../shared/emitter';
@@ -793,6 +794,23 @@ export class Repository {
 			await this.restore(restore, 'HEAD', { staged: true, worktree: true });
 		}
 		await this.refresh();
+	}
+
+	/** Patch from HEAD to the given contents of tracked files, built in a temporary index (partial changelists). */
+	async patchWithContents(files: { path: string; content: string }[]): Promise<string> {
+		if (!files.length) {
+			return '';
+		}
+		const indexFile = path.join(os.tmpdir(), `changeline-patch-index-${process.pid}-${Date.now()}`);
+		try {
+			await this.run(['read-tree', 'HEAD'], { env: { GIT_INDEX_FILE: indexFile } });
+			for (const f of files) {
+				await this.writeIndexContent(f.path, f.content, { indexFile });
+			}
+			return (await this.run(['diff', '--cached', '--no-color', '--full-index', '--binary', 'HEAD', '--', ...files.map((f) => literalPath(f.path))], { env: { GIT_INDEX_FILE: indexFile } })).stdout;
+		} finally {
+			await fs.promises.rm(indexFile, { force: true });
+		}
 	}
 
 	/** Writes `content` as the index version of a file (partial staging). */
