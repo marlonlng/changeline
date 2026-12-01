@@ -38,10 +38,20 @@ interface LogArg {
 	path?: string;
 	origPath?: string;
 	status?: string;
+	files?: FileChange[];
 }
 
 function controllerOf(arg?: LogArg): LogController | undefined {
 	return LogController.get(arg?.logId);
+}
+
+/** Diff targets for the selected files of selected commits: one commit, or the changes from the oldest to the newest. */
+function fileDiffContext(a: { repo: Repository; commits: CommitInfo[]; file: FileChange; files: FileChange[]; newest: CommitInfo; oldest: CommitInfo }) {
+	const index = Math.max(0, a.files.findIndex((f) => f.path === a.file.path));
+	if (a.commits.length === 1) {
+		return { targets: a.files.map((f) => commitFileTarget(a.repo, a.newest, f)), index };
+	}
+	return { targets: a.files.map((f) => revisionTarget(a.repo, a.oldest.parents[0] ?? '4b825dc642cb6eb9a060e54bf8d69288fbee4904', a.newest.hash, f)), index };
 }
 
 /** The file a file history shows, or undefined for the Git log and for folder histories. */
@@ -103,15 +113,53 @@ async function checkRewritable(repo: Repository, commits: CommitInfo[], action: 
 	return { base };
 }
 
+/** Builds a commit like `c` (same parent, author and date) whose tree has `files` back at their state in the parent. */
+async function commitWithout(repo: Repository, c: CommitInfo, files: FileChange[], message: string): Promise<string> {
+	const parent = c.parents[0];
+	const index = path.join(os.tmpdir(), `changeline-index-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+	const env = { GIT_INDEX_FILE: index };
+	try {
+		await repo.run(['read-tree', c.hash], { env });
+		for (const p of [...new Set(files.flatMap((f) => (f.origPath ? [f.origPath, f.path] : [f.path])))]) {
+			const entry = parent ? /^(\d+) blob ([0-9a-f]+)\t/.exec((await repo.run(['ls-tree', parent, '--', p])).stdout) : null;
+			if (entry) {
+				await repo.run(['update-index', '--add', '--cacheinfo', `${entry[1]},${entry[2]},${p}`], { env });
+			} else {
+				await repo.run(['update-index', '--force-remove', '--', p], { env });
+			}
+		}
+		const tree = (await repo.run(['write-tree'], { env })).stdout.trim();
+		return await commitTree(repo, c, tree, parent, message);
+	} finally {
+		await fs.promises.rm(index, { force: true });
+	}
+}
+
+async function commitTree(repo: Repository, c: CommitInfo, tree: string, parent: string | undefined, message: string): Promise<string> {
+	const env = { GIT_AUTHOR_NAME: c.author, GIT_AUTHOR_EMAIL: c.authorEmail, GIT_AUTHOR_DATE: `${c.authorDate} +0000` };
+	return (await repo.run(['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-F', '-'], { input: message, env })).stdout.trim();
+}
+
+/** Puts `replacement` in place of commit `c` of the current branch and replays the commits after it. */
+async function replaceCommit(repo: Repository, c: CommitInfo, replacement: string, label: string): Promise<boolean> {
+	if (c.hash === repo.state.head) {
+		await repo.runOp(['reset', '--keep', replacement]);
+		void vscode.window.showInformationMessage(label);
+		return true;
+	}
+	return handleOutcome(repo, await withSmartStash(repo, label, () => repo.rebase(c.hash, { newBase: replacement })), label);
+}
+
 async function commitsBetween(repo: Repository, base: string | undefined): Promise<(CommitInfo & { body: string })[]> {
 	const list = await repo.log({ revisions: [base ? `${base}..HEAD` : 'HEAD'], order: 'topo', limit: 5000 });
 	return Promise.all(list.map((c) => repo.getCommit(c.hash)));
 }
 
-async function applyPartialPatch(repo: Repository, from: string | undefined, to: string, file: FileChange, reverse: boolean): Promise<void> {
-	const patch = await repo.createPatch({ from: from ?? '4b825dc642cb6eb9a060e54bf8d69288fbee4904', to, paths: file.origPath ? [file.origPath, file.path] : [file.path] });
+async function applyPartialPatch(repo: Repository, from: string | undefined, to: string, files: FileChange[], reverse: boolean): Promise<void> {
+	const patch = await repo.createPatch({ from: from ?? '4b825dc642cb6eb9a060e54bf8d69288fbee4904', to, paths: files.flatMap((f) => (f.origPath ? [f.origPath, f.path] : [f.path])) });
 	const tmp = path.join(os.tmpdir(), `changeline-${Date.now()}.patch`);
 	await fs.promises.writeFile(tmp, patch, 'utf8');
+	const what = files.length === 1 ? files[0].path : plural(files.length, '{0} file', '{0} files');
 	try {
 		const r = await repo.applyPatch(tmp, { reverse, threeWay: true });
 		if (!r.ok) {
@@ -121,13 +169,13 @@ async function applyPartialPatch(repo: Repository, from: string | undefined, to:
 				throw r.error ?? new Error(r.output);
 			}
 		} else {
-			await repo.unstage([file.path]).catch(() => undefined);
+			await repo.unstage(files.map((f) => f.path)).catch(() => undefined);
 			const subject = (await repo.getCommit(to).catch(() => undefined))?.subject;
 			const list = subject && (automaticChangelist(reverse ? vscode.l10n.t('Revert "{0}"', subject) : subject) ?? (reverse ? undefined : await selectTargetChangelist(subject)));
 			if (list) {
-				services().changelists.move([repo.absolutePath(file.path)], list);
+				services().changelists.move(files.map((f) => repo.absolutePath(f.path)), list);
 			}
-			void vscode.window.showInformationMessage(reverse ? vscode.l10n.t('Reverted changes of {0} from {1}.', file.path, shortHash(to)) : vscode.l10n.t('Applied changes of {0} from {1}.', file.path, shortHash(to)));
+			void vscode.window.showInformationMessage(reverse ? vscode.l10n.t('Reverted changes of {0} from {1}.', what, shortHash(to)) : vscode.l10n.t('Applied changes of {0} from {1}.', what, shortHash(to)));
 		}
 	} finally {
 		await fs.promises.rm(tmp, { force: true });
@@ -178,6 +226,18 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		});
 	});
 	ctx.register('changeline.showConsole', () => services().console.show(true));
+	ctx.register('changeline.openExternalLog', async () => {
+		const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, title: vscode.l10n.t('Open External Git Repository Log'), openLabel: vscode.l10n.t('Show Log') });
+		if (!picked?.[0]) {
+			return;
+		}
+		const repo = await services().repos.openExternal(picked[0].fsPath);
+		if (!repo) {
+			void vscode.window.showWarningMessage(vscode.l10n.t('{0} is not a Git repository.', picked[0].fsPath));
+			return;
+		}
+		openLogPanel({ kind: 'log', repoRoot: repo.root, title: vscode.l10n.t('Log: {0}', repo.name) }, vscode.l10n.t('Log: {0}', repo.name));
+	});
 	ctx.register('changeline.showHistory', async (arg?: unknown) => {
 		const uri = uriOf(arg);
 		if (!uri) {
@@ -594,17 +654,28 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 			return undefined;
 		}
 		const file: FileChange = { path: arg.path, origPath: arg.origPath, status: (arg.status as FileChange['status']) ?? 'M' };
-		return { repo, commits, file, newest: commits[0], oldest: commits[commits.length - 1] };
+		const files = arg.files?.some((f) => f.path === file.path) ? arg.files : [file];
+		return { repo, commits, file, files, newest: commits[0], oldest: commits[commits.length - 1] };
 	};
 	ctx.register('changeline.logFile.showDiff', async (arg?: LogArg) => {
 		const a = await fileArg(arg);
 		if (!a) {
 			return;
 		}
-		if (a.commits.length === 1) {
-			await openDiff({ targets: [commitFileTarget(a.repo, a.newest, a.file)], index: 0 });
-		} else {
-			await openDiff({ targets: [revisionTarget(a.repo, a.oldest.parents[0] ?? '4b825dc642cb6eb9a060e54bf8d69288fbee4904', a.newest.hash, a.file)], index: 0 });
+		await openDiff(fileDiffContext(a));
+	});
+	ctx.register('changeline.logFile.showDiffNewWindow', async (arg?: LogArg) => {
+		const a = await fileArg(arg);
+		if (a) {
+			await openDiff(fileDiffContext(a));
+			await vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow');
+		}
+	});
+	ctx.register('changeline.logFile.createPatch', async (arg?: LogArg) => {
+		const a = await fileArg(arg);
+		if (a) {
+			const patch = await a.repo.createPatch({ from: a.oldest.parents[0] ?? '4b825dc642cb6eb9a060e54bf8d69288fbee4904', to: a.newest.hash, paths: a.files.flatMap((f) => (f.origPath ? [f.origPath, f.path] : [f.path])) });
+			await savePatch(patch, `${shortHash(a.newest.hash)}.patch`, a.repo.root);
 		}
 	});
 	ctx.register('changeline.logFile.compareWithLocal', async (arg?: LogArg) => {
@@ -612,6 +683,40 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		if (a) {
 			await openDiff({ targets: [revisionTarget(a.repo, a.newest.hash, undefined, { ...a.file, status: a.file.status === 'A' ? 'M' : a.file.status, origPath: undefined })], index: 0 });
 		}
+	});
+	ctx.register('changeline.logFile.dropSelectedChanges', async (arg?: LogArg) => {
+		const a = await fileArg(arg);
+		if (!a || a.commits.length !== 1) {
+			return;
+		}
+		const c = await a.repo.getCommit(a.newest.hash);
+		if (!(await checkRewritable(a.repo, [c], vscode.l10n.t('Drop Selected Changes')))) {
+			return;
+		}
+		const what = a.files.length === 1 ? a.files[0].path : plural(a.files.length, '{0} file', '{0} files');
+		if (!(await confirm(vscode.l10n.t('Drop the changes of {0} from commit {1}?', what, shortHash(c.hash)), vscode.l10n.t('Drop'), vscode.l10n.t('The commit and the commits after it are rewritten.')))) {
+			return;
+		}
+		const replacement = await commitWithout(a.repo, c, a.files, c.body);
+		await replaceCommit(a.repo, c, replacement, vscode.l10n.t('Dropped the changes of {0} from {1}', what, shortHash(c.hash)));
+	});
+	ctx.register('changeline.logFile.extractSelectedChanges', async (arg?: LogArg) => {
+		const a = await fileArg(arg);
+		if (!a || a.commits.length !== 1) {
+			return;
+		}
+		const c = await a.repo.getCommit(a.newest.hash);
+		if (!(await checkRewritable(a.repo, [c], vscode.l10n.t('Extract Selected Changes to Separate Commit')))) {
+			return;
+		}
+		const message = await vscode.window.showInputBox({ title: vscode.l10n.t('Extract Selected Changes to Separate Commit'), prompt: vscode.l10n.t('Message of the new commit with the selected changes'), value: c.subject, ignoreFocusOut: true });
+		if (!message?.trim()) {
+			return;
+		}
+		const first = await commitWithout(a.repo, c, a.files, c.body);
+		const tree = (await a.repo.run(['rev-parse', `${c.hash}^{tree}`])).stdout.trim();
+		const second = await commitTree(a.repo, c, tree, first, message.trim());
+		await replaceCommit(a.repo, c, second, vscode.l10n.t('Extracted {0} from {1}', a.files.length === 1 ? a.files[0].path : plural(a.files.length, '{0} file', '{0} files'), shortHash(c.hash)));
 	});
 	ctx.register('changeline.logFile.compareBeforeWithLocal', async (arg?: LogArg) => {
 		const a = await fileArg(arg);
@@ -647,14 +752,14 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 	});
 	ctx.register('changeline.logFile.revertSelectedChanges', async (arg?: LogArg) => {
 		const a = await fileArg(arg);
-		if (a && (await confirm(vscode.l10n.t('Revert the changes made to {0} in {1}?', a.file.path, shortHash(a.newest.hash)), vscode.l10n.t('Revert')))) {
-			await applyPartialPatch(a.repo, a.oldest.parents[0], a.newest.hash, a.file, true);
+		if (a && (await confirm(vscode.l10n.t('Revert the changes made to {0} in {1}?', a.files.length === 1 ? a.file.path : plural(a.files.length, '{0} file', '{0} files'), shortHash(a.newest.hash)), vscode.l10n.t('Revert')))) {
+			await applyPartialPatch(a.repo, a.oldest.parents[0], a.newest.hash, a.files, true);
 		}
 	});
 	ctx.register('changeline.logFile.cherryPickSelectedChanges', async (arg?: LogArg) => {
 		const a = await fileArg(arg);
 		if (a) {
-			await applyPartialPatch(a.repo, a.oldest.parents[0], a.newest.hash, a.file, false);
+			await applyPartialPatch(a.repo, a.oldest.parents[0], a.newest.hash, a.files, false);
 		}
 	});
 	ctx.register('changeline.logFile.historyUpToHere', async (arg?: LogArg) => {

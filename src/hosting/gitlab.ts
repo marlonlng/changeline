@@ -48,6 +48,15 @@ export class GitLabProvider implements HostingProvider {
 		return user(await this.call<any>('/user'));
 	}
 
+	async commitChecks(sha: string): Promise<{ state: 'success' | 'failure' | 'pending' | 'none'; total?: number; url?: string }> {
+		const pipelines = await this.call<any[]>(`${this.base}/pipelines?sha=${sha}&per_page=1`);
+		const p = pipelines[0];
+		if (!p) {
+			return { state: 'none' };
+		}
+		return { state: p.status === 'success' ? 'success' : p.status === 'failed' || p.status === 'canceled' ? 'failure' : 'pending', url: p.web_url };
+	}
+
 	async protectedBranches(): Promise<string[]> {
 		return (await this.call<any[]>(`${this.base}/protected_branches?per_page=100`)).map((b) => String(b.name));
 	}

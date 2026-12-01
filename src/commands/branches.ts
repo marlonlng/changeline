@@ -970,9 +970,18 @@ export function registerBranchCommands(ctx: CommandContext): void {
 		}
 	});
 
-	const fromLog = (id: string) => async (ctxArg: { logId: string; ref: string; refType: string }) => {
+	const fromLog = (id: string) => async (ctxArg: { logId: string; ref: string; refType: string; selectedRefs?: { ref: string; refType: string }[] }) => {
 		const repo = LogController.get(ctxArg.logId)?.repo;
 		if (!repo) {
+			return;
+		}
+		if ((id === 'update' || id === 'delete') && ctxArg.selectedRefs && ctxArg.selectedRefs.length > 1) {
+			for (const r of ctxArg.selectedRefs) {
+				const ref = repo.refs.find((x) => x.shortName === r.ref && x.type === r.refType);
+				if (ref && !ref.current) {
+					await runBranchAction(repo, ref, id);
+				}
+			}
 			return;
 		}
 		if (ctxArg.ref === 'HEAD') {

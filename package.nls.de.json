@@ -330,5 +330,16 @@
 	"config.branches.showRecent": "Die zuletzt ausgecheckten Branches im Branches-Popup zeigen (*Show Recent Branches*).",
 	"config.branches.showTags": "Tags im Branches-Popup zeigen (*Show Tags*).",
 	"config.update.checkIncoming": "Branches, für die auf dem Remote noch nicht geholte Commits liegen, im Branches-Popup markieren, über `git ls-remote` (*Check remote for incoming changes*).",
-	"command.configureGpgKey": "GPG-Schlüssel konfigurieren..."
+	"command.configureGpgKey": "GPG-Schlüssel konfigurieren...",
+	"command.logFile.showDiffNewWindow": "Diff in neuem Fenster anzeigen",
+	"command.logFile.createPatch": "Patch erstellen...",
+	"config.log.showChecks": "Den CI-Status (GitHub-Checks, GitLab-Pipelines) des ausgewählten Commits in den Log-Details zeigen.",
+	"command.logRemote.edit": "Remote bearbeiten...",
+	"command.logRemote.remove": "Remote entfernen",
+	"config.log.branchClickAction": "Was ein einfacher Klick auf einen Branch im Branches-Bereich des Logs tut; ein Doppelklick tut das andere.",
+	"config.log.branchClickAction.navigate": "Zur Spitze des Branches springen",
+	"config.log.branchClickAction.filter": "Log nach dem Branch filtern",
+	"command.openExternalLog": "Log eines externen Git-Repositorys öffnen...",
+	"command.logFile.extractSelectedChanges": "Ausgewählte Änderungen in eigenen Commit auslagern...",
+	"command.logFile.dropSelectedChanges": "Ausgewählte Änderungen verwerfen"
 }

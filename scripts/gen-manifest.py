@@ -22,6 +22,7 @@ cmd('changeline.fetch', 'Fetch', 'repo-fetch')
 cmd('changeline.updateProject', 'Update Project...', 'arrow-down')
 cmd('changeline.showLog', 'Show Git Log', 'history')
 cmd('changeline.showConsole', 'Show Git Console', 'output')
+cmd('changeline.openExternalLog', 'Open External Git Repository Log...', 'folder-library')
 cmd('changeline.newBranch', 'New Branch...', 'add')
 cmd('changeline.checkoutRevision', 'Checkout Tag or Revision...', 'tag')
 cmd('changeline.newTag', 'New Tag...', 'tag')
@@ -53,6 +54,8 @@ cmd('changeline.testGit', 'Test Git Executable')
 cmd('changeline.clone', 'Clone...', 'repo-clone')
 cmd('changeline.unshallow', 'Unshallow Repository', 'cloud-download')
 cmd('changeline.configureGpgKey', 'Configure GPG Key...', 'key')
+cmd('changeline.logRemote.edit', 'Edit Remote...', 'edit')
+cmd('changeline.logRemote.remove', 'Remove Remote', 'trash')
 cmd('changeline.init', 'Create Git Repository...', 'repo')
 cmd('changeline.applyPatch', 'Apply Patch...', 'file-add')
 cmd('changeline.applyPatchFromClipboard', 'Apply Patch from Clipboard...', 'clippy')
@@ -155,6 +158,10 @@ logfile_cmds = [
     ('showDiff', 'Show Diff', 'diff'),
     ('compareWithLocal', 'Compare with Local', 'git-compare'),
     ('compareBeforeWithLocal', 'Compare Before with Local', 'git-compare'),
+    ('showDiffNewWindow', 'Show Diff in a New Window', 'empty-window'),
+    ('createPatch', 'Create Patch...', 'diff'),
+    ('extractSelectedChanges', 'Extract Selected Changes to Separate Commit...', 'split-horizontal'),
+    ('dropSelectedChanges', 'Drop Selected Changes', 'trash'),
     ('openRepositoryVersion', 'Open Repository Version', 'file'),
     ('editSource', 'Edit Source', 'go-to-file'),
     ('revertSelectedChanges', 'Revert Selected Changes', 'discard'),
@@ -209,7 +216,7 @@ cmd('changeline.lineStatus.copy', 'Copy', 'copy')
 cmd('changeline.lineStatus.stage', 'Stage', 'add')
 cmd('changeline.lineStatus.moveToChangelist', 'Move to Another Changelist...', 'arrow-swap')
 
-hidden_prefix = ('changeline.changes.', 'changeline.shelf.', 'changeline.stash.', 'changeline.log.', 'changeline.logFile.', 'changeline.logBranch.', 'changeline.lineStatus.', 'changeline.pr.')
+hidden_prefix = ('changeline.logRemote.', 'changeline.changes.', 'changeline.shelf.', 'changeline.stash.', 'changeline.log.', 'changeline.logFile.', 'changeline.logBranch.', 'changeline.lineStatus.', 'changeline.pr.')
 palette_visible = {'changeline.changes.refresh', 'changeline.changes.newChangelist', 'changeline.changes.toggleStagingArea', 'changeline.changes.toggleIgnored', 'changeline.changes.rollback', 'changeline.changes.createPatch', 'changeline.changes.groupByDirectory', 'changeline.changes.groupByNone', 'changeline.changes.includeAll', 'changeline.changes.excludeAll', 'changeline.shelf.importPatch', 'changeline.stash.clear'}
 always_hidden = {'changeline.changes.open', 'changeline.copyText', 'changeline.openRevisionFile', 'changeline.annotate.showDiff', 'changeline.annotate.previous', 'changeline.annotate.showInLog', 'changeline.annotate.copyRevision', 'changeline.annotate.openInBrowser', 'changeline.annotate.hideRevision'}
 palette = []
@@ -344,7 +351,11 @@ LF = f"{LOGVIEW} && webviewSection == 'logFile'"
 menus['webview/context'] += [
     O(command='changeline.logFile.showDiff', when=LF, group='1_diff@1'),
     O(command='changeline.logFile.compareWithLocal', when=f"{LF} && status != 'D'", group='1_diff@2'),
-    O(command='changeline.logFile.compareBeforeWithLocal', when=f"{LF} && status != 'A' && !multiple", group='1_diff@3'),
+    O(command='changeline.logFile.compareBeforeWithLocal', when=f"{LF} && status != 'A' && !multiple && !multipleFiles", group='1_diff@3'),
+    O(command='changeline.logFile.showDiffNewWindow', when=LF, group='1_diff@4'),
+    O(command='changeline.logFile.createPatch', when=LF, group='3_apply@3'),
+    O(command='changeline.logFile.extractSelectedChanges', when=f"{LF} && !multiple && !isHistory", group='4_edit@1'),
+    O(command='changeline.logFile.dropSelectedChanges', when=f"{LF} && !multiple && !isHistory", group='4_edit@2'),
     O(command='changeline.logFile.editSource', when=f"{LF} && status != 'D'", group='2_open@1'),
     O(command='changeline.logFile.openRepositoryVersion', when=LF, group='2_open@2'),
     O(command='changeline.logFile.annotate', when=f"{LF} && status != 'D' && !multiple", group='2_open@3'),
@@ -356,25 +367,27 @@ menus['webview/context'] += [
 ]
 B = "webviewId == 'changeline.log' && webviewSection == 'branch'"
 menus['webview/context'] += [
-    O(command='changeline.logBranch.checkout', when=f"{B} && !isCurrent", group='1_checkout@1'),
-    O(command='changeline.logBranch.checkoutUpdate', when=f"{B} && !isCurrent && isLocal && hasUpstream", group='1_checkout@1b'),
-    O(command='changeline.logBranch.worktree', when=f"{B} && !isCurrent && !isTag && ref != 'HEAD'", group='1_checkout@4'),
-    O(command='changeline.logBranch.newFrom', when=B, group='1_checkout@2'),
-    O(command='changeline.logBranch.checkoutRebase', when=f"{B} && !isCurrent && !isTag", group='1_checkout@3'),
-    O(command='changeline.logBranch.compare', when=f"{B} && !isCurrent", group='2_compare@1'),
-    O(command='changeline.logBranch.diffWorking', when=f"{B} && !isCurrent", group='2_compare@2'),
-    O(command='changeline.logBranch.rebaseOnto', when=f"{B} && !isCurrent", group='3_merge@1'),
-    O(command='changeline.logBranch.merge', when=f"{B} && !isCurrent", group='3_merge@2'),
-    O(command='changeline.logBranch.pullRebase', when=f"{B} && isRemote", group='3_merge@3'),
-    O(command='changeline.logBranch.pullMerge', when=f"{B} && isRemote", group='3_merge@4'),
+    O(command='changeline.logBranch.checkout', when=f"{B} && !isCurrent && !multipleRefs", group='1_checkout@1'),
+    O(command='changeline.logBranch.checkoutUpdate', when=f"{B} && !isCurrent && isLocal && hasUpstream && !multipleRefs", group='1_checkout@1b'),
+    O(command='changeline.logBranch.worktree', when=f"{B} && !isCurrent && !isTag && ref != 'HEAD' && !multipleRefs", group='1_checkout@4'),
+    O(command='changeline.logBranch.newFrom', when=f"{B} && !multipleRefs", group='1_checkout@2'),
+    O(command='changeline.logBranch.checkoutRebase', when=f"{B} && !isCurrent && !isTag && !multipleRefs", group='1_checkout@3'),
+    O(command='changeline.logBranch.compare', when=f"{B} && !isCurrent && !multipleRefs", group='2_compare@1'),
+    O(command='changeline.logBranch.diffWorking', when=f"{B} && !isCurrent && !multipleRefs", group='2_compare@2'),
+    O(command='changeline.logBranch.rebaseOnto', when=f"{B} && !isCurrent && !multipleRefs", group='3_merge@1'),
+    O(command='changeline.logBranch.merge', when=f"{B} && !isCurrent && !multipleRefs", group='3_merge@2'),
+    O(command='changeline.logBranch.pullRebase', when=f"{B} && isRemote && !multipleRefs", group='3_merge@3'),
+    O(command='changeline.logBranch.pullMerge', when=f"{B} && isRemote && !multipleRefs", group='3_merge@4'),
     O(command='changeline.logBranch.update', when=f"{B} && (isLocal && hasUpstream || ref == 'HEAD')", group='4_remote@1'),
-    O(command='changeline.logBranch.push', when=f"{B} && (isLocal || ref == 'HEAD')", group='4_remote@2'),
-    O(command='changeline.logBranch.pushTag', when=f"{B} && isTag", group='4_remote@3'),
-    O(command='changeline.logBranch.rename', when=f"{B} && isLocal", group='5_edit@1'),
-    O(command='changeline.logBranch.tracking', when=f"{B} && isLocal", group='5_edit@2'),
-    O(command='changeline.logBranch.favorite', when=f"{B} && (isLocal || isRemote)", group='5_edit@3'),
-    O(command='changeline.logBranch.newLogTab', when=f"{B} && ref != 'HEAD'", group='2_compare@3'),
+    O(command='changeline.logBranch.push', when=f"{B} && (isLocal || ref == 'HEAD') && !multipleRefs", group='4_remote@2'),
+    O(command='changeline.logBranch.pushTag', when=f"{B} && isTag && !multipleRefs", group='4_remote@3'),
+    O(command='changeline.logBranch.rename', when=f"{B} && isLocal && !multipleRefs", group='5_edit@1'),
+    O(command='changeline.logBranch.tracking', when=f"{B} && isLocal && !multipleRefs", group='5_edit@2'),
+    O(command='changeline.logBranch.favorite', when=f"{B} && (isLocal || isRemote) && !multipleRefs", group='5_edit@3'),
+    O(command='changeline.logBranch.newLogTab', when=f"{B} && ref != 'HEAD' && !multipleRefs", group='2_compare@3'),
     O(command='changeline.logBranch.delete', when=f"{B} && !isCurrent", group='6_delete@1'),
+    O(command='changeline.logRemote.edit', when="webviewId == 'changeline.log' && webviewSection == 'remote'", group='1_remote@1'),
+    O(command='changeline.logRemote.remove', when="webviewId == 'changeline.log' && webviewSection == 'remote'", group='1_remote@2'),
 ]
 GIT_FILE_ITEMS = [
     ('changeline.commitFile', '1_commit@1', None),
@@ -510,6 +523,8 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.diff.collapseUnchanged', setting('boolean', False, 'Collapse unchanged fragments by default.')),
     ('changeline.diff.contextLines', setting('number', 4, 'Context lines kept around changes when unchanged fragments are collapsed.')),
     ('changeline.merge.autoApplyNonConflicting', setting('boolean', False, 'Apply non-conflicting changes automatically when the merge window opens (*Automatically apply non-conflicting changes* in JetBrains IDEs).')),
+    ('changeline.log.branchClickAction', setting('string', 'navigate', 'What a single click on a branch in the branches pane of the log does; a double click does the other.', enum=['navigate', 'filter'], enumDescriptions=['Navigate to the branch tip', 'Filter the log by the branch'])),
+    ('changeline.log.showChecks', setting('boolean', True, 'Show the CI status (GitHub checks, GitLab pipelines) of the selected commit in the log details.')),
     ('changeline.log.pageSize', setting('number', 1000, 'Number of commits loaded at once in the log.')),
     ('changeline.log.order', setting('string', 'date', 'Commit order in the log.', enum=['date', 'topo'], enumDescriptions=['By date (--date-order)', 'Topologically (--topo-order)'])),
     ('changeline.log.dateFormat', setting('string', 'relative', 'Initial date format of the log.', enum=['relative', 'absolute'])),

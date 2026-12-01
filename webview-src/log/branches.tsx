@@ -53,11 +53,19 @@ export function BranchesPane(props: {
 	onDoubleClick: (ref: string) => void;
 	onCommand: (cmd: string, args?: unknown[]) => void;
 }) {
-	const saved = getState<{ branchCollapsed: string[]; branchGroup: boolean }>();
+	const saved = getState<{ branchCollapsed: string[]; branchGroup: boolean; myBranches: boolean }>();
 	const [collapsed, setCollapsed] = useState<Set<string>>(new Set(saved.branchCollapsed ?? ['tags']));
 	const [group, setGroup] = useState<boolean>(saved.branchGroup ?? true);
+	const [mineOnly, setMineOnly] = useState<boolean>(saved.myBranches ?? false);
 	const [filter, setFilter] = useState('');
+	const [multi, setMulti] = useState<string[]>([]);
 	const favorites = new Set(props.refs.favorites ?? []);
+	const mine = new Set(props.refs.mine ?? []);
+	const setAllCollapsed = (keys: string[]) => {
+		const next = new Set(keys);
+		setCollapsed(next);
+		patchState({ branchCollapsed: keys });
+	};
 
 	const toggle = (key: string) => {
 		const next = new Set(collapsed);
@@ -72,7 +80,7 @@ export function BranchesPane(props: {
 
 	const nodes = useMemo(() => {
 		const f = filter.trim().toLowerCase();
-		const match = (r: RefInfo) => !f || r.shortName.toLowerCase().includes(f);
+		const match = (r: RefInfo) => (!f || r.shortName.toLowerCase().includes(f)) && (!mineOnly || r.type === 'tag' || !!r.current || mine.has(r.shortName));
 		const sortFav = (a: RefInfo, b: RefInfo) => Number(favorites.has(b.shortName)) - Number(favorites.has(a.shortName)) || a.shortName.localeCompare(b.shortName);
 		const out: Node[] = [{ key: 'HEAD', label: props.refs.detached ? t('HEAD (detached)') : t('HEAD (Current Branch)'), depth: 0, kind: 'head' }];
 		const local = props.refs.refs.filter((r) => r.type === 'head' && match(r)).sort(sortFav);
@@ -108,7 +116,7 @@ export function BranchesPane(props: {
 			}
 		}
 		return out;
-	}, [props.refs, collapsed, filter, group]);
+	}, [props.refs, collapsed, filter, group, mineOnly]);
 
 	return (
 		<div class="branches-pane">
@@ -116,6 +124,17 @@ export function BranchesPane(props: {
 				<input type="search" class="branch-filter" placeholder={t('Search branches')} value={filter} onInput={(e) => setFilter((e.target as HTMLInputElement).value)} />
 				<IconButton icon="add" title={t('New Branch...')} onClick={() => props.onCommand('changeline.newBranch')} />
 				<IconButton icon="repo-fetch" title={t('Fetch')} onClick={() => props.onCommand('changeline.fetch')} />
+				<IconButton
+					icon="account"
+					title={t('Show My Branches')}
+					active={mineOnly}
+					onClick={() => {
+						setMineOnly(!mineOnly);
+						patchState({ myBranches: !mineOnly });
+					}}
+				/>
+				<IconButton icon="expand-all" title={t('Expand All')} onClick={() => setAllCollapsed([])} />
+				<IconButton icon="collapse-all" title={t('Collapse All')} onClick={() => setAllCollapsed(nodes.filter((n) => n.kind === 'section' || n.kind === 'folder').map((n) => n.key))} />
 				<IconButton
 					icon="list-tree"
 					title={t('Group by Directory')}
@@ -131,6 +150,8 @@ export function BranchesPane(props: {
 					const isRef = n.kind === 'ref' && n.ref;
 					const ref = n.ref;
 					const refName = n.kind === 'head' ? 'HEAD' : ref?.type === 'tag' ? `refs/tags/${ref.shortName}` : ref?.shortName;
+					const multiSelected = !!refName && multi.length > 1 && multi.includes(refName);
+					const remoteName = n.kind === 'folder' && n.depth === 1 && n.key.startsWith('remote/') ? n.key.slice(7) : undefined;
 					const ctx = isRef || n.kind === 'head'
 						? JSON.stringify({
 							webviewSection: 'branch',
@@ -142,19 +163,26 @@ export function BranchesPane(props: {
 							isRemote: ref?.type === 'remote',
 							isTag: ref?.type === 'tag',
 							hasUpstream: !!ref?.upstream,
+							multipleRefs: multiSelected,
+							selectedRefs: multiSelected ? multi.map((m) => ({ ref: m.replace(/^refs\/tags\//, ''), refType: m.startsWith('refs/tags/') ? 'tag' : props.refs.refs.find((r) => r.shortName === m && r.type !== 'tag')?.type ?? 'head' })) : undefined,
 							preventDefaultContextMenuItems: true,
 						})
-						: undefined;
+						: remoteName
+							? JSON.stringify({ webviewSection: 'remote', logId: props.logId, remote: remoteName, preventDefaultContextMenuItems: true })
+							: undefined;
 					return (
 						<div
 							key={n.key}
-							class={`jg-row${props.selected && refName === props.selected ? ' selected' : ''}${n.kind === 'section' ? ' section' : ''}`}
+							class={`jg-row${(props.selected && refName === props.selected) || multiSelected ? ' selected' : ''}${n.kind === 'section' ? ' section' : ''}`}
 							style={{ paddingLeft: `${4 + n.depth * 14}px` }}
 							data-vscode-context={ctx}
-							onClick={() => {
+							onClick={(e) => {
 								if (n.kind === 'section' || n.kind === 'folder') {
 									toggle(n.key);
+								} else if (refName && (e.metaKey || e.ctrlKey)) {
+									setMulti(multi.includes(refName) ? multi.filter((m) => m !== refName) : [...(multi.length ? multi : props.selected ? [props.selected] : []), refName]);
 								} else if (refName) {
+									setMulti([]);
 									props.onClick(refName);
 								}
 							}}

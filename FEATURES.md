@@ -66,16 +66,16 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 
 | JetBrains | Changeline | Evidence |
 | --- | --- | --- |
-| Commit graph, branch / tag labels, author, date, hash columns | Panel *Git* → Log | U, V, S 03 |
+| Commit graph, branch / tag labels (right-click: the branch or tag actions), author, date, hash columns; keys ←/→ parent / child, ⌘F Go to Hash / Branch / Tag, ⌘L search, F2 edit message, ⌘D show diff | Panel *Git* → Log | U, V, S 03 |
 | Log of all repositories of the workspace (multi-root) with root colors or root names | Repository selector → All Repositories (default with several repositories) | U, V |
-| Branches pane with favorites, groups, incoming/outgoing | Log left pane | V (navigate to a branch), S 03 |
-| Filters: text/hash (regex, case), branch, user, date, paths | Filter bar | I, V (text), H |
+| Branches pane with favorites, groups, incoming/outgoing, Show My Branches, Expand / Collapse All, single-click action (`changeline.log.branchClickAction`), Update / Delete for several selected branches, Edit / Remove Remote | Log left pane | V (navigate to a branch), S 03 |
+| Filters: text/hash (regex, case), branch (with favorite branches and ranges like main..feature), user, date, paths | Filter bar | I, V (text), H |
 | View options as in JetBrains: Show (commit timestamp, tag names, compact references view, references on the left, columns), Highlight (my commits, merge commits, current branch, not cherry-picked commits), Graph Options (sort by commit date / topologically, long edges, show first parent, no merges, collapse / expand linear branches) | View options | U, V |
-| Commit details, changed files tree, merge commit parent selection | Right pane | V, H |
+| Commit details (GPG signature, CI checks of GitHub / GitLab, commit hashes in the message link to the commit), changed files tree, merge commit parent selection | Right pane | V, H |
 | Show Diff Preview next to the changed files | Log toolbar | V |
 | Commit context menu (cherry-pick, revert through the commit with a generated message and mainline choice for merges, reset, undo with Select Target Changelist, edit message, fixup, squash into, squash commits, drop, interactive rebase from here, push up to here, new branch / tag, checkout revision, show repository at revision, compare with local, create patch, copy revision, go to parent / child, open in browser) | Right-click on a commit; dialogs open as overlay in the log | I (operations), E, V (menu context of the rows, edit message overlay, reset quick pick), H, S 14 |
-| Changed file context menu (show diff, compare with local, compare before with local, edit source, open repository version, revert / cherry-pick selected changes, history up to here, Get, annotate revision, open in browser) | Right-click on a file | E |
-| New Log tab | Log toolbar (+), branch → Show in New Log Tab | E |
+| Changed file context menu for one or several files (show diff, show diff in a new window, compare with local, compare before with local, create patch, extract selected changes to a separate commit, drop selected changes, edit source, open repository version, revert / cherry-pick selected changes, history up to here, Get, annotate revision, open in browser) | Right-click on a file | E |
+| New Log tab, Open External Git Repository Log | Log toolbar (+), branch → Show in New Log Tab, command | E |
 | Console | *Show Git Console* | E |
 
 ## Branches, remotes, history
@@ -120,7 +120,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 
 ## Platforms
 
-All suites run in GitHub Actions on every push (`.github/workflows/ci.yml`): 88 unit and integration tests (including the two checks against the real GitHub and GitLab APIs and the completeness check of the German translation), 33 end-to-end tests through commands, 23 end-to-end tests in the real UI and 2 end-to-end tests with the German display language. The end-to-end tests run with an isolated Git configuration (`GIT_CONFIG_GLOBAL`) and lay VS Code out at a fixed 1280 × 800, so the machine's settings and screen cannot change the results.
+All suites run in GitHub Actions on every push (`.github/workflows/ci.yml`): 88 unit and integration tests (including the two checks against the real GitHub and GitLab APIs and the completeness check of the German translation), 34 end-to-end tests through commands, 23 end-to-end tests in the real UI and 2 end-to-end tests with the German display language. The end-to-end tests run with an isolated Git configuration (`GIT_CONFIG_GLOBAL`) and lay VS Code out at a fixed 1280 × 800, so the machine's settings and screen cannot change the results.
 
 - **Windows (windows-latest):** all suites pass (2026-10-26). The SSH passphrase test is skipped there, because it starts `ssh-agent` on a Unix socket. The path logic (drive letter case, backslashes against git's forward slashes, UNC paths, named pipe for askpass, script paths for Git for Windows' `sh`) is additionally unit-tested with `path.win32` on every platform. Day-to-day use on a Windows desktop has not happened yet.
 - **macOS (macos-latest and locally):** all suites pass locally (2026-11-26), plus the screenshot run.

@@ -168,7 +168,7 @@ export class LogController implements vscode.Disposable {
 		};
 	}
 
-	private refsPayload(repo: Repository) {
+	private async refsPayload(repo: Repository) {
 		const st = repo.state;
 		const all = this.allRepos ? services().repos.repositories : [repo];
 		const seen = new Set<string>();
@@ -180,12 +180,21 @@ export class LogController implements vscode.Disposable {
 				return fresh;
 			}),
 		);
+		const email = (await repo.getUser().catch(() => ({ email: undefined }))).email?.toLowerCase();
+		const authors = email ? (await repo.run(['for-each-ref', '--format=%(refname:short)%00%(authoremail)', 'refs/heads', 'refs/remotes']).catch(() => undefined))?.stdout ?? '' : '';
+		const mine = authors
+			.split('\n')
+			.map((l) => l.split('\0'))
+			.filter(([, mail]) => mail && mail.replace(/[<>]/g, '').toLowerCase() === email)
+			.map(([name]) => name);
 		return {
 			refs,
 			head: st.head,
 			branch: st.branch,
 			detached: st.detached,
 			favorites: favoriteBranches(repo),
+			mine,
+			clickAction: config<'navigate' | 'filter'>('log.branchClickAction', 'navigate'),
 		};
 	}
 
@@ -233,7 +242,7 @@ export class LogController implements vscode.Disposable {
 					scope: this.scope,
 					...this.reposInfo(),
 					user,
-					...(repo ? this.refsPayload(repo) : { refs: [] }),
+					...(repo ? await this.refsPayload(repo) : { refs: [] }),
 					settings: {
 						dateFormat: config('log.dateFormat', 'relative'),
 						pageSize: config('log.pageSize', 1000),
@@ -243,11 +252,11 @@ export class LogController implements vscode.Disposable {
 					issueRules: await issueRules(repo),
 				};
 			},
-			refs: () => {
+			refs: async () => {
 				const repo = this.repo;
 				return repo ? this.refsPayload(repo) : { refs: [] };
 			},
-			setRepo: (p: { root: string }) => {
+			setRepo: async (p: { root: string }) => {
 				this.repoRoot = p.root;
 				const repo = this.repo;
 				if (repo && !this.allRepos) {
@@ -310,6 +319,27 @@ export class LogController implements vscode.Disposable {
 						: await repo.getCommitFiles(newest.hash, []);
 				}
 				return { commits, files, root: repo.root };
+			},
+			verify: async (p: { hash: string; root?: string }) => {
+				const repo = this.repoFor(p.root);
+				if (!repo) {
+					return {};
+				}
+				const sig = (await repo.run(['log', '-1', '--format=%G?%x00%GS', p.hash]).catch(() => undefined))?.stdout.trim().split('\0');
+				let checks: { state: string; total?: number; url?: string } | undefined;
+				if (config('log.showChecks', true)) {
+					const { hostingFor } = await import('../hosting/service');
+					const hosting = await hostingFor(repo, false).catch(() => undefined);
+					checks = hosting ? await hosting.provider.commitChecks(p.hash).catch(() => undefined) : undefined;
+				}
+				return { signature: sig && sig[0] ? { status: sig[0], signer: sig[1] ?? '' } : undefined, checks };
+			},
+			selectHash: async (p: { hash: string; root?: string }) => {
+				const repo = this.repoFor(p.root);
+				const hash = repo && (await repo.revParse(`${p.hash}^{commit}`).catch(() => undefined));
+				if (hash) {
+					this.selectCommit(hash);
+				}
 			},
 			containing: async (p: { hash: string; root?: string }) => {
 				const repo = this.repoFor(p.root);
@@ -411,7 +441,40 @@ export class LogController implements vscode.Disposable {
 			focus: () => {
 				LogController.lastFocused = this;
 			},
+			goTo: () => this.goToReference(),
 		};
+	}
+
+	/** JetBrains' "Go to Hash/Branch/Tag" (⌘F in the log): a branch, tag or typed hash, selected in the log. */
+	private async goToReference(): Promise<void> {
+		const repo = this.repo;
+		if (!repo) {
+			return;
+		}
+		const refs = await repo.getRefs();
+		const qp = vscode.window.createQuickPick<vscode.QuickPickItem & { ref?: string }>();
+		qp.title = vscode.l10n.t('Go to Hash / Branch / Tag');
+		qp.placeholder = vscode.l10n.t('Enter a hash or the name of a branch or tag');
+		const base = refs.map((r) => ({ label: `${r.type === 'tag' ? '$(tag)' : r.type === 'remote' ? '$(cloud)' : '$(git-branch)'} ${r.shortName}`, ref: r.type === 'tag' ? `refs/tags/${r.shortName}` : r.shortName }));
+		qp.items = base;
+		qp.onDidChangeValue((v) => {
+			qp.items = /^[0-9a-f]{4,40}$/i.test(v.trim()) ? [{ label: `$(git-commit) ${v.trim()}`, ref: v.trim(), alwaysShow: true }, ...base] : base;
+		});
+		const picked = await new Promise<string | undefined>((resolve) => {
+			qp.onDidAccept(() => {
+				resolve(qp.selectedItems[0]?.ref ?? (qp.value.trim() || undefined));
+				qp.hide();
+			});
+			qp.onDidHide(() => resolve(undefined));
+			qp.show();
+		});
+		qp.dispose();
+		const hash = picked && (await repo.revParse(`${picked}^{commit}`).catch(() => undefined));
+		if (hash) {
+			this.selectCommit(hash);
+		} else if (picked) {
+			void vscode.window.showWarningMessage(vscode.l10n.t('Cannot find {0} in {1}.', picked, repo.name));
+		}
 	}
 
 	private async pickBranches(current: string[]): Promise<string[] | undefined> {
@@ -420,8 +483,10 @@ export class LogController implements vscode.Disposable {
 			return undefined;
 		}
 		const refs = repo.refs;
-		const items: (vscode.QuickPickItem & { ref?: string })[] = [
+		const favorites = favoriteBranches(repo).filter((f) => refs.some((r) => r.shortName === f));
+		const items: (vscode.QuickPickItem & { ref?: string; refs?: string[] })[] = [
 			{ label: 'HEAD', description: vscode.l10n.t('Current branch'), ref: 'HEAD', picked: current.includes('HEAD') },
+			...(favorites.length ? [{ label: vscode.l10n.t('Favorite branches'), description: favorites.join(', '), refs: favorites, iconPath: new vscode.ThemeIcon('star-full') }] : []),
 			{ label: vscode.l10n.t('Local'), kind: vscode.QuickPickItemKind.Separator },
 			...refs.filter((r) => r.type === 'head').map((r) => ({ label: r.shortName, description: r.current ? 'current' : undefined, ref: r.shortName, picked: current.includes(r.shortName), iconPath: new vscode.ThemeIcon('git-branch') })),
 			{ label: vscode.l10n.t('Remote'), kind: vscode.QuickPickItemKind.Separator },
@@ -429,11 +494,32 @@ export class LogController implements vscode.Disposable {
 			{ label: vscode.l10n.t('Tags'), kind: vscode.QuickPickItemKind.Separator },
 			...refs.filter((r) => r.type === 'tag').map((r) => ({ label: r.shortName, ref: `refs/tags/${r.shortName}`, picked: current.includes(`refs/tags/${r.shortName}`), iconPath: new vscode.ThemeIcon('tag') })),
 		];
-		const picked = await vscode.window.showQuickPick(items, { canPickMany: true, placeHolder: vscode.l10n.t('Filter log by branches (none selected = all)'), matchOnDescription: true });
+		const qp = vscode.window.createQuickPick<(typeof items)[number]>();
+		qp.canSelectMany = true;
+		qp.matchOnDescription = true;
+		qp.placeholder = vscode.l10n.t('Filter log by branches (none selected = all); type a range like main..feature');
+		const typedRanges = current.filter((c) => c.includes('..')).map((c) => ({ label: c, description: vscode.l10n.t('range'), ref: c, picked: true }));
+		qp.items = [...typedRanges, ...items];
+		qp.selectedItems = qp.items.filter((i) => i.picked);
+		qp.onDidChangeValue((v) => {
+			const typed = v.trim();
+			const selected = qp.selectedItems;
+			qp.items = typed && !items.some((i) => i.ref === typed) ? [{ label: typed, description: typed.includes('..') ? vscode.l10n.t('range') : vscode.l10n.t('revision'), ref: typed, alwaysShow: true }, ...typedRanges, ...items] : [...typedRanges, ...items];
+			qp.selectedItems = qp.items.filter((i) => selected.some((s) => s.ref === i.ref && s.label === i.label));
+		});
+		const picked = await new Promise<readonly (typeof items)[number][] | undefined>((resolve) => {
+			qp.onDidAccept(() => {
+				resolve(qp.selectedItems);
+				qp.hide();
+			});
+			qp.onDidHide(() => resolve(undefined));
+			qp.show();
+		});
+		qp.dispose();
 		if (!picked) {
 			return undefined;
 		}
-		return picked.filter((p) => p.ref).map((p) => p.ref!);
+		return [...new Set(picked.flatMap((p) => p.refs ?? (p.ref ? [p.ref] : [])))];
 	}
 
 	private async pickUsers(current: string[], authors: string[]): Promise<string[] | undefined> {

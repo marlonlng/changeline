@@ -112,6 +112,8 @@ export interface HostingProvider {
 	currentUser(): Promise<PrUser>;
 	/** Names or patterns of the branches the hosting service protects, for "Load branch protection rules". */
 	protectedBranches(): Promise<string[]>;
+	/** CI status of a commit (GitHub checks and statuses, GitLab pipelines), shown in the commit details of the log. */
+	commitChecks(sha: string): Promise<{ state: 'success' | 'failure' | 'pending' | 'none'; total?: number; url?: string }>;
 	list(state: PrState | 'all'): Promise<PullRequest[]>;
 	details(n: number): Promise<PrDetails>;
 	create(params: CreatePrParams): Promise<PullRequest>;

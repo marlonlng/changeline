@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { FileTree, IconButton, useSplitter } from '../common/components';
+import { FileTree, Icon, IconButton, useSplitter } from '../common/components';
 import { fullDate } from '../common/format';
 import { call, getState, patchState } from '../common/rpc';
 import type { Details } from './types';
@@ -8,19 +8,28 @@ import type { FileChange } from '../../src/shared/types';
 import { plural, t, tx } from '../common/l10n';
 
 /** Text with issue references as links to the tracker. */
-export function IssueText({ text, rules }: { text: string; rules?: IssueRule[] }) {
-	if (!rules?.length) {
-		return <>{text}</>;
-	}
+export function IssueText({ text, rules, onHash }: { text: string; rules?: IssueRule[]; onHash?: (hash: string) => void }) {
+	const hashes = (s: string) =>
+		onHash
+			? s.split(/\b([0-9a-f]{7,40})\b/).map((part, i) =>
+					i % 2 ? (
+						<a class="jg-link mono" title={t('Go to commit {0}', part)} onClick={() => onHash(part)}>
+							{part}
+						</a>
+					) : (
+						part
+					),
+				)
+			: s;
 	return (
 		<>
-			{linkIssues(text, rules).map((p) =>
+			{(rules?.length ? linkIssues(text, rules) : [{ text, url: undefined }]).map((p) =>
 				p.url ? (
 					<a class="jg-link issue-link" title={p.url} onClick={() => call('openUrl', { url: p.url })}>
 						{p.text}
 					</a>
 				) : (
-					p.text
+					hashes(p.text)
 				),
 			)}
 		</>
@@ -31,6 +40,17 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 	const [groupByDir, setGroupByDir] = useState<boolean>(getState<{ detailsGroup: boolean }>().detailsGroup ?? true);
 	const [selected, setSelected] = useState<string[]>([]);
 	const [containing, setContaining] = useState<{ branches: string[]; tags: string[] } | 'loading' | undefined>(undefined);
+	const [verified, setVerified] = useState<{ hash: string; signature?: { status: string; signer: string }; checks?: { state: string; total?: number; url?: string } } | undefined>(undefined);
+	const singleHash = props.details?.commits.length === 1 ? props.details.commits[0].hash : undefined;
+	useEffect(() => {
+		setVerified(undefined);
+		if (singleHash) {
+			call<{ signature?: { status: string; signer: string }; checks?: { state: string; total?: number; url?: string } }>('verify', { hash: singleHash, root: props.details?.root }).then(
+				(v) => setVerified({ hash: singleHash, ...v }),
+				() => undefined,
+			);
+		}
+	}, [singleHash]);
 	const [messageHeight, onSplit] = useSplitter('details-message', 140, { vertical: true, invert: true, min: 40 });
 	const d = props.details;
 	const single = d && d.commits.length === 1 ? d.commits[0] : undefined;
@@ -82,7 +102,17 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 						props.onFileSelect?.(paths.length === 1 ? d.files.find((f) => f.path === paths[0]) : undefined);
 					}}
 					onOpen={(f) => call('openDiff', { hashes, path: f.path, files: d.files, parentIndex: props.parentIndex, root: d.root })}
-					context={(f) => ({ webviewSection: 'logFile', logId: props.logId, path: f.path, origPath: f.origPath, status: f.status, hash: d.commits[0].hash, multiple: d.commits.length > 1 })}
+					context={(f) => ({
+						webviewSection: 'logFile',
+						logId: props.logId,
+						path: f.path,
+						origPath: f.origPath,
+						status: f.status,
+						hash: d.commits[0].hash,
+						multiple: d.commits.length > 1,
+						files: selected.length > 1 && selected.includes(f.path) ? d.files.filter((x) => selected.includes(x.path)).map((x) => ({ path: x.path, origPath: x.origPath, status: x.status })) : undefined,
+						multipleFiles: selected.length > 1 && selected.includes(f.path),
+					})}
 					emptyText={t('No changes')}
 				/>
 			</div>
@@ -91,11 +121,11 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 				{single ? (
 					<div class="commit-info">
 						<div class="subject">
-							<IssueText text={single.subject} rules={props.issueRules} />
+							<IssueText text={single.subject} rules={props.issueRules} onHash={(h) => void call('selectHash', { hash: h, root: d.root })} />
 						</div>
 						{single.body.split('\n').slice(1).join('\n').trim() && (
 							<pre class="body">
-								<IssueText text={single.body.split('\n').slice(1).join('\n').trim()} rules={props.issueRules} />
+								<IssueText text={single.body.split('\n').slice(1).join('\n').trim()} rules={props.issueRules} onHash={(h) => void call('selectHash', { hash: h, root: d.root })} />
 							</pre>
 						)}
 						<div class="meta">
@@ -107,6 +137,30 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 						{(single.committer !== single.author || single.commitDate !== single.authorDate) && (
 							<div class="meta jg-muted">
 								{t('committed by {0} on {1}', single.committer, fullDate(single.commitDate))}
+							</div>
+						)}
+						{verified?.hash === single.hash && verified.signature && verified.signature.status !== 'N' && (
+							<div class={`meta signature sig-${verified.signature.status}`}>
+								<Icon name={verified.signature.status === 'G' ? 'verified-filled' : verified.signature.status === 'N' ? 'unverified' : 'warning'} />{' '}
+								{verified.signature.status === 'G'
+									? t('Signed by {0}', verified.signature.signer || '?')
+									: verified.signature.status === 'U'
+										? t('Signed by {0} (untrusted key)', verified.signature.signer || '?')
+										: verified.signature.status === 'B'
+											? t('Bad signature')
+											: t('Signature cannot be verified ({0})', verified.signature.status)}
+							</div>
+						)}
+						{verified?.hash === single.hash && verified.checks && verified.checks.state !== 'none' && (
+							<div class={`meta checks checks-${verified.checks.state}`}>
+								<Icon name={verified.checks.state === 'success' ? 'pass-filled' : verified.checks.state === 'failure' ? 'error' : 'clock'} />{' '}
+								{verified.checks.url ? (
+									<a class="jg-link" onClick={() => call('openUrl', { url: verified.checks!.url })}>
+										{checksText(verified.checks)}
+									</a>
+								) : (
+									checksText(verified.checks)
+								)}
 							</div>
 						)}
 						{single.parents.length > 0 && (
@@ -155,4 +209,9 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 			</div>
 		</div>
 	);
+}
+
+function checksText(c: { state: string; total?: number }): string {
+	const n = c.total ? ` (${c.total})` : '';
+	return c.state === 'success' ? t('Checks passed{0}', n) : c.state === 'failure' ? t('Checks failed{0}', n) : t('Checks running{0}', n);
 }

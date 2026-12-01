@@ -517,3 +517,25 @@ body {
 	color: var(--jg-muted);
 }
 
+
+.commit-info .meta.signature,
+.commit-info .meta.checks {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.commit-info .sig-G,
+.commit-info .checks-success {
+	color: var(--jg-added);
+}
+
+.commit-info .sig-B,
+.commit-info .checks-failure {
+	color: var(--jg-deleted, var(--vscode-errorForeground));
+}
+
+.commit-info .sig-N,
+.commit-info .checks-pending {
+	color: var(--jg-muted);
+}

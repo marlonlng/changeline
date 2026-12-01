@@ -196,7 +196,24 @@ export class RepositoryManager implements vscode.Disposable {
 	}
 
 	getByRoot(root: string): Repository | undefined {
-		return this.repos.find((r) => r.root === root);
+		return this.repos.find((r) => r.root === root) ?? this.external.get(root);
+	}
+
+	private readonly external = new Map<string, Repository>();
+
+	/** A repository outside the workspace for JetBrains' "Open External Git Repository Log"; it is not added to Local Changes. */
+	async openExternal(dir: string): Promise<Repository | undefined> {
+		const repo = await Repository.open(this.git, dir);
+		if (!repo) {
+			return undefined;
+		}
+		const known = this.getByRoot(repo.root);
+		if (known) {
+			return known;
+		}
+		this.external.set(repo.root, repo);
+		await repo.refresh();
+		return repo;
 	}
 
 	/** Repository of the active editor, the last used one, or the first. */

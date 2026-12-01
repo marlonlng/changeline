@@ -98,6 +98,13 @@ export class GitHubProvider implements HostingProvider {
 		return user(await this.call<any>('/user'));
 	}
 
+	async commitChecks(sha: string): Promise<{ state: 'success' | 'failure' | 'pending' | 'none'; total?: number; url?: string }> {
+		const [runs, status] = await Promise.all([this.call<any>(`${this.base}/commits/${sha}/check-runs?per_page=100`).catch(() => ({ check_runs: [] })), this.call<any>(`${this.base}/commits/${sha}/status`).catch(() => ({ statuses: [] }))]);
+		const results: string[] = [...(runs.check_runs ?? []).map((r: any) => (r.status !== 'completed' ? 'pending' : ['success', 'neutral', 'skipped'].includes(r.conclusion) ? 'success' : 'failure')), ...(status.statuses ?? []).map((s: any) => (s.state === 'success' ? 'success' : s.state === 'pending' ? 'pending' : 'failure'))];
+		const state = !results.length ? 'none' : results.includes('failure') ? 'failure' : results.includes('pending') ? 'pending' : 'success';
+		return { state, total: results.length || undefined, url: `${this.webUrl}/commit/${sha}` };
+	}
+
 	async protectedBranches(): Promise<string[]> {
 		return (await this.call<any[]>(`${this.base}/branches?protected=true&per_page=100`)).map((b) => String(b.name));
 	}

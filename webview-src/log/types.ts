@@ -30,6 +30,8 @@ export interface RefsPayload {
 	branch?: string;
 	detached?: boolean;
 	favorites?: string[];
+	mine?: string[];
+	clickAction?: 'navigate' | 'filter';
 }
 
 export interface InitData extends RefsPayload {
@@ -52,4 +54,5 @@ export interface RefLabel {
 	text: string;
 	kind: 'head' | 'local' | 'remote' | 'tag' | 'current';
 	title: string;
+	ref?: RefInfo;
 }

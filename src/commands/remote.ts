@@ -246,6 +246,38 @@ export async function pullDialog(repo: Repository): Promise<void> {
 	await handleOutcome(repo, outcome, vscode.l10n.t('Pulled {0}/{1}', remote, branch));
 }
 
+/** Edit Remote dialog (name and URL), from Manage Remotes and the remote nodes of the log's branches pane. */
+export async function editRemote(repo: Repository, remoteName: string): Promise<void> {
+	const r = (await repo.getRemotes()).find((x) => x.name === remoteName);
+	if (!r) {
+		return;
+	}
+	const result = await showDialog({
+		title: vscode.l10n.t('Edit Remote'),
+		fields: [
+			{ id: 'name', type: 'text', label: vscode.l10n.t('Name:'), value: r.name, required: true },
+			{ id: 'url', type: 'text', label: vscode.l10n.t('URL:'), value: r.fetchUrl ?? '', required: true, focus: true },
+		],
+		okLabel: vscode.l10n.t('Save'),
+	});
+	if (result) {
+		const name = String(result.values.name).trim();
+		if (name !== r.name) {
+			await repo.renameRemote(r.name, name);
+		}
+		if (String(result.values.url).trim() !== r.fetchUrl) {
+			await repo.setRemoteUrl(name, String(result.values.url).trim());
+		}
+	}
+}
+
+export async function removeRemote(repo: Repository, remoteName: string): Promise<void> {
+	const choice = await vscode.window.showWarningMessage(vscode.l10n.t('Remove remote \'{0}\'?', remoteName), { modal: true }, vscode.l10n.t('Remove'));
+	if (choice) {
+		await repo.removeRemote(remoteName);
+	}
+}
+
 export async function manageRemotes(repo: Repository): Promise<void> {
 	for (;;) {
 		const remotes = await repo.getRemotes();
@@ -288,29 +320,9 @@ export async function manageRemotes(repo: Repository): Promise<void> {
 					await repo.addRemote(String(result.values.name).trim(), String(result.values.url).trim());
 				}
 			} else if (action.type === 'remove' && action.remote) {
-				const choice = await vscode.window.showWarningMessage(vscode.l10n.t('Remove remote \'{0}\'?', action.remote), { modal: true }, vscode.l10n.t('Remove'));
-				if (choice) {
-					await repo.removeRemote(action.remote);
-				}
+				await removeRemote(repo, action.remote);
 			} else if (action.type === 'edit' && action.remote) {
-				const r = remotes.find((x) => x.name === action.remote)!;
-				const result = await showDialog({
-					title: vscode.l10n.t('Edit Remote'),
-					fields: [
-						{ id: 'name', type: 'text', label: vscode.l10n.t('Name:'), value: r.name, required: true },
-						{ id: 'url', type: 'text', label: vscode.l10n.t('URL:'), value: r.fetchUrl ?? '', required: true, focus: true },
-					],
-					okLabel: vscode.l10n.t('Save'),
-				});
-				if (result) {
-					const name = String(result.values.name).trim();
-					if (name !== r.name) {
-						await repo.renameRemote(r.name, name);
-					}
-					if (String(result.values.url).trim() !== r.fetchUrl) {
-						await repo.setRemoteUrl(name, String(result.values.url).trim());
-					}
-				}
+				await editRemote(repo, action.remote);
 			}
 		} catch (e) {
 			await showError(e);
@@ -448,6 +460,18 @@ export function registerRemoteCommands(ctx: CommandContext): void {
 		}
 	});
 	ctx.register('changeline.clone', cloneRepository);
+	ctx.register('changeline.logRemote.edit', async (arg: { logId: string; remote: string }) => {
+		const repo = await resolveRepo(arg);
+		if (repo) {
+			await editRemote(repo, arg.remote);
+		}
+	});
+	ctx.register('changeline.logRemote.remove', async (arg: { logId: string; remote: string }) => {
+		const repo = await resolveRepo(arg);
+		if (repo) {
+			await removeRemote(repo, arg.remote);
+		}
+	});
 	ctx.register('changeline.configureGpgKey', async (arg?: unknown) => {
 		const repo = await resolveRepo(arg);
 		if (!repo) {

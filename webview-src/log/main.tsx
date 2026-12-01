@@ -66,15 +66,15 @@ function buildLabels(p: RefsPayload): Map<string, RefLabel[]> {
 				consumed.add(u.shortName);
 			}
 		}
-		add(h.hash, { text, kind: h.current ? 'current' : 'local', title }, h.current);
+		add(h.hash, { text, kind: h.current ? 'current' : 'local', title, ref: h }, h.current);
 	}
 	for (const r of remotes.values()) {
 		if (!consumed.has(r.shortName)) {
-			add(r.hash, { text: r.shortName, kind: 'remote', title: t('Remote branch {0}', r.shortName) });
+			add(r.hash, { text: r.shortName, kind: 'remote', title: t('Remote branch {0}', r.shortName), ref: r });
 		}
 	}
 	for (const item of p.refs.filter((r) => r.type === 'tag')) {
-		add(item.hash, { text: item.shortName, kind: 'tag', title: t('Tag {0}', item.shortName) });
+		add(item.hash, { text: item.shortName, kind: 'tag', title: t('Tag {0}', item.shortName), ref: item });
 	}
 	if (p.detached && p.head) {
 		add(p.head, { text: 'HEAD', kind: 'head', title: t('Detached HEAD') }, true);
@@ -170,6 +170,22 @@ function App() {
 	const [previewLoading, setPreviewLoading] = useState(false);
 	const tableRef = useRef<HTMLDivElement>(null);
 	const rootRef = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => {
+			if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) {
+				return;
+			}
+			if (e.key === 'f') {
+				e.preventDefault();
+				void call('goTo');
+			} else if (e.key === 'l') {
+				e.preventDefault();
+				rootRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+			}
+		};
+		window.addEventListener('keydown', onKey);
+		return () => window.removeEventListener('keydown', onKey);
+	}, []);
 	const [totalWidth, setTotalWidth] = useState(window.innerWidth);
 	const [scrollTop, setScrollTop] = useState(0);
 	const [viewport, setViewport] = useState(400);
@@ -458,6 +474,25 @@ function App() {
 					select(commits.map((c) => c.hash));
 				}
 				return;
+			case 'ArrowLeft':
+			case 'ArrowRight':
+				if (selected.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+					e.preventDefault();
+					void call('command', { command: e.key === 'ArrowLeft' ? 'changeline.log.goToParent' : 'changeline.log.goToChild', args: [{ logId: init?.id, hash: selected[0] }] });
+				}
+				return;
+			case 'F2':
+				if (selected.length === 1) {
+					e.preventDefault();
+					void call('command', { command: 'changeline.log.editMessage', args: [{ logId: init?.id, hash: selected[0] }] });
+				}
+				return;
+			case 'd':
+				if ((e.metaKey || e.ctrlKey) && selected.length) {
+					e.preventDefault();
+					void call('command', { command: 'changeline.log.showDiff', args: [{ logId: init?.id, hash: selected[0] }] });
+				}
+				return;
 			default:
 				return;
 		}
@@ -545,8 +580,22 @@ function App() {
 			<span class={`labels${opts.compactRefs ? ' compact' : ''}${opts.refsLeft ? ' left' : ''}`}>
 				{rowLabels.map((l) => {
 					const named = l.kind === 'tag' ? opts.tagNames && !opts.compactRefs : !opts.compactRefs || l.kind === 'current' || l.kind === 'head';
+					const ctx = l.ref
+						? JSON.stringify({
+								webviewSection: 'branch',
+								logId: init.id,
+								ref: l.ref.shortName,
+								refType: l.ref.type,
+								isCurrent: !!l.ref.current,
+								isLocal: l.ref.type === 'head',
+								isRemote: l.ref.type === 'remote',
+								isTag: l.ref.type === 'tag',
+								hasUpstream: !!l.ref.upstream,
+								preventDefaultContextMenuItems: true,
+							})
+						: undefined;
 					return (
-						<span class={`ref-label ${l.kind}${named ? '' : ' icon-only'}`} title={l.title}>
+						<span class={`ref-label ${l.kind}${named ? '' : ' icon-only'}`} title={l.title} data-vscode-context={ctx}>
 							<Icon name={l.kind === 'tag' ? 'tag' : l.kind === 'head' ? 'target' : 'git-branch'} />
 							{named && l.text}
 						</span>
@@ -565,8 +614,8 @@ function App() {
 								refs={refs}
 								logId={init.id}
 								selected={filters.branches?.length === 1 ? filters.branches[0] : undefined}
-								onClick={(ref) => void navigateTo(ref)}
-								onDoubleClick={(ref) => applyFilters({ branches: [ref] })}
+								onClick={(ref) => (refs.clickAction === 'filter' ? applyFilters({ branches: [ref] }) : void navigateTo(ref))}
+								onDoubleClick={(ref) => (refs.clickAction === 'filter' ? void navigateTo(ref) : applyFilters({ branches: [ref] }))}
 								onCommand={(command, args) => void call('command', { command, args })}
 							/>
 						</div>

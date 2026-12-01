@@ -529,6 +529,50 @@ test('branches and remotes: rename with unset upstream, tag at a commit, update 
 	}
 });
 
+test('log changed files: drop selected changes and extract selected changes to a separate commit', async () => {
+	const repo = mainRepo();
+	await vscode.commands.executeCommand('changeline.showLog');
+	const c = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+	c.setSelection([]);
+	fs.writeFileSync(repo.absolutePath('x1.txt'), 'x1\n');
+	fs.writeFileSync(repo.absolutePath('y1.txt'), 'y1\n');
+	await repo.stage(['x1.txt', 'y1.txt']);
+	await repo.commit({ message: 'two files' });
+	const two = (await repo.revParse('HEAD'))!;
+	await commitFile('after.txt', 'after\n', 'after two files');
+	const w = vscode.window as any;
+	const inputBox = w.showInputBox;
+	w.showInputBox = async () => 'p2 only';
+	const restore = stubWindow({ warning: (_m, items) => items[0], info: () => undefined });
+	try {
+		await vscode.commands.executeCommand('changeline.logFile.dropSelectedChanges', { logId: c.id, hash: two, path: 'y1.txt', status: 'A' });
+		await repo.refresh();
+		assert.equal((await repo.getCommit('HEAD')).subject, 'after two files');
+		assert.equal((await repo.getCommit('HEAD~1')).subject, 'two files');
+		assert.equal(await repo.hasFile('HEAD~1', 'x1.txt'), true);
+		assert.equal(await repo.hasFile('HEAD~1', 'y1.txt'), false, 'the dropped file is gone from the commit');
+		assert.ok(!fs.existsSync(repo.absolutePath('y1.txt')));
+
+		fs.writeFileSync(repo.absolutePath('p1.txt'), 'p1\n');
+		fs.writeFileSync(repo.absolutePath('p2.txt'), 'p2\n');
+		await repo.stage(['p1.txt', 'p2.txt']);
+		await repo.commit({ message: 'pair' });
+		const pair = (await repo.revParse('HEAD'))!;
+		await vscode.commands.executeCommand('changeline.logFile.extractSelectedChanges', { logId: c.id, hash: pair, path: 'p2.txt', status: 'A' });
+		await repo.refresh();
+		assert.equal((await repo.getCommit('HEAD')).subject, 'p2 only', 'the selected changes are in a commit of their own');
+		assert.equal((await repo.getCommit('HEAD~1')).subject, 'pair');
+		assert.equal(await repo.hasFile('HEAD~1', 'p2.txt'), false);
+		assert.equal(await repo.hasFile('HEAD~1', 'p1.txt'), true);
+		assert.equal(await repo.hasFile('HEAD', 'p2.txt'), true);
+		assert.equal(read('p2.txt'), 'p2\n');
+	} finally {
+		restore();
+		w.showInputBox = inputBox;
+		await repo.refresh();
+	}
+});
+
 test('partial changelists: new changes go to the active changelist, edited chunks keep theirs', async () => {
 	const repo = mainRepo();
 	const cl = api._test.services().changelists;

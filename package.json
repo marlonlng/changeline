@@ -196,6 +196,12 @@
 				"icon": "$(output)"
 			},
 			{
+				"command": "changeline.openExternalLog",
+				"title": "%command.openExternalLog%",
+				"category": "Changeline",
+				"icon": "$(folder-library)"
+			},
+			{
 				"command": "changeline.newBranch",
 				"title": "%command.newBranch%",
 				"category": "Changeline",
@@ -375,6 +381,18 @@
 				"title": "%command.configureGpgKey%",
 				"category": "Changeline",
 				"icon": "$(key)"
+			},
+			{
+				"command": "changeline.logRemote.edit",
+				"title": "%command.logRemote.edit%",
+				"category": "Changeline",
+				"icon": "$(edit)"
+			},
+			{
+				"command": "changeline.logRemote.remove",
+				"title": "%command.logRemote.remove%",
+				"category": "Changeline",
+				"icon": "$(trash)"
 			},
 			{
 				"command": "changeline.init",
@@ -937,6 +955,30 @@
 				"icon": "$(git-compare)"
 			},
 			{
+				"command": "changeline.logFile.showDiffNewWindow",
+				"title": "%command.logFile.showDiffNewWindow%",
+				"category": "Changeline Log",
+				"icon": "$(empty-window)"
+			},
+			{
+				"command": "changeline.logFile.createPatch",
+				"title": "%command.logFile.createPatch%",
+				"category": "Changeline Log",
+				"icon": "$(diff)"
+			},
+			{
+				"command": "changeline.logFile.extractSelectedChanges",
+				"title": "%command.logFile.extractSelectedChanges%",
+				"category": "Changeline Log",
+				"icon": "$(split-horizontal)"
+			},
+			{
+				"command": "changeline.logFile.dropSelectedChanges",
+				"title": "%command.logFile.dropSelectedChanges%",
+				"category": "Changeline Log",
+				"icon": "$(trash)"
+			},
+			{
 				"command": "changeline.logFile.openRepositoryVersion",
 				"title": "%command.logFile.openRepositoryVersion%",
 				"category": "Changeline Log",
@@ -1185,6 +1227,14 @@
 		],
 		"menus": {
 			"commandPalette": [
+				{
+					"command": "changeline.logRemote.edit",
+					"when": "false"
+				},
+				{
+					"command": "changeline.logRemote.remove",
+					"when": "false"
+				},
 				{
 					"command": "changeline.changes.open",
 					"when": "false"
@@ -1443,6 +1493,22 @@
 				},
 				{
 					"command": "changeline.logFile.compareBeforeWithLocal",
+					"when": "false"
+				},
+				{
+					"command": "changeline.logFile.showDiffNewWindow",
+					"when": "false"
+				},
+				{
+					"command": "changeline.logFile.createPatch",
+					"when": "false"
+				},
+				{
+					"command": "changeline.logFile.extractSelectedChanges",
+					"when": "false"
+				},
+				{
+					"command": "changeline.logFile.dropSelectedChanges",
 					"when": "false"
 				},
 				{
@@ -2169,8 +2235,28 @@
 				},
 				{
 					"command": "changeline.logFile.compareBeforeWithLocal",
-					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'logFile' && status != 'A' && !multiple",
+					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'logFile' && status != 'A' && !multiple && !multipleFiles",
 					"group": "1_diff@3"
+				},
+				{
+					"command": "changeline.logFile.showDiffNewWindow",
+					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'logFile'",
+					"group": "1_diff@4"
+				},
+				{
+					"command": "changeline.logFile.createPatch",
+					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'logFile'",
+					"group": "3_apply@3"
+				},
+				{
+					"command": "changeline.logFile.extractSelectedChanges",
+					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'logFile' && !multiple && !isHistory",
+					"group": "4_edit@1"
+				},
+				{
+					"command": "changeline.logFile.dropSelectedChanges",
+					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'logFile' && !multiple && !isHistory",
+					"group": "4_edit@2"
 				},
 				{
 					"command": "changeline.logFile.editSource",
@@ -2214,57 +2300,57 @@
 				},
 				{
 					"command": "changeline.logBranch.checkout",
-					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !isCurrent",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !isCurrent && !multipleRefs",
 					"group": "1_checkout@1"
 				},
 				{
 					"command": "changeline.logBranch.checkoutUpdate",
-					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !isCurrent && isLocal && hasUpstream",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !isCurrent && isLocal && hasUpstream && !multipleRefs",
 					"group": "1_checkout@1b"
 				},
 				{
 					"command": "changeline.logBranch.worktree",
-					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !isCurrent && !isTag && ref != 'HEAD'",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !isCurrent && !isTag && ref != 'HEAD' && !multipleRefs",
 					"group": "1_checkout@4"
 				},
 				{
 					"command": "changeline.logBranch.newFrom",
-					"when": "webviewId == 'changeline.log' && webviewSection == 'branch'",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !multipleRefs",
 					"group": "1_checkout@2"
 				},
 				{
 					"command": "changeline.logBranch.checkoutRebase",
-					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !isCurrent && !isTag",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !isCurrent && !isTag && !multipleRefs",
 					"group": "1_checkout@3"
 				},
 				{
 					"command": "changeline.logBranch.compare",
-					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !isCurrent",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !isCurrent && !multipleRefs",
 					"group": "2_compare@1"
 				},
 				{
 					"command": "changeline.logBranch.diffWorking",
-					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !isCurrent",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !isCurrent && !multipleRefs",
 					"group": "2_compare@2"
 				},
 				{
 					"command": "changeline.logBranch.rebaseOnto",
-					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !isCurrent",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !isCurrent && !multipleRefs",
 					"group": "3_merge@1"
 				},
 				{
 					"command": "changeline.logBranch.merge",
-					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !isCurrent",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !isCurrent && !multipleRefs",
 					"group": "3_merge@2"
 				},
 				{
 					"command": "changeline.logBranch.pullRebase",
-					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && isRemote",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && isRemote && !multipleRefs",
 					"group": "3_merge@3"
 				},
 				{
 					"command": "changeline.logBranch.pullMerge",
-					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && isRemote",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && isRemote && !multipleRefs",
 					"group": "3_merge@4"
 				},
 				{
@@ -2274,38 +2360,48 @@
 				},
 				{
 					"command": "changeline.logBranch.push",
-					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && (isLocal || ref == 'HEAD')",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && (isLocal || ref == 'HEAD') && !multipleRefs",
 					"group": "4_remote@2"
 				},
 				{
 					"command": "changeline.logBranch.pushTag",
-					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && isTag",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && isTag && !multipleRefs",
 					"group": "4_remote@3"
 				},
 				{
 					"command": "changeline.logBranch.rename",
-					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && isLocal",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && isLocal && !multipleRefs",
 					"group": "5_edit@1"
 				},
 				{
 					"command": "changeline.logBranch.tracking",
-					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && isLocal",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && isLocal && !multipleRefs",
 					"group": "5_edit@2"
 				},
 				{
 					"command": "changeline.logBranch.favorite",
-					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && (isLocal || isRemote)",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && (isLocal || isRemote) && !multipleRefs",
 					"group": "5_edit@3"
 				},
 				{
 					"command": "changeline.logBranch.newLogTab",
-					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && ref != 'HEAD'",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && ref != 'HEAD' && !multipleRefs",
 					"group": "2_compare@3"
 				},
 				{
 					"command": "changeline.logBranch.delete",
 					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !isCurrent",
 					"group": "6_delete@1"
+				},
+				{
+					"command": "changeline.logRemote.edit",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'remote'",
+					"group": "1_remote@1"
+				},
+				{
+					"command": "changeline.logRemote.remove",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'remote'",
+					"group": "1_remote@2"
 				}
 			],
 			"changeline.editorGit": [
@@ -2966,6 +3062,24 @@
 					"type": "boolean",
 					"default": false,
 					"markdownDescription": "%config.merge.autoApplyNonConflicting%"
+				},
+				"changeline.log.branchClickAction": {
+					"type": "string",
+					"default": "navigate",
+					"markdownDescription": "%config.log.branchClickAction%",
+					"enum": [
+						"navigate",
+						"filter"
+					],
+					"enumDescriptions": [
+						"%config.log.branchClickAction.navigate%",
+						"%config.log.branchClickAction.filter%"
+					]
+				},
+				"changeline.log.showChecks": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.log.showChecks%"
 				},
 				"changeline.log.pageSize": {
 					"type": "number",
