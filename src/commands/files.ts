@@ -68,6 +68,18 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 		}
 		await compareTwo(uri, editor.document.uri, editor.document);
 	});
+	ctx.register('changeline.compareDirectories', async (arg?: unknown, args?: unknown[]) => {
+		let dirs = (Array.isArray(args) && args.length ? args : [arg]).map(uriOf).filter((u): u is vscode.Uri => !!u && u.scheme === 'file' && fs.statSync(u.fsPath, { throwIfNoEntry: false })?.isDirectory() === true);
+		while (dirs.length < 2) {
+			const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, title: dirs.length ? vscode.l10n.t('Folder to compare {0} with', basename(dirs[0].fsPath)) : vscode.l10n.t('Compare Directories'), openLabel: vscode.l10n.t('Compare') });
+			if (!picked?.[0]) {
+				return;
+			}
+			dirs = [...dirs, picked[0]];
+		}
+		const { DirDiffPanel } = await import('../webviews/dirDiffPanel');
+		DirDiffPanel.show(dirs[0].fsPath, dirs[1].fsPath);
+	});
 	ctx.register('changeline.blankDiff', async () => {
 		const [left, right] = await Promise.all([vscode.workspace.openTextDocument({ content: '' }), vscode.workspace.openTextDocument({ content: '' })]);
 		await vscode.commands.executeCommand('vscode.diff', left.uri, right.uri, vscode.l10n.t('Blank Diff (paste the texts to compare)'));

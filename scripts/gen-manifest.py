@@ -62,6 +62,7 @@ cmd('changeline.applyPatch', 'Apply Patch...', 'file-add')
 cmd('changeline.compareFiles', 'Compare Files', 'diff')
 cmd('changeline.compareWithEditor', 'Compare File with Editor', 'diff')
 cmd('changeline.blankDiff', 'Open Blank Diff Window', 'diff')
+cmd('changeline.compareDirectories', 'Compare Directories', 'diff')
 cmd('changeline.applyPatchFromClipboard', 'Apply Patch from Clipboard...', 'clippy')
 cmd('changeline.refresh', 'Refresh Repositories', 'refresh')
 cmd('changeline.annotate', 'Annotate with Git Blame', 'person')
@@ -91,6 +92,7 @@ cmd('changeline.changes.editChangelist', 'Edit Changelist...', 'edit')
 cmd('changeline.changes.deleteChangelist', 'Delete Changelist', 'trash')
 cmd('changeline.changes.shelve', 'Shelve Changes...', 'inbox')
 cmd('changeline.changes.shelveSilently', 'Shelve Silently', 'inbox')
+cmd('changeline.changes.compareThreeVersions', 'Compare HEAD, Staged and Local Versions', 'split-horizontal')
 cmd('changeline.changes.addToVcs', 'Add to VCS', 'add')
 cmd('changeline.changes.ignore', 'Add to .gitignore...', 'eye-closed')
 cmd('changeline.changes.delete', 'Delete...', 'trash')
@@ -164,6 +166,7 @@ logfile_cmds = [
     ('compareBeforeWithLocal', 'Compare Before with Local', 'git-compare'),
     ('showDiffNewWindow', 'Show Diff in a New Window', 'empty-window'),
     ('createPatch', 'Create Patch...', 'diff'),
+    ('showThreeSideDiff', 'Show Diff with Both Parents (Three-Side)', 'split-horizontal'),
     ('extractSelectedChanges', 'Extract Selected Changes to Separate Commit...', 'split-horizontal'),
     ('dropSelectedChanges', 'Drop Selected Changes', 'trash'),
     ('openRepositoryVersion', 'Open Repository Version', 'file'),
@@ -290,6 +293,7 @@ menus['view/item/context'] = [
     O(command='changeline.changes.rollback', when=f"{CH} && viewItem =~ /^changeline:(file|dir|changelist)/ && viewItem =~ /group=(changelist|staged|unstaged)|^changeline:changelist/", group='1_commit@2'),
     O(command='changeline.changes.moveToChangelist', when=f"{CH} && viewItem =~ /^changeline:(file|dir)/ && viewItem =~ /group=changelist/", group='1_commit@3'),
     O(command='changeline.changes.stage', when=f"{CH} && viewItem =~ /^changeline:(file|dir|group)/ && viewItem =~ /group=(unstaged|unversioned)/", group='1_commit@4'),
+    O(command='changeline.changes.compareThreeVersions', when=f"{CH} && {FILE} && viewItem =~ /group=(staged|unstaged)/ && changeline.stagingArea", group='2_view@9'),
     O(command='changeline.changes.unstage', when=f"{CH} && viewItem =~ /^changeline:(file|dir|group)/ && viewItem =~ /group=staged/", group='1_commit@5'),
     O(command='changeline.changes.showDiff', when=f"{CH} && {FILE}", group='2_view@1'),
     O(command='changeline.changes.showNativeDiff', when=f"{CH} && {FILE}", group='2_view@2'),
@@ -357,6 +361,7 @@ menus['webview/context'] += [
     O(command='changeline.logFile.compareWithLocal', when=f"{LF} && status != 'D'", group='1_diff@2'),
     O(command='changeline.logFile.compareBeforeWithLocal', when=f"{LF} && status != 'A' && !multiple && !multipleFiles", group='1_diff@3'),
     O(command='changeline.logFile.showDiffNewWindow', when=LF, group='1_diff@4'),
+    O(command='changeline.logFile.showThreeSideDiff', when=f"{LF} && isMergeCommit && !multiple", group='1_diff@5'),
     O(command='changeline.logFile.createPatch', when=LF, group='3_apply@3'),
     O(command='changeline.logFile.extractSelectedChanges', when=f"{LF} && !multiple && !isHistory", group='4_edit@1'),
     O(command='changeline.logFile.dropSelectedChanges', when=f"{LF} && !multiple && !isHistory", group='4_edit@2'),
@@ -422,6 +427,7 @@ menus['explorer/context'] = [
     O(submenu='changeline.explorerGit', when='changeline.hasRepository', group='7_modification@9'),
     O(command='changeline.compareFiles', when='listDoubleSelection && !explorerResourceIsFolder', group='3_compare@9'),
     O(command='changeline.compareWithEditor', when='!listMultiSelection && !explorerResourceIsFolder && activeEditor', group='3_compare@10'),
+    O(command='changeline.compareDirectories', when='explorerResourceIsFolder', group='3_compare@11'),
 ]
 menus['editor/title/context'] = [O(submenu='changeline.editorGit', when='changeline.hasRepository && resourceScheme == file', group='z_changeline@1')]
 AN = 'changeline.annotateActive'

@@ -11,6 +11,7 @@ import type { CommitInfo, FileChange } from '../shared/types';
 import { basename, capitalize, config, plural, remoteWebUrl, shortHash } from '../util';
 import { LogController, LogScope, LogViewProvider } from '../views/logController';
 import { ComparePanel } from '../webviews/comparePanel';
+import { showThreeSide } from '../webviews/mergePanel';
 import { showDialog } from '../webviews/dialogPanel';
 import { renderWebviewHtml, webviewOptions } from '../webviews/host';
 import { PushPanel } from '../webviews/pushPanel';
@@ -717,6 +718,16 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		const tree = (await a.repo.run(['rev-parse', `${c.hash}^{tree}`])).stdout.trim();
 		const second = await commitTree(a.repo, c, tree, first, message.trim());
 		await replaceCommit(a.repo, c, second, vscode.l10n.t('Extracted {0} from {1}', a.files.length === 1 ? a.files[0].path : plural(a.files.length, '{0} file', '{0} files'), shortHash(c.hash)));
+	});
+	ctx.register('changeline.logFile.showThreeSideDiff', async (arg?: LogArg) => {
+		const a = await fileArg(arg);
+		const c = a?.newest;
+		if (!a || !c || c.parents.length < 2) {
+			return;
+		}
+		const read = async (ref: string) => (await a.repo.getContentOrEmpty(ref, a.file.path, { filters: true }))?.toString('utf8') ?? '';
+		const [left, middle, right] = await Promise.all([read(c.parents[0]), read(c.hash), read(c.parents[1])]);
+		await showThreeSide(vscode.l10n.t('{0} in merge {1}', basename(a.file.path), shortHash(c.hash)), a.repo.absolutePath(a.file.path), { text: left, title: vscode.l10n.t('Parent 1 ({0})', shortHash(c.parents[0])) }, { text: middle, title: vscode.l10n.t('Merge result ({0})', shortHash(c.hash)) }, { text: right, title: vscode.l10n.t('Parent 2 ({0})', shortHash(c.parents[1])) });
 	});
 	ctx.register('changeline.logFile.compareBeforeWithLocal', async (arg?: LogArg) => {
 		const a = await fileArg(arg);

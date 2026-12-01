@@ -44,6 +44,7 @@ const builds = [
 			commitMessage: 'webview-src/commitMessage/main.tsx',
 			compare: 'webview-src/compare/main.tsx',
 			pullRequests: 'webview-src/pullRequests/main.tsx',
+			dirDiff: 'webview-src/dirDiff/main.tsx',
 		},
 		outdir: 'dist/webview',
 		platform: 'browser',

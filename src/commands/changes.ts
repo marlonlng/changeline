@@ -306,6 +306,16 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 		await services().shelf.shelve(name, files.map((f) => ({ repo: f.repo, change: f.change })));
 		vscode.window.setStatusBarMessage(vscode.l10n.t('$(inbox) Shelved {0}: {1}', plural(files.length, '{0} file', '{0} files'), name), 4000);
 	});
+	ctx.register('changeline.changes.compareThreeVersions', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
+		const f = sel(node, nodes)[0];
+		if (!f) {
+			return;
+		}
+		const read = async (ref: string) => (await f.repo.getContentOrEmpty(ref, f.change.path, { filters: true }))?.toString('utf8') ?? '';
+		const [head, staged, local] = await Promise.all([read('HEAD'), read(':0'), f.repo.readWorkingFile(f.change.path).then((b) => b?.toString('utf8') ?? '')]);
+		const { showThreeSide } = await import('../webviews/mergePanel');
+		await showThreeSide(vscode.l10n.t('{0}: HEAD, Staged and Local', basename(f.change.path)), f.abs, { text: head, title: 'HEAD' }, { text: staged, title: vscode.l10n.t('Staged') }, { text: local, title: vscode.l10n.t('Local') });
+	});
 	ctx.register('changeline.changes.shelveFiles', async (ids: string[]) => {
 		const wanted = new Set(ids);
 		const files = view.allFiles().filter((f) => wanted.has(f.id) && f.group !== 'unversioned' && f.group !== 'ignored');

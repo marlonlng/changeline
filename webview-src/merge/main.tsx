@@ -19,6 +19,7 @@ interface MergeSettings {
 }
 
 interface MergeData {
+	readonly?: { middleTitle: string };
 	canAi?: boolean;
 	externalMerge?: boolean;
 	settings: MergeSettings;
@@ -521,6 +522,7 @@ function App() {
 				<div class="ta-row">
 					<div class="ln-col">{numbers.join('\n')}</div>
 					<textarea
+						readOnly={!!data.readonly}
 						class="result jg-code"
 						rows={Math.max(1, count)}
 						cols={settings.softWrap ? undefined : Math.max(20, ...text.split('\n').map((l) => l.length + 2))}
@@ -536,7 +538,7 @@ function App() {
 			</div>,
 		);
 		resultLine += count;
-		if (s.left === 'pending') {
+		if (s.left === 'pending' && !data.readonly) {
 			leftActs.push(
 				<div class="acts l" data-acts={i} data-pane="0" key={`al${i}`}>
 					<button class="act" title={t('Accept left change')} onClick={(e) => (e.stopPropagation(), apply(i, 'left'))}>
@@ -548,7 +550,7 @@ function App() {
 				</div>,
 			);
 		}
-		if (s.right === 'pending') {
+		if (s.right === 'pending' && !data.readonly) {
 			rightActs.push(
 				<div class="acts r" data-acts={i} data-pane="2" key={`ar${i}`}>
 					<button class="act ignore" title={t('Ignore right change')} onClick={(e) => (e.stopPropagation(), ignore(i, 'right'))}>
@@ -565,8 +567,10 @@ function App() {
 	return (
 		<div class="merge-view">
 			<div class="jg-toolbar">
+				{data.readonly && <span class="title">{data.title}</span>}
 				<button
 					class="jg-btn"
+					hidden={!!data.readonly}
 					title={t('Apply all non-conflicting changes')}
 					onClick={(e) => {
 						const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -614,13 +618,17 @@ function App() {
 				/>
 				<span class="spacer" />
 				<span class="jg-muted counter">
-					{unresolved.length === 0 ? t('All changes have been processed') : `${plural(unresolved.length, '{0} change left', '{0} changes left')} · ${plural(conflictsLeft, '{0} conflict', '{0} conflicts')}`}
+					{data.readonly
+						? plural(changeIndexes.length, '{0} difference', '{0} differences')
+						: unresolved.length === 0
+							? t('All changes have been processed')
+							: `${plural(unresolved.length, '{0} change left', '{0} changes left')} · ${plural(conflictsLeft, '{0} conflict', '{0} conflicts')}`}
 				</span>
 			</div>
 			<div class="m-titles" style={{ '--lnw': lnw } as any}>
 				<div class="title">{data.leftTitle}</div>
 				<div />
-				<div class="title">{t('Result')}</div>
+				<div class="title">{data.readonly ? data.readonly.middleTitle : t('Result')}</div>
 				<div />
 				<div class="title">{data.rightTitle}</div>
 			</div>
@@ -665,7 +673,7 @@ function App() {
 					<div class="content">{rightRows}</div>
 				</div>
 			</div>
-			<div class="m-footer">
+			<div class="m-footer" hidden={!!data.readonly}>
 				<button class="jg-btn" disabled={busy} onClick={() => submit(data.left)} title={t('Use the left version for the whole file')}>
 					{t('Accept Left')}
 				</button>

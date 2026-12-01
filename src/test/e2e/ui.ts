@@ -235,7 +235,7 @@ test('conflicts dialog and merge window: accept theirs, resolve simple conflicts
 	const start = await counts();
 	assert.deepEqual(start, { changes: 4, conflicts: 2 }, JSON.stringify(start));
 	assert.ok((await m.count('.pane.c .ch')) >= 4);
-	assert.ok((await m.count('.m-body .bands path')) > 0, 'bands connect the changes with the result');
+	await m.waitFor(`document.querySelectorAll('.m-body .bands path').length > 0`, 'bands connect the changes with the result');
 
 	const cur = () => m.eval<string>(`document.querySelector('.pane.c .ch.current')?.dataset.chunk`);
 	const first = await cur();
@@ -519,6 +519,67 @@ test('file history: path column after a rename, Show Diff of two selected revisi
 	await closeAll();
 });
 
+test('compare directories: states, filters and synchronize; three-side diff of a merge commit', async () => {
+	const os = await import('os');
+	const base = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-dirs-'));
+	const a = path.join(base, 'a');
+	const b = path.join(base, 'b');
+	fs.mkdirSync(path.join(a, 'sub'), { recursive: true });
+	fs.mkdirSync(b, { recursive: true });
+	fs.writeFileSync(path.join(a, 'same.txt'), 'x\n');
+	fs.writeFileSync(path.join(b, 'same.txt'), 'x\n');
+	fs.writeFileSync(path.join(a, 'diff.txt'), 'left\n');
+	fs.writeFileSync(path.join(b, 'diff.txt'), 'right\n');
+	fs.writeFileSync(path.join(a, 'sub', 'only-left.txt'), 'l\n');
+	fs.writeFileSync(path.join(b, 'only-right.txt'), 'r\n');
+	try {
+		void vscode.commands.executeCommand('changeline.compareDirectories', vscode.Uri.file(a), [vscode.Uri.file(a), vscode.Uri.file(b)]);
+		const w = await webview('a ↔ b');
+		await w.waitFor(`document.querySelectorAll('.entry').length === 3`, 'equal files hidden by default');
+		assert.deepEqual(await w.eval(`[...document.querySelectorAll('.entry')].map((e) => [...e.classList].find((c) => ['left', 'right', 'different', 'equal'].includes(c)))`), ['different', 'right', 'left']);
+		await w.clickText('.entry', 'only-left.txt');
+		const stub = vscode.window as any;
+		const warn = stub.showWarningMessage;
+		stub.showWarningMessage = async (_m: string, _o: unknown, ...items: string[]) => items[0];
+		try {
+			await w.click('button[title="Synchronize Selected to the Right"]');
+			await waitFor(() => fs.existsSync(path.join(b, 'sub', 'only-left.txt')), 'file copied to the right folder');
+		} finally {
+			stub.showWarningMessage = warn;
+		}
+		await w.waitFor(`document.querySelectorAll('.entry').length === 2`, 'the synchronized file is equal now');
+		await closeAll();
+
+		const r = repo();
+		await r.checkout('main', { newBranch: 'three-ours' });
+		await commitFile('three.txt', 'one\ntwo\nthree\n', 'three base');
+		await r.checkout('three-ours', { newBranch: 'three-br' });
+		await commitFile('three.txt', 'one\ntwo\nTHREE\n', 'three theirs');
+		await r.checkout('three-ours');
+		await commitFile('three.txt', 'ONE\ntwo\nthree\n', 'three ours');
+		await r.merge('three-br');
+		await r.refresh();
+		const merge = (await r.revParse('HEAD'))!;
+		await r.checkout('main');
+		await r.refresh();
+		await vscode.commands.executeCommand('changeline.showLog');
+		const c = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+		c.setSelection([]);
+		void vscode.commands.executeCommand('changeline.logFile.showThreeSideDiff', { logId: c.id, hash: merge, path: 'three.txt', status: 'M' });
+		const m = await webview(/^three\.txt in merge /);
+		await m.waitFor(`[...document.querySelectorAll('.m-titles .title')].map((e) => e.textContent).join('|').includes('Merge result')`, 'three titles');
+		assert.equal(await m.eval(`document.querySelector('.m-footer').hidden`), true, 'read-only, nothing to apply');
+		assert.equal(await m.count('.acts .act'), 0, 'no accept buttons');
+		await m.waitFor(`/2 differences/.test(document.querySelector('.jg-toolbar .counter').textContent)`, 'both parents differ from the result');
+	} finally {
+		await closeAll();
+		await repo().run(['checkout', '-q', 'main']).catch(() => undefined);
+		await repo().run(['branch', '-D', 'three-br', 'three-ours']).catch(() => undefined);
+		await repo().refresh();
+		fs.rmSync(base, { recursive: true, force: true });
+	}
+});
+
 test('log: all repositories in one log with a root column', async () => {
 	const nested = path.join(ws, 'nested-repo');
 	fs.mkdirSync(nested, { recursive: true });
@@ -534,7 +595,9 @@ test('log: all repositories in one log with a root column', async () => {
 		const v = await webview('Log');
 		await v.waitFor(`!!document.querySelector('select.repo-select option[value="*"]')`, 'All Repositories option');
 		await v.select('select.repo-select', '*');
-		await v.waitFor(`[...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent === 'nested repo commit') && [...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent === 'initial commit') && document.querySelectorAll('.commit-row .root-strip').length > 0`, 'commits of both repositories with root colors', 15000);
+		await v.waitFor(`(document.querySelector('.table-body').scrollTop = 0, true) && [...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent === 'nested repo commit') && document.querySelectorAll('.commit-row .root-strip').length > 0`, 'newest commit from the nested repository with root colors', 15000);
+		await v.waitFor(`(document.querySelector('.table-body').scrollTop = document.querySelector('.table-body').scrollHeight, true) && [...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent === 'initial commit')`, 'oldest commit of the main repository', 15000);
+		await v.eval(`document.querySelector('.table-body').scrollTop = 0`);
 		await v.click('button[title="View Options"]');
 		await v.clickText('.jg-menu .item', 'Root Names');
 		await v.waitFor(`[...document.querySelectorAll('.commit-row .td.root')].some((e) => e.textContent === 'nested-repo')`, 'root names column');

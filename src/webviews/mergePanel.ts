@@ -19,6 +19,8 @@ export interface MergeRequest {
 	right: string;
 	leftTitle: string;
 	rightTitle: string;
+	/** Read-only three-side diff (JetBrains' three-side viewer): the middle shows `base` with the changes of both sides. */
+	readonly?: { middleTitle: string };
 	apply(result: string): Promise<void>;
 }
 
@@ -50,18 +52,20 @@ export class MergePanel extends WebviewPanelBase {
 	private applied = false;
 
 	static show(req: MergeRequest): Promise<boolean> {
-		const existing = MergePanel.open.get(req.path);
+		const existing = req.readonly ? undefined : MergePanel.open.get(req.path);
 		if (existing && !existing.isDisposed) {
 			existing.panel.reveal();
 			return existing.done;
 		}
 		const panel = new MergePanel(req);
-		MergePanel.open.set(req.path, panel);
+		if (!req.readonly) {
+			MergePanel.open.set(req.path, panel);
+		}
 		return panel.done;
 	}
 
 	private constructor(private readonly req: MergeRequest) {
-		super(services().context.extensionUri, 'changeline.merge', vscode.l10n.t('Merge: {0}', path.basename(req.path)), 'merge', null, vscode.ViewColumn.Active);
+		super(services().context.extensionUri, 'changeline.merge', req.readonly ? req.title : vscode.l10n.t('Merge: {0}', path.basename(req.path)), 'merge', null, vscode.ViewColumn.Active);
 	}
 
 	protected handlers(): RpcHandlers {
@@ -77,6 +81,7 @@ export class MergePanel extends WebviewPanelBase {
 				right: this.req.right,
 				leftTitle: this.req.leftTitle,
 				rightTitle: this.req.rightTitle,
+				readonly: this.req.readonly,
 			}),
 			aiResolve: async (p: { conflicts: { base: string; left: string; right: string }[] }) => {
 				const model = await pickModel();
@@ -204,4 +209,9 @@ export async function openGitConflictMerge(repo: Repository, conflict: ConflictI
 			await repo.add([conflict.path]);
 		},
 	});
+}
+
+/** JetBrains' three-side viewer: left and right compared with the version in the middle, read-only. */
+export function showThreeSide(title: string, file: string, left: { text: string; title: string }, middle: { text: string; title: string }, right: { text: string; title: string }): Promise<boolean> {
+	return MergePanel.show({ title, path: file, base: middle.text, left: left.text, right: right.text, leftTitle: left.title, rightTitle: right.title, readonly: { middleTitle: middle.title }, apply: async () => undefined });
 }

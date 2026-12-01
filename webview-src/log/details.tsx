@@ -110,6 +110,7 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 						status: f.status,
 						hash: d.commits[0].hash,
 						multiple: d.commits.length > 1,
+						isMergeCommit: d.commits.length === 1 && d.commits[0].parents.length > 1,
 						files: selected.length > 1 && selected.includes(f.path) ? d.files.filter((x) => selected.includes(x.path)).map((x) => ({ path: x.path, origPath: x.origPath, status: x.status })) : undefined,
 						multipleFiles: selected.length > 1 && selected.includes(f.path),
 					})}

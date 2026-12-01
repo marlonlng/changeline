@@ -1,0 +1,53 @@
+.dir-diff {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+.dir-diff .heads,
+.dir-diff .entry {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr);
+	gap: 6px;
+	padding: 0 8px;
+}
+
+.dir-diff .heads {
+	padding-top: 4px;
+	padding-bottom: 4px;
+	font-weight: 600;
+	border-bottom: 1px solid var(--jg-border);
+}
+
+.dir-diff .heads span,
+.dir-diff .side {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.dir-diff .rows {
+	flex: 1;
+	outline: none;
+}
+
+.dir-diff .state.left {
+	color: var(--jg-deleted);
+}
+
+.dir-diff .state.right {
+	color: var(--jg-added);
+}
+
+.dir-diff .state.different {
+	color: var(--jg-modified);
+}
+
+.dir-diff .entry.equal {
+	color: var(--jg-muted);
+}
+
+.dir-diff .footer {
+	padding: 4px 8px;
+	border-top: 1px solid var(--jg-border);
+}

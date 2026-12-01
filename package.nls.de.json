@@ -350,5 +350,8 @@
 	"command.compareWithEditor": "Datei mit Editor vergleichen",
 	"command.blankDiff": "Leeres Diff-Fenster öffnen",
 	"config.diff.ignoreWhitespace.imports": "Imports und Formatierung ignorieren",
-	"config.diff.alignChanges": "Die Zeilen von Änderungen im Side-by-side-Viewer mit Füllzeilen ausrichten (*Align Changes*)."
+	"config.diff.alignChanges": "Die Zeilen von Änderungen im Side-by-side-Viewer mit Füllzeilen ausrichten (*Align Changes*).",
+	"command.logFile.showThreeSideDiff": "Diff mit beiden Eltern zeigen (dreiseitig)",
+	"command.changes.compareThreeVersions": "HEAD, Staged und lokale Version vergleichen",
+	"command.compareDirectories": "Verzeichnisse vergleichen"
 }

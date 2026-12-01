@@ -431,6 +431,12 @@
 				"icon": "$(diff)"
 			},
 			{
+				"command": "changeline.compareDirectories",
+				"title": "%command.compareDirectories%",
+				"category": "Changeline",
+				"icon": "$(diff)"
+			},
+			{
 				"command": "changeline.applyPatchFromClipboard",
 				"title": "%command.applyPatchFromClipboard%",
 				"category": "Changeline",
@@ -594,6 +600,12 @@
 				"title": "%command.changes.shelveSilently%",
 				"category": "Changeline",
 				"icon": "$(inbox)"
+			},
+			{
+				"command": "changeline.changes.compareThreeVersions",
+				"title": "%command.changes.compareThreeVersions%",
+				"category": "Changeline",
+				"icon": "$(split-horizontal)"
 			},
 			{
 				"command": "changeline.changes.addToVcs",
@@ -991,6 +1003,12 @@
 				"icon": "$(diff)"
 			},
 			{
+				"command": "changeline.logFile.showThreeSideDiff",
+				"title": "%command.logFile.showThreeSideDiff%",
+				"category": "Changeline Log",
+				"icon": "$(split-horizontal)"
+			},
+			{
 				"command": "changeline.logFile.extractSelectedChanges",
 				"title": "%command.logFile.extractSelectedChanges%",
 				"category": "Changeline Log",
@@ -1300,6 +1318,10 @@
 					"when": "false"
 				},
 				{
+					"command": "changeline.changes.compareThreeVersions",
+					"when": "false"
+				},
+				{
 					"command": "changeline.changes.addToVcs",
 					"when": "false"
 				},
@@ -1525,6 +1547,10 @@
 				},
 				{
 					"command": "changeline.logFile.createPatch",
+					"when": "false"
+				},
+				{
+					"command": "changeline.logFile.showThreeSideDiff",
 					"when": "false"
 				},
 				{
@@ -1961,6 +1987,11 @@
 					"group": "1_commit@4"
 				},
 				{
+					"command": "changeline.changes.compareThreeVersions",
+					"when": "view == changeline.changes && viewItem =~ /^changeline:file/ && viewItem =~ /group=(staged|unstaged)/ && changeline.stagingArea",
+					"group": "2_view@9"
+				},
+				{
 					"command": "changeline.changes.unstage",
 					"when": "view == changeline.changes && viewItem =~ /^changeline:(file|dir|group)/ && viewItem =~ /group=staged/",
 					"group": "1_commit@5"
@@ -2266,6 +2297,11 @@
 					"command": "changeline.logFile.showDiffNewWindow",
 					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'logFile'",
 					"group": "1_diff@4"
+				},
+				{
+					"command": "changeline.logFile.showThreeSideDiff",
+					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'logFile' && isMergeCommit && !multiple",
+					"group": "1_diff@5"
 				},
 				{
 					"command": "changeline.logFile.createPatch",
@@ -2610,6 +2646,11 @@
 					"command": "changeline.compareWithEditor",
 					"when": "!listMultiSelection && !explorerResourceIsFolder && activeEditor",
 					"group": "3_compare@10"
+				},
+				{
+					"command": "changeline.compareDirectories",
+					"when": "explorerResourceIsFolder",
+					"group": "3_compare@11"
 				}
 			],
 			"editor/title/context": [
