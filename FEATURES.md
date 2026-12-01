@@ -99,7 +99,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | Push dialog (target editing, Edit all targets, new branch, tags, hooks, force with lease, protected branches incl. rules loaded from GitHub / GitLab, rejected push with Rebase / Merge, Update all repositories and Remember the update method) | ⇧⌘K | I, V (push, new branch), S 08 |
 | Manage Remotes, Clone (URL, GitHub or GitLab list, shallow clone, recursive submodules), Unshallow Repository, Create Git Repository, Worktrees, Configure GPG Key | Commands | I |
 | Checkout & Update (2026.1): checkout a tracked branch and pull its upstream | Branch actions, log branches pane | E |
-| Worktrees (2026.1): Checkout in New Worktree, worktrees listed in the branches popup and opened in a new window, Lock / Unlock, Prune, files of `.worktreeinclude` copied, setup script (`changeline.worktrees.setupScript`) | Branches popup, log branches pane, Manage Worktrees | I (worktree add / list), E (.worktreeinclude) |
+| Worktrees (2026.1): Checkout in New Worktree, Worktrees tab in the Git panel (open in a new window, Lock / Unlock, delete several, Prune, New Worktree), worktrees listed in the branches popup and opened in a new window, Lock / Unlock, Prune, files of `.worktreeinclude` copied, setup script (`changeline.worktrees.setupScript`) | Branches popup, log branches pane, Worktrees tab, Manage Worktrees | I (worktree add / list), E (.worktreeinclude, Worktrees tab) |
 | Commit File / Rollback on files and folders from the explorer and editor | Explorer / editor → Git | E, W |
 | Credentials: HTTPS username / password, SSH passphrase | VS Code input boxes via askpass | I |
 | Code Vision *Code author* above classes and functions (`changeline.codeVision.author`) | CodeLens | U |

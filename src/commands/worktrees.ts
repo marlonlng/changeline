@@ -5,6 +5,7 @@ import { GitError } from '../git/gitCli';
 import type { Repository } from '../git/repository';
 import { config, isValidBranchName, shortHash } from '../util';
 import { showDialog } from '../webviews/dialogPanel';
+import type { WorktreeNode, WorktreesView } from '../views/worktreesView';
 import { CommandContext, confirm, resolveRepo } from './common';
 
 /** Create Worktree dialog; started for a branch of the branches popup, the branch is checked out in the new worktree. */
@@ -125,11 +126,72 @@ export async function manageWorktrees(repo: Repository): Promise<void> {
 	}
 }
 
-export function registerWorktreeCommands(ctx: CommandContext): void {
+/** Removes worktrees after asking, with Force Remove for worktrees that have local changes. */
+async function removeWorktrees(repo: Repository, dirs: string[]): Promise<void> {
+	if (!dirs.length || !(await confirm(dirs.length === 1 ? vscode.l10n.t('Remove the worktree in {0}?', dirs[0]) : vscode.l10n.t('Remove {0} worktrees?', dirs.length), vscode.l10n.t('Remove')))) {
+		return;
+	}
+	for (const dir of dirs) {
+		try {
+			await repo.removeWorktree(dir);
+		} catch (e) {
+			if (e instanceof GitError && /contains modified or untracked files|is dirty/.test(e.stderr)) {
+				if (await confirm(vscode.l10n.t('The worktree in {0} has local changes. Remove it anyway?', dir), vscode.l10n.t('Force Remove'), vscode.l10n.t('Local changes in the worktree are lost.'))) {
+					await repo.removeWorktree(dir, true);
+				}
+			} else {
+				throw e;
+			}
+		}
+	}
+}
+
+export function registerWorktreeCommands(ctx: CommandContext, view?: WorktreesView): void {
 	ctx.register('changeline.worktrees', async (arg?: unknown) => {
 		const repo = await resolveRepo(arg);
 		if (repo) {
 			await manageWorktrees(repo);
 		}
 	});
+	const after = () => view?.refresh();
+	ctx.register('changeline.worktree.new', async (node?: WorktreeNode) => {
+		const repo = node ? node.repo : await resolveRepo();
+		if (repo) {
+			await newWorktree(repo);
+			after();
+		}
+	});
+	ctx.register('changeline.worktree.open', async (node?: WorktreeNode, nodes?: WorktreeNode[]) => {
+		const w = view?.selected(node, nodes)[0];
+		if (w) {
+			await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(w.worktree.path), true);
+		}
+	});
+	for (const lock of [true, false]) {
+		ctx.register(lock ? 'changeline.worktree.lock' : 'changeline.worktree.unlock', async (node?: WorktreeNode, nodes?: WorktreeNode[]) => {
+			for (const w of view?.selected(node, nodes) ?? []) {
+				await w.repo.lockWorktree(w.worktree.path, lock);
+			}
+			after();
+		});
+	}
+	ctx.register('changeline.worktree.remove', async (node?: WorktreeNode, nodes?: WorktreeNode[]) => {
+		const list = (view?.selected(node, nodes) ?? []).filter((w) => !w.main);
+		const byRepo = new Map<Repository, string[]>();
+		for (const w of list) {
+			byRepo.set(w.repo, [...(byRepo.get(w.repo) ?? []), w.worktree.path]);
+		}
+		for (const [repo, dirs] of byRepo) {
+			await removeWorktrees(repo, dirs);
+		}
+		after();
+	});
+	ctx.register('changeline.worktree.prune', async (node?: WorktreeNode) => {
+		const repo = node ? node.repo : await resolveRepo();
+		if (repo) {
+			await repo.pruneWorktrees();
+			after();
+		}
+	});
+	ctx.register('changeline.worktree.refresh', after);
 }

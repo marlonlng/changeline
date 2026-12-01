@@ -226,6 +226,13 @@ cmd('changeline.openRevisionFile', 'Open Local File')
 cmd('changeline.annotate.showDiff', 'Show Diff of Annotated Commit')
 cmd('changeline.annotate.revision', 'Annotate Revision')
 cmd('changeline.revision.close', 'Close', 'close')
+cmd('changeline.worktree.new', 'New Worktree...', 'add')
+cmd('changeline.worktree.open', 'Open in New Window', 'empty-window')
+cmd('changeline.worktree.lock', 'Lock', 'lock')
+cmd('changeline.worktree.unlock', 'Unlock', 'unlock')
+cmd('changeline.worktree.remove', 'Delete', 'trash')
+cmd('changeline.worktree.prune', 'Prune Worktrees', 'clear-all')
+cmd('changeline.worktree.refresh', 'Refresh', 'refresh')
 cmd('changeline.revision.compareWithLocal', 'Compare with Local', 'git-compare')
 cmd('changeline.revision.showHistory', 'Show History', 'history')
 cmd('changeline.annotate.previous', 'Annotate Previous Revision')
@@ -246,7 +253,7 @@ cmd('changeline.lineStatus.stage', 'Stage', 'add')
 cmd('changeline.lineStatus.commit', 'Commit this Change...', 'check')
 cmd('changeline.lineStatus.moveToChangelist', 'Move to Another Changelist...', 'arrow-swap')
 
-hidden_prefix = ('changeline.revision.', 'changeline.logRemote.', 'changeline.changes.', 'changeline.shelf.', 'changeline.stash.', 'changeline.log.', 'changeline.logFile.', 'changeline.logBranch.', 'changeline.lineStatus.', 'changeline.pr.')
+hidden_prefix = ('changeline.revision.', 'changeline.worktree.', 'changeline.logRemote.', 'changeline.changes.', 'changeline.shelf.', 'changeline.stash.', 'changeline.log.', 'changeline.logFile.', 'changeline.logBranch.', 'changeline.lineStatus.', 'changeline.pr.')
 palette_visible = {'changeline.changes.refresh', 'changeline.changes.newChangelist', 'changeline.changes.toggleStagingArea', 'changeline.changes.toggleIgnored', 'changeline.changes.rollback', 'changeline.changes.createPatch', 'changeline.changes.groupByDirectory', 'changeline.changes.groupByNone', 'changeline.changes.includeAll', 'changeline.changes.excludeAll', 'changeline.shelf.importPatch', 'changeline.stash.clear'}
 always_hidden = {'changeline.changes.open', 'changeline.copyText', 'changeline.openRevisionFile', 'changeline.annotate.showDiff', 'changeline.annotate.previous', 'changeline.annotate.revision', 'changeline.annotate.showInLog', 'changeline.annotate.copyRevision', 'changeline.annotate.openInBrowser', 'changeline.annotate.hideRevision'}
 palette = []
@@ -293,6 +300,9 @@ menus['view/title'] = [
     O(command='changeline.unstashChanges', when='view == changeline.stash', group='navigation@2'),
     O(command='changeline.stash.refresh', when='view == changeline.stash', group='navigation@3'),
     O(command='changeline.revision.close', when='view == changeline.revision', group='navigation@9'),
+    O(command='changeline.worktree.new', when='view == changeline.worktrees', group='navigation@1'),
+    O(command='changeline.worktree.refresh', when='view == changeline.worktrees', group='navigation@2'),
+    O(command='changeline.worktree.prune', when='view == changeline.worktrees', group='1_more'),
     O(command='changeline.stash.clear', when='view == changeline.stash', group='1_more'),
     O(command='changeline.updateProject', when='view == changeline.log', group='navigation@1'),
     O(command='changeline.push', when='view == changeline.log', group='navigation@2'),
@@ -354,6 +364,12 @@ menus['view/item/context'] = [
     O(command='changeline.shelf.emptyDeleted', when="view == changeline.shelf && viewItem == 'changeline:shelfDeleted'", group='3_edit@1'),
     O(command='changeline.stash.pop', when="view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stash'", group='inline@1'),
     O(command='changeline.revision.compareWithLocal', when="view == changeline.revision && viewItem == 'changeline:revisionFile'", group='1_compare@1'),
+    O(command='changeline.worktree.open', when="view == changeline.worktrees && viewItem =~ /^changeline:worktree(;|$)/ && viewItem =~ /^(?!.*current)/", group='inline@1'),
+    O(command='changeline.worktree.open', when="view == changeline.worktrees && viewItem =~ /^changeline:worktree(;|$)/", group='1_open@1'),
+    O(command='changeline.worktree.lock', when="view == changeline.worktrees && viewItem =~ /^changeline:worktree(;|$)/ && viewItem =~ /^(?!.*(locked|main))/", group='2_lock@1'),
+    O(command='changeline.worktree.unlock', when="view == changeline.worktrees && viewItem =~ /locked/", group='2_lock@2'),
+    O(command='changeline.worktree.remove', when="view == changeline.worktrees && viewItem =~ /^changeline:worktree(;|$)/ && viewItem =~ /^(?!.*main)/", group='3_delete@1'),
+    O(command='changeline.worktree.new', when="view == changeline.worktrees && viewItem == 'changeline:worktreeRepo'", group='1_open@1'),
     O(command='changeline.revision.showHistory', when="view == changeline.revision && viewItem =~ /^changeline:revision/", group='1_compare@2'),
     O(command='changeline.stash.apply', when="view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stash'", group='1_apply@1'),
     O(command='changeline.stash.pop', when="view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stash'", group='1_apply@2'),
@@ -682,6 +698,7 @@ contributes['views'] = O([
     ('changeline-panel', [
         O(type='webview', id='changeline.log', name='Log', contextualTitle='Git'),
         O(id='changeline.revision', name='Repository at Revision', contextualTitle='Git', when='changeline.revisionTree'),
+        O(id='changeline.worktrees', name='Worktrees', contextualTitle='Git', visibility='collapsed', when='changeline.hasRepository'),
     ]),
     ('changeline-pullrequests', [
         O(type='webview', id='changeline.pullRequests', name='Pull Requests', contextualTitle='Pull Requests', when='changeline.hasRepository'),

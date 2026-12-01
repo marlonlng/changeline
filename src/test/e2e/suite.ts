@@ -2218,6 +2218,34 @@ test('staging area: When files are deleted stages the deletion of a file deleted
 	}
 });
 
+test('Worktrees tab: worktrees listed, lock and unlock, delete', async () => {
+	const repo = mainRepo();
+	const view = api._test.worktreesView;
+	const os = await import('os');
+	const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-wt-')), 'wt');
+	await repo.addWorktree(dir, 'HEAD', 'wt-tab-branch');
+	const restore = stubWindow({ warning: (_m, items) => items.find((i) => i === 'Remove') ?? items[0], info: () => undefined });
+	try {
+		const roots = await view.getChildren();
+		const level = roots.some((n) => n.type === 'repo') ? await view.getChildren(roots.find((n) => n.type === 'repo' && n.repo === repo)) : roots;
+		const node = level.find((n) => n.type === 'worktree' && n.worktree.branch === 'wt-tab-branch');
+		assert.ok(node, 'new worktree listed');
+		assert.ok(level.some((n) => n.type === 'worktree' && n.main), 'main worktree listed');
+		assert.match(String(view.getTreeItem(node!).contextValue), /^changeline:worktree(;|$)/);
+		await vscode.commands.executeCommand('changeline.worktree.lock', node, [node]);
+		assert.ok((await repo.listWorktrees()).find((w) => w.branch === 'wt-tab-branch')?.locked, 'locked');
+		await vscode.commands.executeCommand('changeline.worktree.unlock', node, [node]);
+		assert.ok(!(await repo.listWorktrees()).find((w) => w.branch === 'wt-tab-branch')?.locked, 'unlocked');
+		await vscode.commands.executeCommand('changeline.worktree.remove', node, [node]);
+		assert.ok(!(await repo.listWorktrees()).some((w) => w.branch === 'wt-tab-branch'), 'deleted');
+	} finally {
+		restore();
+		await repo.run(['worktree', 'remove', '--force', dir]).catch(() => undefined);
+		await repo.run(['branch', '-D', 'wt-tab-branch']).catch(() => undefined);
+		await repo.refresh();
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

@@ -399,5 +399,14 @@
 	"command.revision.compareWithLocal": "Mit lokaler Version vergleichen",
 	"command.revision.showHistory": "Historie anzeigen",
 	"view.revision": "Repository bei Revision",
-	"view.revision.contextualTitle": "Git"
+	"view.revision.contextualTitle": "Git",
+	"command.worktree.new": "Neuer Worktree...",
+	"command.worktree.open": "In neuem Fenster öffnen",
+	"command.worktree.lock": "Sperren",
+	"command.worktree.unlock": "Entsperren",
+	"command.worktree.remove": "Löschen",
+	"command.worktree.prune": "Worktrees bereinigen",
+	"command.worktree.refresh": "Aktualisieren",
+	"view.worktrees": "Worktrees",
+	"view.worktrees.contextualTitle": "Git"
 }

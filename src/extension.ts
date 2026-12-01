@@ -39,12 +39,13 @@ import { createPullRequest, PullRequestsView } from './views/pullRequestsView';
 import { ScmIntegration } from './views/scmProvider';
 import { BranchWorkspace } from './branchWorkspace';
 import { RevisionTreeView } from './views/revisionTreeView';
+import { WorktreesView } from './views/worktreesView';
 import { ShelfView } from './views/shelfView';
 import { StashView } from './views/stashView';
 
 export interface ChangelineApi {
 	readonly repositories: () => { root: string; branch?: string }[];
-	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView; revisionTree: RevisionTreeView };
+	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView; revisionTree: RevisionTreeView; worktreesView: WorktreesView };
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<ChangelineApi | undefined> {
@@ -174,7 +175,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	context.subscriptions.push(watchClipboardPatches(), watchCreatedFiles(), watchDeletedFiles());
 	registerLineStatusCommands(ctx, scm);
 	registerAnnotateCommands(ctx, blame);
-	registerWorktreeCommands(ctx);
+	const worktreesView = new WorktreesView();
+	context.subscriptions.push(worktreesView);
+	registerWorktreeCommands(ctx, worktreesView);
 	registerExtraCommands(ctx);
 	ctx.register('changeline.refresh', async () => {
 		await repos.scan();
@@ -248,7 +251,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 
 	return {
 		repositories: () => services().repos.repositories.map((r) => ({ root: r.root, branch: r.state.branch })),
-		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView, revisionTree },
+		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView, revisionTree, worktreesView },
 	};
 }
 

@@ -1393,5 +1393,13 @@
 	"History Up to Here": "Historie bis hier anzeigen",
 	"Show All": "Alle anzeigen",
 	"Squashed into the commit below": "In den Commit darunter zusammengeführt",
-	"Repository at {0}": "Repository bei {0}"
+	"Repository at {0}": "Repository bei {0}",
+	"Remove {0} worktrees?": "{0} Worktrees entfernen?",
+	"The worktree in {0} has local changes. Remove it anyway?": "Der Worktree in {0} hat lokale Änderungen. Trotzdem entfernen?",
+	"detached at {0}": "losgelöst bei {0}",
+	"bare": "bare",
+	"main worktree": "Haupt-Worktree",
+	"locked": "gesperrt",
+	"prunable": "bereinigbar",
+	"Opened in this window": "In diesem Fenster geöffnet"
 }
