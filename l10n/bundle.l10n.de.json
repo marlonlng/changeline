@@ -1483,5 +1483,9 @@
 	"Apply suggestion from code review": "Apply suggestion from code review",
 	"Committed the suggestion to {0}.": "Vorschlag für {0} committet.",
 	"Insert a suggested change of the commented lines": "Eine vorgeschlagene Änderung der kommentierten Zeilen einfügen",
-	"Insert Suggestion": "Vorschlag einfügen"
+	"Insert Suggestion": "Vorschlag einfügen",
+	"Search Commits in {0}": "Commits in {0} durchsuchen",
+	"Hash, message, author, branch or tag": "Hash, Nachricht, Autor, Branch oder Tag",
+	"Branches and Tags": "Branches und Tags",
+	"Indexing commits of {0}...": "Commits von {0} werden indiziert..."
 }

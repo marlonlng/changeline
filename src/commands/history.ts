@@ -379,6 +379,41 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		await revisionTree.show(sel.repo, sel.commits[0].hash);
 	});
 	ctx.register('changeline.revision.close', () => revisionTree.close());
+	ctx.register('changeline.searchCommits', async (arg?: unknown) => {
+		const repo = await resolveRepo(arg);
+		const indexes = services().logIndexes;
+		if (!repo || !indexes) {
+			return;
+		}
+		const qp = vscode.window.createQuickPick<vscode.QuickPickItem & { hash?: string; ref?: string }>();
+		qp.title = vscode.l10n.t('Search Commits in {0}', repo.name);
+		qp.placeholder = vscode.l10n.t('Hash, message, author, branch or tag');
+		qp.matchOnDescription = true;
+		qp.busy = true;
+		qp.show();
+		const index = await indexes.whenReady(repo);
+		const refs = await repo.getRefs();
+		const render = () => {
+			const q = qp.value.trim().toLowerCase();
+			const refItems = refs
+				.filter((r) => !q || r.shortName.toLowerCase().includes(q))
+				.slice(0, 20)
+				.map((r) => ({ label: `${r.type === 'tag' ? '$(tag)' : r.type === 'remote' ? '$(cloud)' : '$(git-branch)'} ${r.shortName}`, description: shortHash(r.hash), alwaysShow: true, ref: r.shortName, hash: r.hash }));
+			const commitItems = (index?.search(q, 200) ?? []).map((c) => ({ label: `$(git-commit) ${c.subject}`, description: `${shortHash(c.hash)} · ${c.author} · ${new Date(c.commitDate * 1000).toLocaleDateString()}`, alwaysShow: true, hash: c.hash }));
+			qp.items = [...(refItems.length ? [{ label: vscode.l10n.t('Branches and Tags'), kind: vscode.QuickPickItemKind.Separator }, ...refItems] : []), { label: vscode.l10n.t('Commits'), kind: vscode.QuickPickItemKind.Separator }, ...commitItems];
+		};
+		render();
+		qp.busy = false;
+		qp.onDidChangeValue(render);
+		const picked = await new Promise<(vscode.QuickPickItem & { hash?: string }) | undefined>((resolve) => {
+			qp.onDidAccept(() => resolve(qp.selectedItems[0]));
+			qp.onDidHide(() => resolve(undefined));
+		});
+		qp.dispose();
+		if (picked?.hash) {
+			await vscode.commands.executeCommand('changeline.showLog', { repo: repo.root, hash: picked.hash });
+		}
+	});
 	ctx.register('changeline.revision.compareWithLocal', async (node?: RevisionNode) => {
 		const rev = revisionTree.revision;
 		if (rev && node?.type === 'file') {

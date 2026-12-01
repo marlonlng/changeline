@@ -221,6 +221,7 @@ function App() {
 		patchState(patch);
 	};
 
+	const [filteredGraph, setFilteredGraph] = useState(false);
 	const load = useCallback(async (f: Filters, append: boolean, current: CommitInfo[]) => {
 		const token = ++loadToken.current;
 		setLoading(true);
@@ -233,7 +234,8 @@ function App() {
 					}
 				}
 			}
-			const res = await call<{ commits: CommitInfo[]; hasMore: boolean }>('load', { filters: f, skip: append ? current.length : 0, limit: pageSize, skipByRoot, ...orderRef.current });
+			const res = await call<{ commits: CommitInfo[]; hasMore: boolean; filteredGraph?: boolean }>('load', { filters: f, skip: append ? current.length : 0, limit: pageSize, skipByRoot, ...orderRef.current });
+			setFilteredGraph(!!res.filteredGraph);
 			if (token !== loadToken.current) {
 				return;
 			}
@@ -329,7 +331,7 @@ function App() {
 		return () => window.clearTimeout(entry);
 	}, [text]);
 
-	const graphEnabled = !filters.users?.length && !filters.text && !filters.since && !filters.until;
+	const graphEnabled = filteredGraph || (!filters.users?.length && !filters.text && !filters.since && !filters.until);
 	const labels = useMemo(() => buildLabels(refs), [refs]);
 	const [expandedRuns, setExpandedRuns] = useState<Set<string>>(new Set());
 	const collapsed = useMemo(() => (opts.collapseLinear && graphEnabled ? collapseLinearBranches(allCommits, labels, refs.head, expandedRuns) : undefined), [allCommits, labels, refs.head, opts.collapseLinear, graphEnabled, expandedRuns]);

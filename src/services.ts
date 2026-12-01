@@ -1,6 +1,7 @@
 import type * as vscode from 'vscode';
 import type { ChangelistManager } from './changelists';
 import type { GitCli } from './git/gitCli';
+import type { LogIndexes } from './git/logIndexes';
 import type { RepositoryManager } from './git/repositoryManager';
 import type { ShelfManager } from './shelf';
 
@@ -12,6 +13,7 @@ export interface Services {
 	shelf: ShelfManager;
 	console: vscode.LogOutputChannel;
 	scriptsDir: string;
+	logIndexes?: LogIndexes;
 }
 
 let current: Services | undefined;

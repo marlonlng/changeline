@@ -228,6 +228,7 @@ cmd('changeline.openRevisionFile', 'Open Local File')
 cmd('changeline.annotate.showDiff', 'Show Diff of Annotated Commit')
 cmd('changeline.annotate.revision', 'Annotate Revision')
 cmd('changeline.revision.close', 'Close', 'close')
+cmd('changeline.searchCommits', 'Search Commits...', 'search')
 cmd('changeline.worktree.new', 'New Worktree...', 'add')
 cmd('changeline.worktree.open', 'Open in New Window', 'empty-window')
 cmd('changeline.worktree.lock', 'Lock', 'lock')
@@ -627,6 +628,7 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.externalMerge.command', setting('string', '', 'Command of an external merge tool (*Use external merge tool*), with the placeholders `$BASE`, `$LEFT`, `$RIGHT` and `$OUTPUT`, e.g. `meld $LEFT $BASE $RIGHT -o $OUTPUT`. The merge window then offers *Merge in External Tool*.')),
     ('changeline.merge.autoApplyNonConflicting', setting('boolean', False, 'Apply non-conflicting changes automatically when the merge window opens (*Automatically apply non-conflicting changes* in JetBrains IDEs).')),
     ('changeline.log.branchClickAction', setting('string', 'navigate', 'What a single click on a branch in the branches pane of the log does; a double click does the other.', enum=['navigate', 'filter'], enumDescriptions=['Navigate to the branch tip', 'Filter the log by the branch'])),
+    ('changeline.log.indexing', setting('boolean', True, 'Index the history of the repositories in the background (*Enable Git log indexing*): the log filters by text, user and date without asking git and keeps the graph of the matching commits, and Search Commits looks through every message.')),
     ('changeline.log.showChecks', setting('boolean', True, 'Show the CI status (GitHub checks, GitLab pipelines) of commits in the log: a column in the commit list and the details of the selected commit.')),
     ('changeline.log.pageSize', setting('number', 1000, 'Number of commits loaded at once in the log.')),
     ('changeline.log.order', setting('string', 'date', 'Commit order in the log.', enum=['date', 'topo'], enumDescriptions=['By date (--date-order)', 'Topologically (--topo-order)'])),

@@ -1320,6 +1320,12 @@
 				"icon": "$(close)"
 			},
 			{
+				"command": "changeline.searchCommits",
+				"title": "%command.searchCommits%",
+				"category": "Changeline",
+				"icon": "$(search)"
+			},
+			{
 				"command": "changeline.worktree.new",
 				"title": "%command.worktree.new%",
 				"category": "Changeline",
@@ -3768,6 +3774,11 @@
 						"%config.log.branchClickAction.navigate%",
 						"%config.log.branchClickAction.filter%"
 					]
+				},
+				"changeline.log.indexing": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.log.indexing%"
 				},
 				"changeline.log.showChecks": {
 					"type": "boolean",

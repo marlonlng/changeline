@@ -5,6 +5,7 @@ import { services } from '../services';
 import type { CommitInfo, FileChange } from '../shared/types';
 import { isBinary } from '../shared/diff';
 import { mergeByDate } from '../shared/logMerge';
+import { parseFilterDate } from '../git/logIndexes';
 import { issueRules } from '../issueLinks';
 import { config, escapeRegex, shortHash } from '../util';
 import { DialogOverlay, DialogSurface, withDialogOrigin } from '../webviews/dialogOverlay';
@@ -199,6 +200,51 @@ export class LogController implements vscode.Disposable {
 		};
 	}
 
+	/**
+	 * The filtered log from the log index (text, user and date filters, with or without branches): the same commits as
+	 * git log, with the graph of the matching commits. Undefined when the index is not ready or cannot answer.
+	 */
+	private async fromIndex(repo: Repository, q: LogQuery, filters: LogFilters): Promise<{ commits: CommitInfo[]; hasMore: boolean; filteredGraph: true } | undefined> {
+		if (!(q.text || q.authors?.length || q.since || q.until) || q.paths?.length || q.follow || q.lineRange || q.firstParent || q.order === 'topo' || this.scope.kind === 'history') {
+			return undefined;
+		}
+		const index = services().logIndexes?.ready(repo);
+		const since = parseFilterDate(q.since);
+		const until = parseFilterDate(q.until);
+		if (!index || since === null || until === null || q.revisions?.some((r) => r.includes('..'))) {
+			return undefined;
+		}
+		let reachableFrom: string[] | undefined;
+		if (q.revisions?.length) {
+			const tips = await Promise.all(q.revisions.map((r) => repo.revParse(`${r}^{commit}`).catch(() => undefined)));
+			if (tips.some((t) => !t || !index.has(t))) {
+				return undefined;
+			}
+			reachableFrom = tips as string[];
+		}
+		let matching;
+		try {
+			matching = index.filter({ text: q.text, regex: q.regex, matchCase: q.matchCase, users: filters.users, since, until, reachableFrom, noMerges: q.noMerges });
+		} catch {
+			return undefined;
+		}
+		const skip = q.skip ?? 0;
+		const limit = q.limit ?? 500;
+		const parents = index.visibleParents(matching);
+		const commits = matching.slice(skip, skip + limit).map((c) => ({
+			hash: c.hash,
+			parents: parents.get(c.hash) ?? [],
+			author: c.author,
+			authorEmail: c.authorEmail,
+			authorDate: c.authorDate,
+			committer: c.committer,
+			committerEmail: c.committerEmail,
+			commitDate: c.commitDate,
+			subject: c.subject,
+		}));
+		return { commits, hasMore: matching.length > skip + limit, filteredGraph: true };
+	}
+
 	private query(filters: LogFilters, skip: number, limit: number, order?: 'date' | 'topo', graph: { firstParent?: boolean; noMerges?: boolean } = {}): LogQuery {
 		const q: LogQuery = { skip, limit, order: order ?? config<'date' | 'topo'>('log.order', 'date'), firstParent: graph.firstParent, noMerges: graph.noMerges };
 		if (this.scope.revisions) {
@@ -280,6 +326,10 @@ export class LogController implements vscode.Disposable {
 					return { commits: [], hasMore: false };
 				}
 				const q = this.query(p.filters, p.skip, p.limit, p.order, p);
+				const indexed = await this.fromIndex(repo, q, p.filters);
+				if (indexed) {
+					return indexed;
+				}
 				let commits: CommitInfo[] = await repo.log(q);
 				const text = p.filters.text?.trim();
 				if (p.skip === 0 && text && /^[0-9a-f]{7,40}$/i.test(text)) {

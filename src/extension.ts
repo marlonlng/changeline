@@ -38,6 +38,7 @@ import { LogViewProvider } from './views/logController';
 import { createPullRequest, PullRequestsView } from './views/pullRequestsView';
 import { ScmIntegration } from './views/scmProvider';
 import { BranchWorkspace } from './branchWorkspace';
+import { LogIndexes } from './git/logIndexes';
 import { RevisionTreeView } from './views/revisionTreeView';
 import type { PrEditorComment } from './views/prEditorComments';
 import { WorktreesView } from './views/worktreesView';
@@ -123,6 +124,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	const shelf = new ShelfManager(shelfLocation(defaultShelfDir));
 	context.subscriptions.push(repos, changelists);
 	setServices({ context, git, repos, changelists, shelf, console: output, scriptsDir });
+	const logIndexes = new LogIndexes();
+	services().logIndexes = logIndexes;
+	context.subscriptions.push(logIndexes);
 	const readFetchTags = () => (fetchDefaults.tags = vscode.workspace.getConfiguration('changeline').get<'auto' | 'sync' | 'always' | 'never'>('fetch.tags', 'auto'));
 	readFetchTags();
 	context.subscriptions.push(

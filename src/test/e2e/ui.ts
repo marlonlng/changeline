@@ -497,10 +497,16 @@ test('log: graph, labels, details, merge parents, text filter, highlight, collap
 	await v.waitFor(`!document.querySelector('.preview-pane')`, 'diff preview hidden');
 
 	const all = await rows();
+	const index = await api._test.services().logIndexes!.whenReady(repo());
+	assert.ok(index && index.size >= all, 'the log index covers the history');
 	await v.type('.search input[type="search"]', 'side');
 	await v.key('Enter', {}, '.search input[type="search"]');
 	await v.waitFor(`document.querySelectorAll('.commit-row').length === 4`, 'filtered by text', 10000, `[...document.querySelectorAll('.commit-row .subject .text')].map((e) => e.textContent)`);
 	assert.deepEqual(await v.eval(`[...document.querySelectorAll('.commit-row .subject .text')].map((e) => e.textContent)`), ["Merge branch 'theirs-br'", 'side ours', 'side theirs', 'side base']);
+	await v.waitFor(`document.querySelectorAll('.commit-row svg.graph circle').length === 4 && document.querySelectorAll('.commit-row svg.graph path').length > 0`, 'the graph of the matching commits stays while filtering (log index)');
+	void vscode.commands.executeCommand('changeline.searchCommits', repo());
+	await waitFor(async () => (await quickPickRows()).some((r) => r.includes('side theirs')) && (await quickPickRows()).some((r) => r.includes('feature')), 'Search Commits lists commits, branches and tags');
+	await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
 	await v.type('.search input[type="search"]', '');
 	await v.key('Enter', {}, '.search input[type="search"]');
 	await v.waitFor(`document.querySelectorAll('.commit-row').length === ${all}`, 'filter cleared');

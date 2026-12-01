@@ -423,5 +423,7 @@
 	"config.pullRequests.markViewedOnOpen": "Eine Datei eines Pull- oder Merge-Requests als angesehen markieren, wenn ihr Diff geöffnet wird (*Automatically mark opened files as viewed*).",
 	"config.pullRequests.unreadMarkers": "Pull- und Merge-Requests markieren, die sich seit dem letzten Öffnen geändert haben (*Enable unread markers on pull requests*).",
 	"command.pr.applySuggestion": "Vorschlag übernehmen",
-	"command.pr.commitSuggestion": "Vorschlag committen"
+	"command.pr.commitSuggestion": "Vorschlag committen",
+	"command.searchCommits": "Commits durchsuchen...",
+	"config.log.indexing": "Die Historie der Repositories im Hintergrund indizieren (*Enable Git log indexing*): Der Log filtert nach Text, Benutzer und Datum ohne git und behält den Graph der passenden Commits, und „Commits durchsuchen“ durchsucht alle Nachrichten."
 }
