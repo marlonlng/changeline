@@ -14,7 +14,7 @@ export function graphWidth(row: GraphRow): number {
 	return Math.min(row.width, MAX_LANES) * LANE_WIDTH + 4;
 }
 
-export function GraphCell({ row, isHead, dimmed }: { row: GraphRow; isHead: boolean; dimmed: boolean }) {
+export function GraphCell({ row, isHead, dimmed, onJump }: { row: GraphRow; isHead: boolean; dimmed: boolean; onJump?: (hash: string) => void }) {
 	const h = ROW_HEIGHT;
 	const ys = [0, h / 2, h];
 	const x = (lane: number) => Math.min(lane, MAX_LANES - 1) * LANE_WIDTH + LANE_WIDTH / 2;
@@ -32,6 +32,19 @@ export function GraphCell({ row, isHead, dimmed }: { row: GraphRow; isHead: bool
 					<g key={i}>
 						<path d={d} stroke={graphColor(l.color)} stroke-width="1.6" fill="none" />
 						{head && <path class="edge-arrow" d={head} stroke={graphColor(l.color)} stroke-width="1.6" fill="none" />}
+						{head && l.target && (
+							<circle
+								class="edge-arrow-hit"
+								cx={l.arrow === 'down' ? x2 : x1}
+								cy={l.arrow === 'down' ? y2 - 2 : y1 + 2}
+								r={6}
+								fill="transparent"
+								onClick={(e) => {
+									e.stopPropagation();
+									onJump?.(l.target!);
+								}}
+							/>
+						)}
 					</g>
 				);
 			})}

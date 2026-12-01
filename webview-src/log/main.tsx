@@ -799,6 +799,7 @@ function App() {
 									isRoot: c.parents.length === 0,
 									hasRefs: !!rowLabels?.some((l) => l.ref),
 									multiple: selected.length > 1 && isSel,
+									selectedCount: isSel ? selected.length : 1,
 									isHistory,
 									preventDefaultContextMenuItems: true,
 								});
@@ -821,7 +822,7 @@ function App() {
 										{showRootCol && <div class="td root">{rootName.get(c.root ?? '') ?? ''}</div>}
 										{rootStrip && <div class="td root-strip" title={rootName.get(c.root ?? '')} style={{ background: graphColor((rootIndex.get(c.root ?? '') ?? 0) + 3) }} />}
 										<div class="td subject">
-											{row && <GraphCell row={row} isHead={c.hash === refs.head} dimmed={dim} />}
+											{row && <GraphCell row={row} isHead={c.hash === refs.head} dimmed={dim} onJump={(hash) => (select([hash]), scrollToHash(hash))} />}
 											{!row && <span class="no-graph-dot" />}
 											{opts.refsLeft && labelsOf(rowLabels)}
 											<span class="text">{c.subject}</span>

@@ -139,6 +139,7 @@ log_cmds = [
     ('checkoutRevision', 'Checkout Revision', 'check'),
     ('showRepositoryAtRevision', 'Show Repository at Revision', 'repo'),
     ('compareWithLocal', 'Compare with Local', 'git-compare'),
+    ('compareVersions', 'Compare Versions', 'git-compare'),
     ('showDiff', 'Show Diff', 'diff'),
     ('resetToHere', 'Reset Current Branch to Here...', 'discard'),
     ('rebaseOntoCommit', 'Rebase Current Branch onto Selected Commit...', 'git-pull-request-go-to-changes'),
@@ -209,6 +210,7 @@ for id, t in logbranch_cmds:
 cmd('changeline.copyText', 'Copy')
 cmd('changeline.openRevisionFile', 'Open Local File')
 cmd('changeline.annotate.showDiff', 'Show Diff of Annotated Commit')
+cmd('changeline.annotate.revision', 'Annotate Revision')
 cmd('changeline.annotate.previous', 'Annotate Previous Revision')
 cmd('changeline.annotate.showInLog', 'Show in Git Log')
 cmd('changeline.annotate.copyRevision', 'Copy Revision')
@@ -229,7 +231,7 @@ cmd('changeline.lineStatus.moveToChangelist', 'Move to Another Changelist...', '
 
 hidden_prefix = ('changeline.logRemote.', 'changeline.changes.', 'changeline.shelf.', 'changeline.stash.', 'changeline.log.', 'changeline.logFile.', 'changeline.logBranch.', 'changeline.lineStatus.', 'changeline.pr.')
 palette_visible = {'changeline.changes.refresh', 'changeline.changes.newChangelist', 'changeline.changes.toggleStagingArea', 'changeline.changes.toggleIgnored', 'changeline.changes.rollback', 'changeline.changes.createPatch', 'changeline.changes.groupByDirectory', 'changeline.changes.groupByNone', 'changeline.changes.includeAll', 'changeline.changes.excludeAll', 'changeline.shelf.importPatch', 'changeline.stash.clear'}
-always_hidden = {'changeline.changes.open', 'changeline.copyText', 'changeline.openRevisionFile', 'changeline.annotate.showDiff', 'changeline.annotate.previous', 'changeline.annotate.showInLog', 'changeline.annotate.copyRevision', 'changeline.annotate.openInBrowser', 'changeline.annotate.hideRevision'}
+always_hidden = {'changeline.changes.open', 'changeline.copyText', 'changeline.openRevisionFile', 'changeline.annotate.showDiff', 'changeline.annotate.previous', 'changeline.annotate.revision', 'changeline.annotate.showInLog', 'changeline.annotate.copyRevision', 'changeline.annotate.openInBrowser', 'changeline.annotate.hideRevision'}
 palette = []
 for c in commands:
     id = c['command']
@@ -343,6 +345,7 @@ menus['webview/context'] = [
     O(command='changeline.log.showRepositoryAtRevision', when=f"{C} && !multiple", group='2_view@2'),
     O(command='changeline.log.compareWithLocal', when=f"{C} && !multiple", group='2_view@3'),
     O(command='changeline.log.showDiff', when=f"{C} && !multiple", group='2_view@4'),
+    O(command='changeline.log.compareVersions', when=f"{C} && selectedCount == 2", group='2_view@5'),
     O(command='changeline.log.resetToHere', when=f"{C} && !multiple", group='3_reset@1'),
     O(command='changeline.log.rebaseOntoCommit', when=f"{C} && !multiple && !inHead", group='3_reset@2'),
     O(command='changeline.log.branchesAtCommit', when=f"{C} && !multiple && hasRefs", group='6_refs@0'),
@@ -442,6 +445,7 @@ menus['editor/lineNumber/context'] = [
     O(command='changeline.annotate', when='changeline.hasRepository && !changeline.annotateActive', group='navigation'),
     O(command='changeline.annotate.close', when=AN, group='navigation'),
     O(command='changeline.annotate.showDiff', when=AN, group='1_annotation@1'),
+    O(command='changeline.annotate.revision', when=AN, group='1_annotation@2'),
     O(command='changeline.annotate.previous', when=AN, group='1_annotation@2'),
     O(command='changeline.annotate.showInLog', when=AN, group='1_annotation@3'),
     O(command='changeline.annotate.copyRevision', when=AN, group='1_annotation@4'),
@@ -556,6 +560,7 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.annotate.showAuthor', setting('boolean', True, 'Show the author in annotations.')),
     ('changeline.annotate.showDate', setting('boolean', True, 'Show the date in annotations.')),
     ('changeline.annotate.showCommitHash', setting('boolean', False, 'Show the commit hash in annotations.')),
+    ('changeline.annotate.showCommitNumber', setting('boolean', False, 'Show the commit number in annotations: the position of the commit in the history of the file, the oldest being 1.')),
     ('changeline.annotate.colors', setting('string', 'age', 'Background of annotations.', enum=['age', 'author', 'none'])),
     ('changeline.annotate.nameFormat', setting('string', 'full', 'How author names are shown in annotations (JetBrains "Names").', enum=['full', 'first', 'last', 'initials', 'email'])),
     ('changeline.codeVision.author', setting('boolean', True, 'Show the author of most of the lines above classes and functions (JetBrains Code Vision *Code author*). A click annotates the file.')),

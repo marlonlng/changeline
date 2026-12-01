@@ -11,6 +11,8 @@ export interface GraphLine {
 	y2: 0 | 1 | 2;
 	color: number;
 	arrow?: 'down' | 'up';
+	/** The commit an arrow of a cut long edge leads to: the parent for a down arrow, the child for an up arrow. */
+	target?: string;
 }
 
 export interface GraphRow {
@@ -25,6 +27,7 @@ interface Lane {
 	color: number;
 	until?: number;
 	resumed?: boolean;
+	child?: string;
 }
 
 export const LONG_EDGE = 30;
@@ -63,9 +66,9 @@ export function layoutGraph(commits: readonly GraphCommit[], options: { longEdge
 		for (let j = 0; j < before.length; j++) {
 			const lane = before[j];
 			if (lane.hash === commit.hash) {
-				lines.push({ x1: j, y1: lane.resumed ? 1 : 0, x2: node, y2: 1, color: lane.color, ...(lane.resumed ? { arrow: 'up' as const } : {}) });
+				lines.push({ x1: j, y1: lane.resumed ? 1 : 0, x2: node, y2: 1, color: lane.color, ...(lane.resumed ? { arrow: 'up' as const, target: lane.child } : {}) });
 			} else if (lane.until === r) {
-				lines.push({ x1: j, y1: 0, x2: j, y2: 1, color: lane.color, arrow: 'down' });
+				lines.push({ x1: j, y1: 0, x2: j, y2: 1, color: lane.color, arrow: 'down', target: lane.hash });
 			} else {
 				passing.push({ lane, from: j });
 			}
@@ -83,7 +86,7 @@ export function layoutGraph(commits: readonly GraphCommit[], options: { longEdge
 			if (!options.longEdges && at !== undefined && at - r > LONG_EDGE) {
 				lane.until = r + EDGE_STUB;
 				const list = resume.get(at - EDGE_STUB) ?? [];
-				list.push({ hash: parent, color: lane.color });
+				list.push({ hash: parent, color: lane.color, child: commit.hash });
 				resume.set(at - EDGE_STUB, list);
 			}
 			added.push({ lane, from: -1 });
@@ -93,7 +96,7 @@ export function layoutGraph(commits: readonly GraphCommit[], options: { longEdge
 		after.forEach((entry, k) => {
 			if (entry.from >= 0) {
 				const resumed = entry.lane.resumed;
-				lines.push({ x1: entry.from, y1: resumed ? 1 : 0, x2: k, y2: 2, color: entry.lane.color, ...(resumed ? { arrow: 'up' as const } : {}) });
+				lines.push({ x1: entry.from, y1: resumed ? 1 : 0, x2: k, y2: 2, color: entry.lane.color, ...(resumed ? { arrow: 'up' as const, target: entry.lane.child } : {}) });
 			}
 		});
 		for (const parent of commit.parents) {

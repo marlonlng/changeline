@@ -26,6 +26,7 @@ interface Options {
 interface ViewState {
 	message?: string;
 	amend: boolean;
+	rebaseTarget?: string;
 	options: Options;
 	summary: string;
 	count: number;
@@ -180,14 +181,15 @@ function App() {
 		return <div class="jg-empty">{t('No Git repository')}</div>;
 	}
 	const canCommit = !st.busy && (st.count > 0 || st.amend || !!st.operation) && message.trim().length > 0;
-	const commit = (push: boolean) => {
+	const commit = (push: boolean, rebase = false) => {
 		if (!canCommit) {
 			return;
 		}
 		window.clearTimeout(sendTimer.current);
 		send('setMessage', { message });
-		send('commit', { message, amend: st.amend, push });
+		send('commit', { message, amend: st.amend, push, rebase });
 	};
+	const showRebase = !!st.rebaseTarget && !st.amend && /^(fixup|squash|amend)! /.test(message);
 	const setOption = (k: keyof Options, v: unknown) => send('setOptions', { [k]: v });
 
 	return (
@@ -334,6 +336,11 @@ function App() {
 					<button class="jg-btn" disabled={!canCommit} onClick={() => commit(true)} title={t('Commit and Push (⌥⌘↩)')}>
 						{st.amend ? t('Amend and Push…') : t('Commit and Push…')}
 					</button>
+					{showRebase && (
+						<button class="jg-btn" disabled={!canCommit} onClick={() => commit(false, true)} title={t('Commit, then fold the commit into {0} with an autosquash rebase', st.rebaseTarget!)}>
+							{t('Commit and Rebase')}
+						</button>
+					)}
 				</div>
 				<div class="summary jg-muted" title={st.branch ? t('Branch: {0}', st.branch) : undefined}>
 					{st.summary}

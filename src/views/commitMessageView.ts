@@ -164,8 +164,8 @@ export class CommitMessageView implements vscode.WebviewViewProvider, vscode.Dis
 			setAmend: (p: { amend: boolean }) => this.controller.setAmend(p.amend),
 			amendSpecific: () => vscode.commands.executeCommand('changeline.amendSpecificCommit'),
 			setOptions: (p: Record<string, unknown>) => this.controller.setOptions(p),
-			commit: (p: { message: string; amend: boolean; push: boolean }) =>
-				this.controller.commit({ message: p.message, amend: p.amend, push: p.push, options: this.controller.options }),
+			commit: (p: { message: string; amend: boolean; push: boolean; rebase?: boolean }) =>
+				this.controller.commit({ message: p.message, amend: p.amend, push: p.push, rebase: p.rebase, options: this.controller.options }),
 			history: () => this.controller.showMessageHistory(),
 			rollback: () => vscode.commands.executeCommand('changeline.changes.rollback'),
 			showDiff: () => vscode.commands.executeCommand('changeline.changes.showDiff'),
@@ -198,6 +198,7 @@ export class CommitMessageView implements vscode.WebviewViewProvider, vscode.Dis
 		return {
 			message: includeMessage ? this.controller.message : undefined,
 			amend: this.controller.amend,
+			rebaseTarget: this.controller.pendingRebase?.hash.slice(0, 8),
 			options: this.controller.options,
 			summary: summary.text,
 			count: summary.count,

@@ -31,6 +31,8 @@ export interface CommitRequest {
 	amend: boolean;
 	push: boolean;
 	options: CommitOptions;
+	/** "Commit and Rebase" after Fixup / Squash Into: folds the new commit into its target with an autosquash rebase. */
+	rebase?: boolean;
 }
 
 const HISTORY_KEY = 'changeline.commitMessageHistory';
@@ -40,6 +42,7 @@ export class CommitController implements vscode.Disposable {
 	private _message: string;
 	private _amend = false;
 	private amendedFrom?: string;
+	private rebaseTarget?: { repo: Repository; hash: string };
 	private readonly onDidChangeEmitter = new vscode.EventEmitter<{ message?: boolean }>();
 	readonly onDidChange = this.onDidChangeEmitter.event;
 	busy = false;
@@ -93,6 +96,16 @@ export class CommitController implements vscode.Disposable {
 
 	get amend(): boolean {
 		return this._amend;
+	}
+
+	/** The commit chosen with Fixup / Squash Into in the log, while the message still starts with "fixup!" or "squash!". */
+	get pendingRebase(): { repo: Repository; hash: string } | undefined {
+		return this.rebaseTarget && /^(fixup|squash|amend)! /.test(this._message) ? this.rebaseTarget : undefined;
+	}
+
+	setRebaseTarget(repo: Repository, hash: string): void {
+		this.rebaseTarget = { repo, hash };
+		this.onDidChangeEmitter.fire({});
 	}
 
 	async setAmend(amend: boolean): Promise<void> {
@@ -211,6 +224,7 @@ export class CommitController implements vscode.Disposable {
 			return false;
 		}
 		const message = req.message.trim() ? req.message.replace(/\s+$/, '') + '\n' : '';
+		const rebase = req.rebase && this.rebaseTarget && /^(fixup|squash|amend)! /.test(message) ? this.rebaseTarget : undefined;
 		if (!message.trim()) {
 			void vscode.window.showWarningMessage(vscode.l10n.t('Specify a commit message.'), { modal: false });
 			return false;
@@ -324,7 +338,18 @@ export class CommitController implements vscode.Disposable {
 			await this.loadTemplate();
 			const subject = message.split('\n')[0];
 			const count = committed.reduce((n, c) => n + c.count, 0);
-			void vscode.window.showInformationMessage(vscode.l10n.t(count === 1 ? '{0} file committed: {1}' : '{0} files committed: {1}', count, subject));
+			const editLabel = vscode.l10n.t('Edit Commit Message');
+			const single = committed.length === 1 ? { repo: committed[0].repo, hash: await committed[0].repo.revParse('HEAD') } : undefined;
+			void Promise.resolve(vscode.window.showInformationMessage(vscode.l10n.t(count === 1 ? '{0} file committed: {1}' : '{0} files committed: {1}', count, subject), ...(single?.hash ? [editLabel] : []))).then(async (choice) => {
+				if (choice === editLabel && single?.hash) {
+					const { editCommitMessage } = await import('./commands/history');
+					await editCommitMessage(single.repo, single.hash);
+				}
+			});
+			this.rebaseTarget = undefined;
+			if (rebase) {
+				await this.autosquash(rebase.repo, await rebase.repo.getCommit(rebase.hash));
+			}
 			if (after) {
 				this.postCommitChecks = this.runChecksAfterCommit([...filesByRepo.values()].flat(), req.options, subject);
 			}
@@ -644,13 +669,21 @@ export class CommitController implements vscode.Disposable {
 		if (!(await this.commit({ message: `fixup! ${target.subject}`, amend: false, push: false, options: this.options }))) {
 			return false;
 		}
-		const outcome = this.outcomeOf(await repo.runOp(['rebase', '-i', '--autosquash', '--autostash', target.parents[0] ?? '--root'], { env: { GIT_SEQUENCE_EDITOR: 'true' }, acceptExitCodes: [1] }));
+		if (!(await this.autosquash(repo, target))) {
+			return false;
+		}
+		void vscode.window.showInformationMessage(vscode.l10n.t('Amended commit "{0}".', target.subject));
+		return true;
+	}
+
+	/** Folds the "fixup!" / "squash!" commits into their targets with a non-interactive autosquash rebase from the parent of `target`. */
+	private async autosquash(repo: Repository, target: { hash: string; parents: string[] }): Promise<boolean> {
+		const outcome = this.outcomeOf(await repo.runOp(['rebase', '-i', '--autosquash', '--autostash', target.parents[0] ?? '--root'], { env: { GIT_SEQUENCE_EDITOR: 'true', GIT_EDITOR: 'true' }, acceptExitCodes: [1] }));
 		await repo.refresh();
 		if (!outcome) {
 			void vscode.commands.executeCommand('changeline.resolveConflicts');
 			return false;
 		}
-		void vscode.window.showInformationMessage(vscode.l10n.t('Amended commit "{0}".', target.subject));
 		return true;
 	}
 

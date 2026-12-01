@@ -280,6 +280,10 @@ body {
 	flex: none;
 }
 
+.commit-row .graph .edge-arrow-hit {
+	cursor: pointer;
+}
+
 .commit-row .no-graph-dot {
 	width: 8px;
 	height: 8px;

@@ -865,6 +865,12 @@
 				"icon": "$(git-compare)"
 			},
 			{
+				"command": "changeline.log.compareVersions",
+				"title": "%command.log.compareVersions%",
+				"category": "Changeline Log",
+				"icon": "$(git-compare)"
+			},
+			{
 				"command": "changeline.log.showDiff",
 				"title": "%command.log.showDiff%",
 				"category": "Changeline Log",
@@ -1197,6 +1203,11 @@
 				"category": "Changeline"
 			},
 			{
+				"command": "changeline.annotate.revision",
+				"title": "%command.annotate.revision%",
+				"category": "Changeline"
+			},
+			{
 				"command": "changeline.annotate.previous",
 				"title": "%command.annotate.previous%",
 				"category": "Changeline"
@@ -1482,6 +1493,10 @@
 					"when": "false"
 				},
 				{
+					"command": "changeline.log.compareVersions",
+					"when": "false"
+				},
+				{
 					"command": "changeline.log.showDiff",
 					"when": "false"
 				},
@@ -1715,6 +1730,10 @@
 				},
 				{
 					"command": "changeline.annotate.showDiff",
+					"when": "false"
+				},
+				{
+					"command": "changeline.annotate.revision",
 					"when": "false"
 				},
 				{
@@ -2244,6 +2263,11 @@
 					"group": "2_view@4"
 				},
 				{
+					"command": "changeline.log.compareVersions",
+					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'commit' && selectedCount == 2",
+					"group": "2_view@5"
+				},
+				{
 					"command": "changeline.log.resetToHere",
 					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'commit' && !multiple",
 					"group": "3_reset@1"
@@ -2730,6 +2754,11 @@
 					"command": "changeline.annotate.showDiff",
 					"when": "changeline.annotateActive",
 					"group": "1_annotation@1"
+				},
+				{
+					"command": "changeline.annotate.revision",
+					"when": "changeline.annotateActive",
+					"group": "1_annotation@2"
 				},
 				{
 					"command": "changeline.annotate.previous",
@@ -3274,6 +3303,11 @@
 					"type": "boolean",
 					"default": false,
 					"markdownDescription": "%config.annotate.showCommitHash%"
+				},
+				"changeline.annotate.showCommitNumber": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.annotate.showCommitNumber%"
 				},
 				"changeline.annotate.colors": {
 					"type": "string",

@@ -86,6 +86,32 @@ async function selectedCommits(arg?: LogArg): Promise<{ repo: Repository; commit
 	return { repo, commits, controller: c };
 }
 
+/** JetBrains' Edit Commit Message: amends HEAD directly, rewords an earlier commit of the current branch through a silent rebase. */
+export async function editCommitMessage(repo: Repository, hash: string): Promise<void> {
+	const c = await repo.getCommit(hash);
+	const isHead = c.hash === repo.state.head;
+	const check = isHead ? { base: c.parents[0] } : await checkRewritable(repo, [c], vscode.l10n.t('Edit Commit Message'));
+	if (!check) {
+		return;
+	}
+	const result = await showDialog({
+		title: vscode.l10n.t('Edit Commit Message: {0}', shortHash(c.hash)),
+		fields: [{ id: 'message', type: 'textarea', value: c.body, rows: 12, monospace: true, required: true, focus: true }],
+		okLabel: 'OK',
+		width: 720,
+	});
+	if (!result) {
+		return;
+	}
+	const message = String(result.values.message);
+	if (isHead) {
+		await repo.amendMessage(message);
+		void vscode.window.showInformationMessage(vscode.l10n.t('Commit message changed.'));
+		return;
+	}
+	await RebasePanel.show({ repo, base: check.base, commits: await commitsBetween(repo, check.base), preset: { [c.hash]: { action: 'reword', message } }, silent: true });
+}
+
 /** Checks that commits can be rewritten: on the current branch and without merges in between. */
 async function checkRewritable(repo: Repository, commits: CommitInfo[], action: string): Promise<{ base?: string } | undefined> {
 	if (repo.state.operation !== 'none') {
@@ -336,6 +362,17 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 			await vscode.window.showTextDocument(toGitUri(sel.repo, hash, pick.file), { preview: true });
 		}
 	});
+	ctx.register('changeline.log.compareVersions', async (arg?: LogArg) => {
+		const sel = await selectedCommits(arg);
+		if (!sel || sel.commits.length !== 2) {
+			return;
+		}
+		const [a, b] = sel.commits;
+		const aFirst = (await sel.repo.isAncestor(a.hash, b.hash)) || (!(await sel.repo.isAncestor(b.hash, a.hash)) && a.commitDate <= b.commitDate);
+		const [older, newer] = aFirst ? [a, b] : [b, a];
+		const file = historyFile(sel.controller);
+		await ComparePanel.show({ repo: sel.repo, title: vscode.l10n.t('Compare {0} with {1}', shortHash(older.hash), shortHash(newer.hash)), left: older.hash, right: newer.hash, leftLabel: shortHash(older.hash), rightLabel: shortHash(newer.hash), swappable: true, paths: file ? [file] : undefined });
+	});
 	ctx.register('changeline.log.compareWithLocal', async (arg?: LogArg) => {
 		const sel = await selectedCommits(arg);
 		const file = sel && historyFile(sel.controller);
@@ -522,37 +559,15 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 	});
 	ctx.register('changeline.log.editMessage', async (arg?: LogArg) => {
 		const sel = await selectedCommits(arg);
-		if (!sel) {
-			return;
+		if (sel) {
+			await editCommitMessage(sel.repo, sel.commits[0].hash);
 		}
-		const { repo } = sel;
-		const c = await repo.getCommit(sel.commits[0].hash);
-		const isHead = c.hash === repo.state.head;
-		const check = isHead ? { base: c.parents[0] } : await checkRewritable(repo, [c], vscode.l10n.t('Edit Commit Message'));
-		if (!check) {
-			return;
-		}
-		const result = await showDialog({
-			title: vscode.l10n.t('Edit Commit Message: {0}', shortHash(c.hash)),
-			fields: [{ id: 'message', type: 'textarea', value: c.body, rows: 12, monospace: true, required: true, focus: true }],
-			okLabel: 'OK',
-			width: 720,
-		});
-		if (!result) {
-			return;
-		}
-		const message = String(result.values.message);
-		if (isHead) {
-			await repo.amendMessage(message);
-			void vscode.window.showInformationMessage(vscode.l10n.t('Commit message changed.'));
-			return;
-		}
-		await RebasePanel.show({ repo, base: check.base, commits: await commitsBetween(repo, check.base), preset: { [c.hash]: { action: 'reword', message } }, silent: true });
 	});
 	ctx.register('changeline.log.fixup', async (arg?: LogArg) => {
 		const sel = await selectedCommits(arg);
 		if (sel) {
 			commit.setMessage(`fixup! ${sel.commits[0].subject}`);
+			commit.setRebaseTarget(sel.repo, sel.commits[0].hash);
 			await vscode.commands.executeCommand('changeline.commit');
 		}
 	});
@@ -560,6 +575,7 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		const sel = await selectedCommits(arg);
 		if (sel) {
 			commit.setMessage(`squash! ${sel.commits[0].subject}\n\n`);
+			commit.setRebaseTarget(sel.repo, sel.commits[0].hash);
 			await vscode.commands.executeCommand('changeline.commit');
 		}
 	});

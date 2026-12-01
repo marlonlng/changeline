@@ -360,5 +360,8 @@
 	"config.changelists.conflictTracking": "Nachfragen, wenn eine Datei bearbeitet wird, deren Änderungen alle zu einer nicht aktiven Changelist gehören (*Enable changelist conflict tracking*). Mit partiellen Changelists kommt die neue Änderung sonst in die aktive Changelist.",
 	"config.changelists.highlightConflicts": "Dateien mit ignoriertem Changelist-Konflikt im Explorer und in Editor-Tabs hervorheben (*Highlight files with conflicts*).",
 	"command.log.branchesAtCommit": "Branches und Tags an diesem Commit...",
-	"command.log.addToRemoteBranch": "Commits zu Remote-Branch hinzufügen..."
+	"command.log.addToRemoteBranch": "Commits zu Remote-Branch hinzufügen...",
+	"command.log.compareVersions": "Versionen vergleichen",
+	"command.annotate.revision": "Revision annotieren",
+	"config.annotate.showCommitNumber": "Die Commit-Nummer in Annotationen zeigen: die Position des Commits in der Historie der Datei, der älteste ist 1."
 }

@@ -73,6 +73,8 @@ test('layoutGraph: long edges end in arrows and free their lane, unless shown', 
 	assert.ok(cut[3].lines.some((l) => l.arrow === 'down'), 'the edge ends with an arrow a few rows below the merge');
 	assert.equal(cut[20].width, 1, 'the lane is free in between');
 	assert.ok(cut[38].lines.some((l) => l.arrow === 'up'), 'the edge starts again a few rows above the parent');
+	assert.equal(cut[3].lines.find((l) => l.arrow === 'down')!.target, 's0', 'the down arrow leads to the parent');
+	assert.equal(cut[38].lines.find((l) => l.arrow === 'up')!.target, 'm0', 'the up arrow leads back to the child');
 	assert.equal(cut[41].node, 1);
 	const full = layoutGraph(commits, { longEdges: true });
 	assert.ok(full.every((r) => r.lines.every((l) => !l.arrow)));

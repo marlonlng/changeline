@@ -146,7 +146,16 @@ test('annotate gutter: commands per line, hide and restore a revision, blame opt
 		await setting('annotate.detectMovementsAcrossFiles', true);
 		await blame.refreshAll();
 		assert.equal(blame.lineCommit(uri, 1)?.hash, second, 'blame with -M and -C still works');
+		await setting('annotate.showCommitNumber', true);
+		await blame.refreshAll();
+		await waitFor(() => blame.commitNumber(uri, second) === 2 && blame.commitNumber(uri, first) === 1, 'commit numbers in the history of the file');
+		await vscode.commands.executeCommand('changeline.annotate.revision', { lineNumber: 2, uri });
+		await waitFor(() => vscode.window.activeTextEditor?.document.uri.scheme === 'changeline', 'file at the annotated revision');
+		const atRevision = vscode.window.activeTextEditor!.document;
+		await waitFor(() => blame.isActive(atRevision.uri), 'the revision is annotated');
+		assert.equal(atRevision.getText(), 'alpha\nBETA\ngamma\n');
 	} finally {
+		await setting('annotate.showCommitNumber', undefined);
 		await setting('annotate.detectMovementsWithinFile', undefined);
 		await setting('annotate.detectMovementsAcrossFiles', undefined);
 		await vscode.commands.executeCommand('changeline.annotate.close');
@@ -1734,6 +1743,64 @@ test('compare with clipboard outside a repository uses the VS Code diff editor',
 	} finally {
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('fixup from the log, then Commit and Rebase folds the change into the commit; Edit Commit Message after committing', async () => {
+	const s = api._test.services();
+	const repo = mainRepo();
+	const commit = api._test.commit;
+	const target = await commitFile('cr-a.txt', 'a\n', 'commit and rebase target');
+	await commitFile('cr-b.txt', 'b\n', 'commit and rebase later');
+	await vscode.commands.executeCommand('changeline.showLog');
+	const c = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+	c.setSelection([]);
+	fs.writeFileSync(repo.absolutePath('cr-a.txt'), 'a fixed\n');
+	await repo.refresh();
+	await waitFor(() => api._test.changesView.allFiles().some((f) => f.change.path === 'cr-a.txt'), 'change listed');
+	s.changelists.includeOnly([repo.absolutePath('cr-a.txt')]);
+	let edit = true;
+	const restore = stubWindow({ info: (_m, items) => (edit ? items.find((i) => i === 'Edit Commit Message') : undefined), warning: () => undefined });
+	api._test.setDialogResponder((spec) => (spec.title.startsWith('Edit Commit Message') ? { button: 'ok', values: { message: 'commit and rebase later, reworded' } } : undefined));
+	try {
+		edit = false;
+		await vscode.commands.executeCommand('changeline.log.fixup', { logId: c.id, hash: target });
+		assert.equal(commit.message, 'fixup! commit and rebase target');
+		assert.equal(commit.pendingRebase?.hash, target, 'Commit and Rebase offered for the fixup');
+		assert.equal(await commit.commit({ message: commit.message, amend: false, push: false, rebase: true, options: commit.options }), true);
+		await waitFor(async () => (await repo.getCommit('HEAD')).subject === 'commit and rebase later', 'rebased');
+		assert.equal((await repo.getCommit('HEAD~1')).subject, 'commit and rebase target', 'no fixup commit left');
+		assert.equal((await repo.getContent('HEAD~1', 'cr-a.txt')).toString(), 'a fixed\n', 'the change went into the chosen commit');
+		assert.equal(commit.pendingRebase, undefined);
+
+		edit = true;
+		fs.writeFileSync(repo.absolutePath('cr-b.txt'), 'b changed\n');
+		await repo.refresh();
+		await waitFor(() => api._test.changesView.allFiles().some((f) => f.change.path === 'cr-b.txt'), 'second change listed');
+		s.changelists.includeOnly([repo.absolutePath('cr-b.txt')]);
+		assert.equal(await commit.commit({ message: 'commit to reword', amend: false, push: false, options: commit.options }), true);
+		await waitFor(async () => (await repo.getCommit('HEAD')).subject === 'commit and rebase later, reworded', 'message edited from the notification');
+	} finally {
+		restore();
+		api._test.setDialogResponder(undefined);
+		await repo.refresh();
+	}
+});
+
+test('log: Compare Versions of two selected commits', async () => {
+	const repo = mainRepo();
+	const one = await commitFile('cv.txt', 'one\n', 'compare versions one');
+	await commitFile('cv-other.txt', 'x\n', 'compare versions between');
+	const three = await commitFile('cv.txt', 'three\n', 'compare versions three');
+	await vscode.commands.executeCommand('changeline.showLog');
+	const c = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+	c.setSelection([await repo.getCommit(three), await repo.getCommit(one)]);
+	try {
+		await vscode.commands.executeCommand('changeline.log.compareVersions', { logId: c.id, hash: three });
+		await waitFor(() => hasTab(`Compare ${one.slice(0, 8)} with ${three.slice(0, 8)}`), 'compare panel from the older to the newer commit');
+	} finally {
+		c.setSelection([]);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 	}
 });
 
