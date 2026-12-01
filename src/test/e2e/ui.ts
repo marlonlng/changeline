@@ -164,6 +164,12 @@ test('diff viewer: highlighting, word diff, whitespace, collapse, F7, unified, i
 test('diff viewer: Show Diff in the change popup of the editor selects that change', async () => {
 	const uri = vscode.Uri.file(path.join(ws, 'src/code.ts'));
 	const at = (line: number) => ({ originalStartLineNumber: line, originalEndLineNumber: line, modifiedStartLineNumber: line, modifiedEndLineNumber: line });
+	await waitFor(() => {
+		const text = read('src/code.ts');
+		return text.includes('  export const value20 = 20;') && text.includes('value35 = 3500') && !text.includes('"Hi "');
+	}, 'code.ts with the two changes left by the previous test');
+	await waitFor(() => (api._test.services().context.globalState.get<{ whitespace?: string }>('changeline.diff.viewSettings')?.whitespace ?? 'none') === 'none', 'whitespace mode of the previous test saved');
+	await repo().refresh();
 	await vscode.commands.executeCommand('changeline.lineStatus.showDiff', uri, [at(21), at(36)], 1);
 	const w = await webview('Diff: code.ts');
 	try {
@@ -193,8 +199,37 @@ test('diff viewer: next / previous file with Alt+Right / Alt+Left', async () => 
 	await waitFor(async () => !(await shown())?.endsWith('a.txt'), 'other file shown');
 	await w.key('ArrowLeft', { alt: true });
 	await waitFor(async () => Number(await index()) === start, 'Alt+Left goes back');
+	await waitFor(async () => (await shown())?.endsWith('a.txt'), 'a.txt shown again');
+	await w.key('F7');
+	await w.waitFor(`document.querySelector('.nav-hint')?.textContent === 'Press F7 again to go to the next file'`, 'hint at the last change');
+	assert.equal(Number(await index()), start, 'still on the same file');
+	await w.key('F7');
+	await waitFor(async () => Number(await index()) === start + 1, 'F7 again goes to the next file');
 	await closeAll();
 	await repo().restore(['a.txt', 'b.txt', 'src/code.ts']);
+});
+
+test('diff viewer: edit the local side in place, the diff follows and the file is saved', async () => {
+	await commitFile('edit-in-diff.txt', 'one\ntwo\nthree\nfour\nfive\n', 'edit in diff base');
+	fs.writeFileSync(path.join(ws, 'edit-in-diff.txt'), 'one\nTWO\nthree\nfour\nfive\n');
+	const node = await changed('edit-in-diff.txt');
+	await vscode.commands.executeCommand('changeline.changes.open', node);
+	const w = await webview('Diff: edit-in-diff.txt');
+	try {
+		await w.waitFor(`document.querySelectorAll('.pane.r .ch').length === 1`, 'one change');
+		await w.eval(`[...document.querySelectorAll('.pane.r .line')].find((l) => l.textContent.includes('five')).querySelector('.code').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+		await w.waitFor(`document.activeElement?.classList.contains('inline-editor')`, 'editor in the right pane');
+		await w.eval(`(() => { const ta = document.activeElement; ta.setRangeText(' 3', ta.selectionStart, ta.selectionEnd, 'end'); ta.dispatchEvent(new Event('input')); })()`);
+		await w.waitFor(`document.querySelectorAll('.pane.r .ch').length === 2 && document.activeElement?.classList.contains('inline-editor')`, 'the diff follows the typing and the caret stays');
+		await waitFor(() => read('edit-in-diff.txt') === 'one\nTWO\nthree\nfour\nfive 3\n', 'saved to the file');
+		await w.eval(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+		await w.waitFor(`!document.querySelector('.inline-editor')`, 'edit mode left with Escape');
+		await w.waitFor(`document.querySelectorAll('.pane.r .ch').length === 2`, 'the diff of the saved file');
+	} finally {
+		await closeAll();
+		await repo().run(['checkout', '--', 'edit-in-diff.txt']);
+		await repo().refresh();
+	}
 });
 
 test('conflicts dialog and merge window: accept theirs, resolve simple conflicts, apply non-conflicting, accept left, apply', async () => {

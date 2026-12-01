@@ -108,6 +108,7 @@ export interface Settings {
 	collapse: boolean;
 	highlight: HighlightMode;
 	context: number;
+	goToNextFile?: boolean;
 }
 
 export interface DiffData {
@@ -135,6 +136,8 @@ export interface DiffData {
 	chunkLists?: Record<string, string>;
 	/** Partial changelists are off: changes are moved with their whole file, not per chunk. */
 	noChunkMove?: boolean;
+	/** The right side is the local file and can be edited in the viewer, like in JetBrains IDEs. */
+	editable?: boolean;
 	focus?: { change: LineChange; id: number };
 	commit?: { hash: string; subject: string; body: string; author: string; authorEmail: string; authorDate: number; issueRules: IssueRule[] };
 }
@@ -150,6 +153,7 @@ export function swapSides(d: DiffData): DiffData {
 		leftMissing: d.rightMissing,
 		rightMissing: d.leftMissing,
 		mode: 'readonly',
+		editable: false,
 		capabilities: { ...d.capabilities, revert: false, include: false, stage: false, unstage: false },
 		excluded: [],
 		chunkLists: undefined,

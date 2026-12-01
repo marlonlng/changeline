@@ -33,6 +33,13 @@ function App() {
 	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
 	const [annotations, setAnnotations] = useState<Annotations | undefined>(undefined);
 	const [composer, setComposer] = useState<{ line: number; side: 'LEFT' | 'RIGHT'; inReplyTo?: string; text: string; startLine?: number } | null>(null);
+	const [edit, setEdit] = useState<string | null>(null);
+	const editRef = useRef<HTMLTextAreaElement | null>(null);
+	const editSel = useRef<[number, number]>([0, 0]);
+	const editSave = useRef<{ timer?: number; text?: string }>({});
+	const reattaching = useRef(false);
+	const [hint, setHint] = useState<string | null>(null);
+	const armed = useRef<{ delta: number; at: number } | undefined>(undefined);
 
 	useEffect(() => {
 		const apply = (d: DiffData) => {
@@ -42,6 +49,7 @@ function App() {
 			}
 			setData((prev) => {
 				if (!prev || prev.path !== d.path || prev.fileIndex !== d.fileIndex) {
+					setEdit(null);
 					setExpanded(new Set());
 					setCurrent(0);
 					if (bodyRef.current) {
@@ -62,16 +70,115 @@ function App() {
 		};
 	}, []);
 
-	const s = settings ?? data?.settings;
-	const model = useMemo(() => (data && s && !data.binary && !data.tooLarge ? buildModel(data, s) : null), [data, s?.whitespace, s?.highlight, s?.showWhitespace]);
+	const stored = settings ?? raw?.settings;
+	const s = stored && edit !== null ? { ...stored, alignChanges: false, collapse: false } : stored;
+	const eol = /\r\n/.test(raw?.right ?? '') ? '\r\n' : '\n';
+	const view = useMemo(() => (data && edit !== null ? { ...data, right: edit.replace(/\n/g, eol), review: undefined, chunkLists: undefined } : data), [data, edit, eol]);
+	const model = useMemo(() => (view && s && !view.binary && !view.tooLarge ? buildModel(view, s) : null), [view, s?.whitespace, s?.highlight, s?.showWhitespace]);
 	const blocks = useMemo(() => (model && s ? buildBlocks(model, s.collapse, s.context, expanded) : []), [model, s?.collapse, s?.context, expanded]);
 	const html = useMemo(() => {
-		if (!model || !data || !s) {
+		if (!model || !view || !s) {
 			return '';
 		}
 		const ann = s.annotate ? (swapped ? { left: annotations?.right, right: annotations?.left } : annotations ?? {}) : undefined;
-		return s.sideBySide ? renderSides(model, blocks, data, s, current, ann) : renderUnified(model, blocks, data, s, current, ann);
-	}, [model, blocks, data, s?.sideBySide, current, s?.annotate, s?.alignChanges, annotations]);
+		return s.sideBySide ? renderSides(model, blocks, view, s, current, ann) : renderUnified(model, blocks, view, s, current, ann);
+	}, [model, blocks, view, s?.sideBySide, current, s?.annotate, s?.alignChanges, annotations]);
+
+	const saveEdit = (text: string, now = false) => {
+		const st = editSave.current;
+		window.clearTimeout(st.timer);
+		st.text = text;
+		const flush = () => {
+			if (st.text !== undefined) {
+				const value = st.text.replace(/\n/g, eol);
+				st.text = undefined;
+				void call('editText', { text: value });
+			}
+		};
+		if (now) {
+			flush();
+		} else {
+			st.timer = window.setTimeout(flush, 400);
+		}
+	};
+
+	const stopEditing = () => {
+		const ta = editRef.current;
+		if (ta && editSave.current.text !== undefined) {
+			saveEdit(ta.value, true);
+		}
+		ta?.remove();
+		editRef.current = null;
+		setEdit(null);
+	};
+
+	/** JetBrains lets the user type in the local side of the diff: a transparent textarea over the highlighted lines. */
+	const startEditing = (caret: number) => {
+		if (!raw) {
+			return;
+		}
+		editSel.current = [caret, caret];
+		setEdit((raw.right ?? '').replace(/\r\n/g, '\n'));
+	};
+
+	const attachEditor = (master: HTMLElement) => {
+		const content = (master.querySelector('.content') as HTMLElement | null) ?? master;
+		const firstCode = content.querySelector('.line .code') as HTMLElement | null;
+		if (!firstCode || edit === null) {
+			return;
+		}
+		let ta = editRef.current;
+		if (!ta) {
+			ta = document.createElement('textarea');
+			ta.className = 'inline-editor';
+			ta.spellcheck = false;
+			ta.wrap = 'off';
+			ta.addEventListener('input', () => {
+				editSel.current = [ta!.selectionStart, ta!.selectionEnd];
+				setEdit(ta!.value);
+				saveEdit(ta!.value);
+			});
+			ta.addEventListener('keydown', (e) => {
+				if (e.key === 'Escape') {
+					e.preventDefault();
+					stopEditing();
+				} else if (e.key === 'Tab' && !e.shiftKey) {
+					e.preventDefault();
+					ta!.setRangeText('\t', ta!.selectionStart, ta!.selectionEnd, 'end');
+					ta!.dispatchEvent(new Event('input'));
+				}
+				if (e.key !== 'F7' && e.key !== 'F4') {
+					e.stopPropagation();
+				}
+			});
+			ta.addEventListener('select', () => (editSel.current = [ta!.selectionStart, ta!.selectionEnd]));
+			ta.addEventListener('keyup', () => (editSel.current = [ta!.selectionStart, ta!.selectionEnd]));
+			ta.addEventListener('mouseup', () => (editSel.current = [ta!.selectionStart, ta!.selectionEnd]));
+			ta.addEventListener('blur', () =>
+				setTimeout(() => {
+					if (!reattaching.current && document.activeElement !== editRef.current) {
+						stopEditing();
+					}
+				}, 0),
+			);
+			editRef.current = ta;
+			ta.value = edit;
+		} else if (ta.value !== edit) {
+			ta.value = edit;
+		}
+		const row = firstCode.parentElement as HTMLElement;
+		const lines = edit.split('\n').length;
+		ta.style.top = `${row.offsetTop}px`;
+		ta.style.left = `${firstCode.offsetLeft}px`;
+		ta.style.lineHeight = `${row.offsetHeight}px`;
+		ta.style.height = `${lines * row.offsetHeight}px`;
+		ta.style.width = `${Math.max(content.scrollWidth, master.clientWidth) - firstCode.offsetLeft}px`;
+		reattaching.current = true;
+		content.appendChild(ta);
+		ta.focus({ preventScroll: true });
+		ta.setSelectionRange(editSel.current[0], editSel.current[1]);
+		reattaching.current = false;
+	};
 
 	useEffect(() => {
 		setAnnotations(undefined);
@@ -115,6 +222,9 @@ function App() {
 			bandsRef.current = html.bands;
 		}
 		master.scrollTop = top;
+		if (edit !== null) {
+			attachEditor(master);
+		}
 		for (const box of rootPartial()) {
 			box.indeterminate = true;
 		}
@@ -153,7 +263,7 @@ function App() {
 		if (patch.syncScroll !== undefined && linksRef.current) {
 			linksRef.current.synced = patch.syncScroll;
 		}
-		const next = { ...s!, ...patch };
+		const next = { ...stored!, ...patch };
 		setSettings(next);
 		void call('saveSettings', patch);
 	};
@@ -197,14 +307,24 @@ function App() {
 		}
 		const next = current + delta;
 		if (next < 0 || next >= model.chunks.length) {
-			if (data && data.files.length > 1) {
+			if (data && data.files.length > 1 && s?.goToNextFile !== false) {
 				const f = data.fileIndex + delta;
 				if (f >= 0 && f < data.files.length) {
-					void navigate(f);
+					if (armed.current && armed.current.delta === delta && Date.now() - armed.current.at < 4000) {
+						armed.current = undefined;
+						setHint(null);
+						void navigate(f);
+					} else {
+						armed.current = { delta, at: Date.now() };
+						setHint(delta > 0 ? t('Press F7 again to go to the next file') : t('Press Shift+F7 again to go to the previous file'));
+						setTimeout(() => setHint((h) => (armed.current ? h : null)), 4000);
+					}
 				}
 			}
 			return;
 		}
+		armed.current = undefined;
+		setHint(null);
 		setCurrent(next);
 		setTimeout(() => scrollToChunk(next), 0);
 	};
@@ -320,10 +440,31 @@ function App() {
 		if (chunk) {
 			setCurrent(Number(chunk.dataset.chunk));
 		}
+		const code = entry.closest('.pane.r .line .code') as HTMLElement | null;
+		if (code && edit === null && raw?.editable && !swapped && s?.sideBySide && !window.getSelection()?.toString()) {
+			const ln = code.parentElement?.querySelector('[data-line]') as HTMLElement | null;
+			const line = Number(ln?.dataset.line ?? 0) - 1;
+			if (line >= 0) {
+				const lines = (raw.right ?? '').replace(/\r\n/g, '\n').split('\n');
+				const start = lines.slice(0, line).reduce((n, l) => n + l.length + 1, 0);
+				const pos = (document as any).caretRangeFromPoint?.(e.clientX, e.clientY) as Range | null;
+				let column = lines[line]?.length ?? 0;
+				if (pos && code.contains(pos.startContainer)) {
+					const r = document.createRange();
+					r.setStart(code, 0);
+					r.setEnd(pos.startContainer, pos.startOffset);
+					column = Math.min(r.toString().length, column);
+				}
+				startEditing(start + column);
+			}
+		}
 	};
 
 	const onBodyDblClick = (e: MouseEvent) => {
 		const element = e.target as HTMLElement;
+		if (element.tagName === 'TEXTAREA') {
+			return;
+		}
 		const line = element.closest('.line, .u-line') as HTMLElement | null;
 		const ln = line?.querySelector(swapped ? '[data-oline]' : '[data-line]') as HTMLElement | null;
 		if (ln && data?.capabilities.source) {
@@ -546,6 +687,7 @@ function App() {
 					)}
 				</div>
 			)}
+			{hint && <div class="nav-hint">{hint}</div>}
 			{menu && (
 				<PopupMenu
 					x={menu.x}
@@ -559,6 +701,7 @@ function App() {
 						{ label: `${s.showWhitespace ? '✓ ' : '   '}${t('Show White Spaces')}`, onClick: () => update({ showWhitespace: !s.showWhitespace }) },
 						{ label: `${s.collapse ? '✓ ' : '   '}${t('Collapse unchanged fragments')}`, onClick: () => update({ collapse: !s.collapse }) },
 						{ label: `${s.annotate ? '✓ ' : '   '}${t('Annotate with Git Blame')}`, onClick: () => update({ annotate: !s.annotate }) },
+						{ label: `${s.goToNextFile !== false ? '✓ ' : '   '}${t('Go to the next file after reaching last change')}`, onClick: () => update({ goToNextFile: s.goToNextFile === false }) },
 						'sep',
 						{ label: `   ${t('Open in New Window')}`, onClick: () => void call('newWindow') },
 					]}

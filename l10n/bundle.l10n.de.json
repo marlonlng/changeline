@@ -1367,5 +1367,8 @@
 	"Reveal in File Manager": "Im Dateimanager zeigen",
 	"The task \"{0}\" to run after the commit was not found.": "Der Task „{0}“, der nach dem Commit laufen soll, wurde nicht gefunden.",
 	"Always Remove": "Immer entfernen",
-	"Remove {0} from Git?": "{0} aus Git entfernen?"
+	"Remove {0} from Git?": "{0} aus Git entfernen?",
+	"Press F7 again to go to the next file": "Erneut F7 drücken, um zur nächsten Datei zu wechseln",
+	"Press Shift+F7 again to go to the previous file": "Erneut Umschalt+F7 drücken, um zur vorherigen Datei zu wechseln",
+	"Go to the next file after reaching last change": "Nach der letzten Änderung zur nächsten Datei wechseln"
 }

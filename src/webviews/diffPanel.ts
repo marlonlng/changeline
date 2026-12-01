@@ -27,6 +27,7 @@ export interface DiffViewSettings {
 	collapse: boolean;
 	highlight: HighlightMode;
 	context: number;
+	goToNextFile: boolean;
 }
 
 export async function readSide(repo: Repository, side: DiffSide): Promise<Buffer | undefined> {
@@ -168,6 +169,7 @@ export class DiffPanel extends WebviewPanelBase {
 			collapse: stored.collapse ?? config('diff.collapseUnchanged', false),
 			highlight: stored.highlight ?? ((stored as { highlightWords?: boolean }).highlightWords === false ? 'lines' : config<HighlightMode>('diff.highlighting', 'words')),
 			context: config('diff.contextLines', 4),
+			goToNextFile: stored.goToNextFile ?? true,
 		};
 	}
 
@@ -224,6 +226,7 @@ export class DiffPanel extends WebviewPanelBase {
 				unstage: t.mode === 'staged' && canEdit,
 				source: t.right.kind === 'working' || t.right.kind === 'git',
 			},
+			editable: t.right.kind === 'working' && t.mode !== 'readonly' && !!rightBuf && !binary && !tooLarge,
 			included: s.changelists.isAnyPartIncluded(abs),
 			excluded,
 			fileIndex: this.ctx.index,
@@ -262,6 +265,15 @@ export class DiffPanel extends WebviewPanelBase {
 			saveSettings: async (p: Partial<DiffViewSettings>) => {
 				const current = services().context.globalState.get<Partial<DiffViewSettings>>(SETTINGS_KEY, {});
 				await services().context.globalState.update(SETTINGS_KEY, { ...current, ...p });
+			},
+			editText: async (p: { text: string }) => {
+				const t = this.target;
+				if (t.right.kind !== 'working') {
+					return;
+				}
+				await writeWorkingFile(t.repo.absolutePath(t.path), p.text);
+				await t.repo.refresh();
+				await this.reload();
 			},
 			revertChunk: async (p: { key: string; whitespace: WhitespaceMode; split?: boolean }) => {
 				const t = this.target;
