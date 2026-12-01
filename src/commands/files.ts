@@ -421,7 +421,7 @@ async function previewPatch(repo: Repository, patchFile: string, targets: string
 export function watchClipboardPatches(): vscode.Disposable {
 	let offered = '';
 	return vscode.window.onDidChangeWindowState(async (e) => {
-		if (!e.focused || !config('patch.detectInClipboard', true) || !services().repos.repositories.length) {
+		if (!e.focused || !config('patch.detectInClipboard', false) || !services().repos.repositories.length) {
 			return;
 		}
 		const text = await vscode.env.clipboard.readText();

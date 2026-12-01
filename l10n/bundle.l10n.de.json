@@ -1357,5 +1357,7 @@
 	"Annotate Revision": "Revision annotieren",
 	"Commit Number": "Commit-Nummer",
 	"Commit, then fold the commit into {0} with an autosquash rebase": "Committen und den Commit dann per Autosquash-Rebase in {0} einfalten",
-	"Commit and Rebase": "Commit und Rebase"
+	"Commit and Rebase": "Commit und Rebase",
+	"These files are larger than {0} MB:": "Diese Dateien sind größer als {0} MB:",
+	"These file names might cause issues on other systems (Windows):": "Diese Dateinamen können auf anderen Systemen (Windows) Probleme machen:"
 }

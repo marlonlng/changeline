@@ -58,17 +58,17 @@ export class CommitController implements vscode.Disposable {
 			const previous = cl.get(lastActive);
 			lastActive = cl.active.id;
 			const draft = this._message.trim();
-			if (previous && draft && draft !== (previous.comment ?? '').trim()) {
-				cl.edit(previous.id, previous.name, draft);
+			if (previous && draft !== (previous.comment ?? '').trim()) {
+				cl.edit(previous.id, previous.name, draft || undefined);
 			}
-			this.setMessage(cl.active.comment ?? '');
+			this.setMessage(messageForList(cl.active));
 		});
 	}
 
 	private subscription: vscode.Disposable;
 
 	/** Prefills the message from git's commit.template, like JetBrains IDEs do. */
-	async loadTemplate(): Promise<void> {
+	async loadTemplate(replace = false): Promise<void> {
 		const repo = services().repos.current();
 		const file = repo && (await repo.getConfig('commit.template'));
 		if (!repo || !file) {
@@ -77,7 +77,7 @@ export class CommitController implements vscode.Disposable {
 		const resolved = file.startsWith('~') ? path.join(os.homedir(), file.slice(1)) : path.isAbsolute(file) ? file : path.join(repo.root, file);
 		try {
 			const text = (await fs.promises.readFile(resolved, 'utf8')).replace(/^#.*$\n?/gm, '').trimEnd();
-			if (text && !this._message) {
+			if (text && (replace || !this._message)) {
 				this.setMessage(text);
 			}
 		} catch {
@@ -134,14 +134,14 @@ export class CommitController implements vscode.Disposable {
 			runHooks: st.get('changeline.commit.runHooks', config('commit.runHooks', true)),
 			author: st.get('changeline.commit.author', ''),
 			analyzeCode: st.get('changeline.commit.analyzeCode', config('commit.analyzeCode', false)),
-			checkTodo: st.get('changeline.commit.checkTodo', config('commit.checkTodo', false)),
+			checkTodo: st.get('changeline.commit.checkTodo', config('commit.checkTodo', true)),
 			cleanupWhitespace: st.get('changeline.commit.cleanupWhitespace', false),
 			reformatCode: st.get('changeline.commit.reformatCode', config('commit.reformatCode', false)),
 			optimizeImports: st.get('changeline.commit.optimizeImports', config('commit.optimizeImports', false)),
 			cleanupCode: st.get('changeline.commit.cleanupCode', false),
 			gpgSign: st.get('changeline.commit.gpgSign', false),
 			runTests: st.get('changeline.commit.runTests', false),
-			checksAfterCommit: st.get('changeline.commit.checksAfterCommit', false),
+			checksAfterCommit: st.get('changeline.commit.checksAfterCommit', config('commit.checksAfterCommit', true)),
 		};
 	}
 
@@ -303,6 +303,9 @@ export class CommitController implements vscode.Disposable {
 			if (!(await this.checkLineSeparators(repos, [...filesByRepo.values()].flat()))) {
 				return false;
 			}
+			if (!(await this.checkFiles([...filesByRepo.values()].flat()))) {
+				return false;
+			}
 			const after = req.options.checksAfterCommit && (req.options.runTests || req.options.analyzeCode);
 			if (!(await this.runChecks([...filesByRepo.values()].flat(), after ? { ...req.options, runTests: false, analyzeCode: false } : req.options))) {
 				return false;
@@ -330,12 +333,18 @@ export class CommitController implements vscode.Disposable {
 			await this.remember(message.trim());
 			this.amendedFrom = undefined;
 			this._amend = false;
-			this.setMessage('');
-			const active = services().changelists.active;
-			if (active.comment && active.comment.trim() === message.trim()) {
-				services().changelists.edit(active.id, active.name, undefined);
+			const cl = services().changelists;
+			const active = cl.active;
+			if (config('commit.clearInitialMessage', false)) {
+				this.setMessage('');
+				if (active.comment) {
+					cl.edit(active.id, active.name, undefined);
+				}
+			} else {
+				cl.edit(active.id, active.name, message.trim());
+				this.setMessage(message.trim());
+				await this.loadTemplate(true);
 			}
-			await this.loadTemplate();
 			const subject = message.split('\n')[0];
 			const count = committed.reduce((n, c) => n + c.count, 0);
 			const editLabel = vscode.l10n.t('Edit Commit Message');
@@ -494,6 +503,38 @@ export class CommitController implements vscode.Disposable {
 			} else if (choice !== vscode.l10n.t('Commit As Is')) {
 				return false;
 			}
+		}
+		return true;
+	}
+
+	/**
+	 * Git settings "Warn when committing files larger than [50] MB" and "Warn when committing files with names that
+	 * might cause issues on other systems" (not checked on Windows, where such files cannot exist).
+	 */
+	private async checkFiles(files: FileNode[]): Promise<boolean> {
+		const limit = config('commit.largeFileLimit', 50);
+		const large: string[] = [];
+		const badNames: string[] = [];
+		for (const f of files.filter((x) => x.change.status !== 'D')) {
+			if (limit > 0) {
+				const size = await fs.promises.stat(f.abs).then((st) => st.size, () => 0);
+				if (size > limit * 1024 * 1024) {
+					large.push(`${f.change.path} (${(size / 1024 / 1024).toFixed(1)} MB)`);
+				}
+			}
+			if (process.platform !== 'win32' && config('commit.warnAboutBadFileNames', true) && problematicFileName(f.change.path)) {
+				badNames.push(f.change.path);
+			}
+		}
+		const ask = async (message: string, names: string[]) => {
+			const commit = vscode.l10n.t('Commit Anyway');
+			return (await vscode.window.showWarningMessage(`${message}\n${names.slice(0, 10).join('\n')}${names.length > 10 ? '\n…' : ''}`, { modal: true }, commit)) === commit;
+		};
+		if (large.length && !(await ask(vscode.l10n.t('These files are larger than {0} MB:', limit), large))) {
+			return false;
+		}
+		if (badNames.length && !(await ask(vscode.l10n.t('These file names might cause issues on other systems (Windows):'), badNames))) {
+			return false;
 		}
 		return true;
 	}
@@ -787,4 +828,17 @@ function todoRegex(): RegExp {
 	} catch {
 		return /\b(TODO|FIXME)\b/;
 	}
+}
+
+/** A path segment that Windows cannot create: reserved device names, forbidden characters, trailing dots or spaces. */
+export function problematicFileName(relPath: string): boolean {
+	return relPath.split('/').some((seg) => /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.[^.]*)?$/i.test(seg) || /[<>:"\\|?*\x00-\x1f]/.test(seg) || /[. ]$/.test(seg));
+}
+
+/** JetBrains' message for a changelist: its comment, else its name unless it is the default "Changes". */
+function messageForList(list: { name: string; comment?: string }): string {
+	if (list.comment?.trim()) {
+		return list.comment;
+	}
+	return list.name === vscode.l10n.t('Changes') || list.name === 'Changes' ? '' : list.name;
 }

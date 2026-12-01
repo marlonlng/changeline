@@ -774,7 +774,7 @@ test('changelists: commit message draft per changelist, empty inactive changelis
 		commit.setMessage('Draft for the first list');
 		cl.setActive(other.id);
 		await waitFor(() => cl.get(first.id)?.comment === 'Draft for the first list', 'draft kept as the comment of the previous changelist');
-		assert.equal(commit.message, '', 'the new active changelist has no draft yet');
+		assert.equal(commit.message, 'Draft list', 'a changelist without a comment offers its name as message');
 		cl.setActive(first.id);
 		await waitFor(() => commit.message === 'Draft for the first list', 'draft restored with its changelist');
 		await setting('changelists.removeEmptyInactive', 'silently');
@@ -1058,7 +1058,7 @@ async function changeOnly(rel: string, content: string): Promise<string> {
 test('before-commit checks: analyze code, check TODO, run tests, reformat, optimize imports', async () => {
 	const repo = mainRepo();
 	const commit = api._test.commit;
-	const run = (message: string, options: Partial<typeof commit.options>) => commit.commit({ message, amend: false, push: false, options: { ...commit.options, ...options } });
+	const run = (message: string, options: Partial<typeof commit.options>) => commit.commit({ message, amend: false, push: false, options: { ...commit.options, checksAfterCommit: false, ...options } });
 	const head = async (rel: string) => (await repo.getContent('HEAD', rel)).toString();
 	await commitFile('chk.txt', 'x1\n', 'add chk');
 	const asked: string[] = [];
@@ -1869,6 +1869,96 @@ test('partial changelists: Create Patch, Shelve, Move and Rollback act on the ch
 		if (list) {
 			cl.remove(list.id);
 		}
+	}
+});
+
+test('commit: message stays as changelist comment, Clear initial commit message, large file and file name warnings', async () => {
+	const s = api._test.services();
+	const repo = mainRepo();
+	const commit = api._test.commit;
+	const cl = s.changelists;
+	const asked: string[] = [];
+	let anyway = true;
+	const restore = stubWindow({ warning: (m, items) => (asked.push(m), anyway ? items.find((i) => i === 'Commit Anyway') : undefined), info: () => undefined });
+	const active = cl.active;
+	try {
+		await commitFile('policy.txt', 'p\n', 'policy base');
+		await changeOnly('policy.txt', 'p1\n');
+		assert.equal(await commit.commit({ message: 'Policy one', amend: false, push: false, options: commit.options }), true);
+		assert.equal(commit.message, 'Policy one', 'the message stays after the commit');
+		assert.equal(cl.active.comment, 'Policy one', 'as the comment of the changelist');
+
+		await setting('commit.clearInitialMessage', true);
+		await changeOnly('policy.txt', 'p2\n');
+		assert.equal(await commit.commit({ message: 'Policy two', amend: false, push: false, options: commit.options }), true);
+		assert.equal(commit.message, '', 'Clear initial commit message empties the field');
+		assert.equal(cl.active.comment, undefined, 'and the comment of the changelist');
+		await setting('commit.clearInitialMessage', undefined);
+
+		await setting('commit.largeFileLimit', 0.000001);
+		await changeOnly('policy.txt', 'p3 with more content\n');
+		anyway = false;
+		assert.equal(await commit.commit({ message: 'Policy large', amend: false, push: false, options: commit.options }), false, 'cancelled at the large file warning');
+		assert.match(asked.pop()!, /These files are larger than 0\.000001 MB:\npolicy\.txt/);
+		anyway = true;
+		assert.equal(await commit.commit({ message: 'Policy large', amend: false, push: false, options: commit.options }), true, 'Commit Anyway');
+		await setting('commit.largeFileLimit', undefined);
+
+		if (process.platform !== 'win32') {
+			fs.writeFileSync(repo.absolutePath('aux.txt'), 'reserved on Windows\n');
+			await repo.add(['aux.txt']);
+			await repo.refresh();
+			await waitFor(() => api._test.changesView.allFiles().some((f) => f.change.path === 'aux.txt' && f.group === 'changelist'), 'aux.txt added');
+			cl.includeOnly([repo.absolutePath('aux.txt')]);
+			anyway = false;
+			asked.length = 0;
+			assert.equal(await commit.commit({ message: 'Policy bad name', amend: false, push: false, options: commit.options }), false);
+			assert.match(asked[0] ?? '', /might cause issues on other systems \(Windows\):\naux\.txt/);
+		}
+	} finally {
+		restore();
+		await setting('commit.clearInitialMessage', undefined);
+		await setting('commit.largeFileLimit', undefined);
+		await repo.run(['rm', '--cached', '-q', '--ignore-unmatch', 'aux.txt']).catch(() => undefined);
+		fs.rmSync(repo.absolutePath('aux.txt'), { force: true });
+		cl.edit(active.id, active.name, undefined);
+		commit.setMessage('');
+		await repo.refresh();
+	}
+});
+
+test('cherry-pick adds the source reference only for commits on protected branches', async () => {
+	const repo = mainRepo();
+	const os = await import('os');
+	const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-pick-'));
+	const original = repo.state.branch!;
+	await repo.run(['init', '--bare', '-q', bare]);
+	await repo.addRemote('pickremote', bare);
+	await vscode.commands.executeCommand('changeline.showLog');
+	const c = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+	c.setSelection([]);
+	const restore = stubWindow({ info: () => undefined, warning: () => undefined });
+	try {
+		await repo.run(['checkout', '-q', '-b', 'pick-src']);
+		const pushed = await commitFile('pick-a.txt', 'a\n', 'pick pushed to main');
+		await repo.run(['push', '-q', 'pickremote', 'HEAD:refs/heads/main']);
+		const local = await commitFile('pick-b.txt', 'b\n', 'pick not pushed');
+		await repo.run(['fetch', '-q', 'pickremote']);
+		await repo.run(['checkout', '-q', original]);
+		await repo.refresh();
+		await vscode.commands.executeCommand('changeline.log.cherryPick', { logId: c.id, hash: pushed });
+		await waitFor(async () => (await repo.getCommit('HEAD')).subject === 'pick pushed to main', 'picked the pushed commit');
+		assert.match((await repo.getCommit('HEAD')).body, new RegExp(`cherry picked from commit ${pushed}`), 'suffix for a commit on a protected branch');
+		await vscode.commands.executeCommand('changeline.log.cherryPick', { logId: c.id, hash: local });
+		await waitFor(async () => (await repo.getCommit('HEAD')).subject === 'pick not pushed', 'picked the local commit');
+		assert.doesNotMatch((await repo.getCommit('HEAD')).body, /cherry picked from/, 'no suffix for a commit that is not on a protected branch');
+	} finally {
+		restore();
+		await repo.run(['checkout', '-q', original]).catch(() => undefined);
+		await repo.run(['branch', '-D', 'pick-src']).catch(() => undefined);
+		await repo.removeRemote('pickremote').catch(() => undefined);
+		await repo.refresh();
+		fs.rmSync(bare, { recursive: true, force: true });
 	}
 });
 

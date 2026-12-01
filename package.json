@@ -3081,8 +3081,28 @@
 				},
 				"changeline.commit.checkTodo": {
 					"type": "boolean",
-					"default": false,
+					"default": true,
 					"markdownDescription": "%config.commit.checkTodo%"
+				},
+				"changeline.commit.checksAfterCommit": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.commit.checksAfterCommit%"
+				},
+				"changeline.commit.clearInitialMessage": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.commit.clearInitialMessage%"
+				},
+				"changeline.commit.largeFileLimit": {
+					"type": "number",
+					"default": 50,
+					"markdownDescription": "%config.commit.largeFileLimit%"
+				},
+				"changeline.commit.warnAboutBadFileNames": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.commit.warnAboutBadFileNames%"
 				},
 				"changeline.commit.reformatCode": {
 					"type": "boolean",
@@ -3474,12 +3494,12 @@
 				},
 				"changeline.cherryPick.addSourceReference": {
 					"type": "boolean",
-					"default": false,
+					"default": true,
 					"markdownDescription": "%config.cherryPick.addSourceReference%"
 				},
 				"changeline.shelf.removeAfterUnshelve": {
 					"type": "boolean",
-					"default": true,
+					"default": false,
 					"markdownDescription": "%config.shelf.removeAfterUnshelve%"
 				},
 				"changeline.clone.recurseSubmodules": {
@@ -3526,7 +3546,7 @@
 				},
 				"changeline.patch.detectInClipboard": {
 					"type": "boolean",
-					"default": true,
+					"default": false,
 					"markdownDescription": "%config.patch.detectInClipboard%"
 				},
 				"changeline.shelf.combineWithStashes": {

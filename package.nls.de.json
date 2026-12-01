@@ -230,7 +230,7 @@
 	"config.push.autoUpdateOnReject.merge": "Remote-Änderungen mergen und erneut pushen",
 	"config.push.autoUpdateOnReject.rebase": "Auf die Remote-Änderungen rebasen und erneut pushen",
 	"config.push.protectedBranches": "Branches, auf die kein Force-Push möglich ist (Platzhalter erlaubt).",
-	"config.cherryPick.addSourceReference": "„(cherry picked from commit …)“ an Commits aus Cherry-Picks anhängen (-x).",
+	"config.cherryPick.addSourceReference": "Den Zusatz „cherry picked from commit …“ (-x) anfügen, wenn Commits aus geschützten Branches (`changeline.push.protectedBranches`) per Cherry-pick übernommen werden.",
 	"config.shelf.removeAfterUnshelve": "Erfolgreich angewendete Dateien aus dem Shelf entfernen.",
 	"config.autoFetch.interval": "Alle Remotes alle N Minuten fetchen (0 = aus).",
 	"config.statusBar.showBranch": "Aktuellen Branch in der Statusleiste anzeigen.",
@@ -363,5 +363,9 @@
 	"command.log.addToRemoteBranch": "Commits zu Remote-Branch hinzufügen...",
 	"command.log.compareVersions": "Versionen vergleichen",
 	"command.annotate.revision": "Revision annotieren",
-	"config.annotate.showCommitNumber": "Die Commit-Nummer in Annotationen zeigen: die Position des Commits in der Historie der Datei, der älteste ist 1."
+	"config.annotate.showCommitNumber": "Die Commit-Nummer in Annotationen zeigen: die Position des Commits in der Historie der Datei, der älteste ist 1.",
+	"config.commit.checksAfterCommit": "Voreinstellung für „Erweiterte Prüfungen nach dem Commit ausführen“: Tests und Code-Analyse laufen nach dem Commit statt davor.",
+	"config.commit.clearInitialMessage": "Die Commit-Nachricht nach einem Commit leeren (*Clear initial commit message*). Aus: Die Nachricht bleibt als Kommentar der Changelist stehen, wie in JetBrains-IDEs.",
+	"config.commit.largeFileLimit": "Warnen, wenn Dateien größer als so viele MB committet werden (*Warn when committing files larger than*; 0 = aus).",
+	"config.commit.warnAboutBadFileNames": "Warnen, wenn Dateien mit Namen committet werden, die auf anderen Systemen Probleme machen können (reservierte oder ungültige Namen unter Windows; unter Windows nicht geprüft)."
 }

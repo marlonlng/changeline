@@ -14,7 +14,7 @@ import { ComparePanel } from '../webviews/comparePanel';
 import { showThreeSide } from '../webviews/mergePanel';
 import { showDialog } from '../webviews/dialogPanel';
 import { renderWebviewHtml, webviewOptions } from '../webviews/host';
-import { PushPanel } from '../webviews/pushPanel';
+import { matchBranch, PushPanel } from '../webviews/pushPanel';
 import { RebasePanel } from '../webviews/rebasePanel';
 import { branchActions, newBranch, newTag, resetDialog } from './branches';
 import { automaticChangelist, selectTargetChangelist } from './changelistPicker';
@@ -110,6 +110,19 @@ export async function editCommitMessage(repo: Repository, hash: string): Promise
 		return;
 	}
 	await RebasePanel.show({ repo, base: check.base, commits: await commitsBetween(repo, check.base), preset: { [c.hash]: { action: 'reword', message } }, silent: true });
+}
+
+/** Whether one of the commits is on a remote branch that `changeline.push.protectedBranches` protects. */
+async function pushedToProtectedBranch(repo: Repository, hashes: string[]): Promise<boolean> {
+	const patterns = config<string[]>('push.protectedBranches', ['master', 'main']);
+	for (const hash of hashes) {
+		const out = (await repo.run(['branch', '-r', '--contains', hash, '--format=%(refname:short)'], { acceptExitCodes: [129] })).stdout;
+		const branches = out.split('\n').map((b) => b.trim().replace(/^[^/]+\//, '')).filter(Boolean);
+		if (branches.some((b) => patterns.some((p) => matchBranch(p, b)))) {
+			return true;
+		}
+	}
+	return false;
 }
 
 /** Checks that commits can be rewritten: on the current branch and without merges in between. */
@@ -336,7 +349,8 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 			mainline = pick.n;
 		}
 		const ordered = [...commits].reverse().map((c) => c.hash);
-		const outcome = await withSmartStash(repo, vscode.l10n.t('Cherry-Pick'), () => repo.cherryPick(ordered, { recordOrigin: vscode.workspace.getConfiguration('changeline').get('cherryPick.addSourceReference', false), mainline }));
+		const recordOrigin = config('cherryPick.addSourceReference', true) && (await pushedToProtectedBranch(repo, ordered));
+		const outcome = await withSmartStash(repo, vscode.l10n.t('Cherry-Pick'), () => repo.cherryPick(ordered, { recordOrigin, mainline }));
 		await handleOutcome(repo, outcome, commits.length === 1 ? vscode.l10n.t('Cherry-picked {0} {1}', shortHash(commits[0].hash), commits[0].subject) : vscode.l10n.t('Cherry-picked {0}', plural(commits.length, '{0} commit', '{0} commits')));
 	});
 	ctx.register('changeline.log.checkoutRevision', async (arg?: LogArg) => {

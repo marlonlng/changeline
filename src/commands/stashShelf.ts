@@ -159,7 +159,7 @@ export async function unshelveList(list: ShelvedList, only?: Set<string>): Promi
 			}
 		}
 	});
-	if (config('shelf.removeAfterUnshelve', true) && applied.size) {
+	if (config('shelf.removeAfterUnshelve', false) && applied.size) {
 		await s.shelf.removeFiles(list, applied);
 	}
 	if (result.skipped.length) {
@@ -268,7 +268,7 @@ export function registerStashShelfCommands(ctx: CommandContext, stashView: Stash
 					},
 					{ id: 'comment', type: 'textarea', label: vscode.l10n.t('Comment:'), rows: 3 },
 					{ id: 'active', type: 'checkbox', label: vscode.l10n.t('Set active'), value: false },
-					{ id: 'remove', type: 'checkbox', label: vscode.l10n.t('Remove successfully applied files from the shelf'), value: config('shelf.removeAfterUnshelve', true) },
+					{ id: 'remove', type: 'checkbox', label: vscode.l10n.t('Remove successfully applied files from the shelf'), value: config('shelf.removeAfterUnshelve', false) },
 				],
 				okLabel: vscode.l10n.t('Unshelve'),
 				width: 520,

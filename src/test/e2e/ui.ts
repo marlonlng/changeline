@@ -384,7 +384,9 @@ test('commit message view: inspections, options, commit button, amend, message h
 	await v.clickText('.footer .jg-btn.primary', 'Commit');
 	await waitFor(async () => (await repo().getCommit('HEAD')).subject === 'Commit from the view', 'committed from the button');
 	assert.equal((await repo().getContent('HEAD', 'b.txt')).toString(), 'bee from the commit view\n');
-	await v.waitFor(`document.querySelector('textarea.message').value === ''`, 'message cleared after commit');
+	await v.waitFor(`document.querySelector('textarea.message').value === ${JSON.stringify('Commit from the view\n\nBody text')}`, 'the message stays after the commit (Clear initial commit message is off)');
+	await v.type('textarea.message', '');
+	await waitFor(() => api._test.commit.message === '', 'message cleared on the host');
 
 	await v.click('.top-row label.jg-check input');
 	await v.waitFor(`document.querySelector('textarea.message').value.startsWith('Commit from the view')`, 'amend loads the last message');
