@@ -2380,6 +2380,32 @@ test('submodules: registered below the scan depth, on a branch or detached', asy
 	}
 });
 
+test('Review Mode marks the changes against the base of the checked out request', async () => {
+	const repo = mainRepo();
+	const base = await commitFile('rm.txt', 'a\nb\nc\nd\ne\n', 'review mode base');
+	await commitFile('rm.txt', 'a\nB\nc\nd\ne\nf\n', 'review mode change');
+	const mode = api._test.pullRequests.reviewMode;
+	try {
+		mode.set({ repo, baseSha: base, files: ['rm.txt'], label: '#7' });
+		const editor = await vscode.window.showTextDocument(vscode.Uri.file(repo.absolutePath('rm.txt')));
+		assert.equal(mode.active, true, 'on by default');
+		assert.deepEqual(await mode.marks(editor), { changed: [1, 5], deleted: [] });
+		const edit = new vscode.WorkspaceEdit();
+		edit.delete(editor.document.uri, new vscode.Range(3, 0, 4, 0));
+		await vscode.workspace.applyEdit(edit);
+		assert.deepEqual(await mode.marks(editor), { changed: [1, 4], deleted: [2] }, 'follows the editor, a deleted line is marked below the line before it');
+		await vscode.commands.executeCommand('changeline.pr.toggleReviewMode');
+		assert.equal(mode.active, false, 'turned off');
+		await vscode.commands.executeCommand('changeline.pr.toggleReviewMode');
+		assert.equal(mode.active, true);
+		mode.set(undefined);
+		assert.equal(mode.active, false, 'ends with the request');
+	} finally {
+		mode.set(undefined);
+		await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

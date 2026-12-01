@@ -1420,6 +1420,12 @@
 				"icon": "$(edit)"
 			},
 			{
+				"command": "changeline.pr.toggleReviewMode",
+				"title": "%command.pr.toggleReviewMode%",
+				"category": "Changeline",
+				"icon": "$(eye)"
+			},
+			{
 				"command": "changeline.pr.saveComment",
 				"title": "%command.pr.saveComment%",
 				"category": "Changeline",
@@ -2032,6 +2038,10 @@
 				},
 				{
 					"command": "changeline.pr.editComment",
+					"when": "false"
+				},
+				{
+					"command": "changeline.pr.toggleReviewMode",
 					"when": "false"
 				},
 				{
@@ -3279,6 +3289,11 @@
 					"command": "changeline.annotate.close",
 					"when": "changeline.annotateActive",
 					"group": "navigation@99"
+				},
+				{
+					"command": "changeline.pr.toggleReviewMode",
+					"when": "changeline.reviewModeAvailable && resourceScheme == file",
+					"group": "navigation@98"
 				}
 			]
 		},
@@ -4005,6 +4020,11 @@
 						"%config.removeDeletedFiles.silently%",
 						"%config.removeDeletedFiles.never%"
 					]
+				},
+				"changeline.pullRequests.reviewMode": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.pullRequests.reviewMode%"
 				},
 				"changeline.addNewFilesFromOutside": {
 					"type": "boolean",

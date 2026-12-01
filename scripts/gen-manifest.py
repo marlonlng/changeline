@@ -246,6 +246,7 @@ cmd('changeline.pr.addComment', 'Add Single Comment')
 cmd('changeline.pr.startReview', 'Start Review')
 cmd('changeline.pr.resolveThread', 'Resolve', 'check')
 cmd('changeline.pr.editComment', 'Edit Comment', 'edit')
+cmd('changeline.pr.toggleReviewMode', 'Review Mode', 'eye')
 cmd('changeline.pr.saveComment', 'Save', 'check')
 cmd('changeline.pr.cancelEditComment', 'Cancel', 'close')
 cmd('changeline.pr.deleteComment', 'Delete Comment', 'trash')
@@ -534,6 +535,7 @@ menus['comments/commentThread/title'] = [
 ]
 menus['editor/title'] = [
     O(command='changeline.annotate.close', when='changeline.annotateActive', group='navigation@99'),
+    O(command='changeline.pr.toggleReviewMode', when='changeline.reviewModeAvailable && resourceScheme == file', group='navigation@98'),
 ]
 
 submenus = [
@@ -657,6 +659,7 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.addNewFiles', setting('string', 'ask', 'What happens when a file is created in VS Code inside a repository (*When files are created*).', enum=['ask', 'silently', 'never'], enumDescriptions=['Ask whether to add it to Git', 'Add it to Git silently', 'Do not add it'])),
     ('changeline.patch.afterCreate', setting('string', 'ask', 'What happens after a patch was saved to a file (*When patch is created*).', enum=['ask', 'reveal', 'nothing'], enumDescriptions=['Ask whether to show it in the file manager', 'Show it in the file manager', 'Do nothing'])),
     ('changeline.removeDeletedFiles', setting('string', 'ask', 'With the staging area: what happens when a tracked file is deleted in VS Code (*When files are deleted*). Without it the deletion is a change of its changelist anyway.', enum=['ask', 'silently', 'never'], enumDescriptions=['Ask whether to stage the deletion', 'Stage the deletion silently', 'Do nothing'])),
+    ('changeline.pullRequests.reviewMode', setting('boolean', True, 'Turn on Review Mode when the branch of a pull or merge request is checked out: the editor marks the changes against the base of the request.')),
     ('changeline.addNewFilesFromOutside', setting('boolean', False, 'With `changeline.addNewFiles` set to silently: also add files created outside VS Code, e.g. by build tools or the terminal (*Including files created outside the IDE*).')),
     ('changeline.patch.detectInClipboard', setting('boolean', False, 'Offer to apply a patch found in the clipboard when the window gets focus (*Analyze and apply patch from clipboard on the fly*).')),
     ('changeline.shelf.showRecentlyDeleted', setting('boolean', True, 'Show the Recently Deleted node with deleted and already unshelved changes in the Shelf view.')),

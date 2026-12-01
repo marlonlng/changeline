@@ -208,6 +208,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	ctx.register('changeline.pr.addComment', (reply: vscode.CommentReply) => pullRequests.editorComments.submit(reply, 'single'));
 	ctx.register('changeline.pr.startReview', (reply: vscode.CommentReply) => pullRequests.editorComments.submit(reply, 'review'));
 	ctx.register('changeline.pr.resolveThread', (thread: vscode.CommentThread) => pullRequests.editorComments.resolve(thread, true));
+	ctx.register('changeline.pr.toggleReviewMode', () => pullRequests.reviewMode.toggle());
 	ctx.register('changeline.pr.editComment', (comment: PrEditorComment) => pullRequests.editorComments.startEdit(comment));
 	ctx.register('changeline.pr.saveComment', (comment: PrEditorComment) => pullRequests.editorComments.saveEdit(comment));
 	ctx.register('changeline.pr.cancelEditComment', (comment: PrEditorComment) => pullRequests.editorComments.cancelEdit(comment));

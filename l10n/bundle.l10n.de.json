@@ -1414,5 +1414,10 @@
 	"Define Anyway": "Trotzdem definieren",
 	"Delete this comment?": "Diesen Kommentar löschen?",
 	"Edit Comment": "Kommentar bearbeiten",
-	"Delete Comment": "Kommentar löschen"
+	"Delete Comment": "Kommentar löschen",
+	"Review Mode": "Review-Modus",
+	"Review Mode is on for {0}: changes against the base of the request are marked. Click to turn it off.": "Review-Modus ist für {0} an: Änderungen gegenüber der Basis des Requests sind markiert. Klicken zum Ausschalten.",
+	"Review Mode is off. Click to mark the changes of {0}.": "Review-Modus ist aus. Klicken, um die Änderungen von {0} zu markieren.",
+	"Before the request": "Vor dem Request",
+	"Added by the request": "Durch den Request hinzugefügt"
 }

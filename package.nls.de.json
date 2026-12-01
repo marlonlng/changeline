@@ -413,5 +413,7 @@
 	"command.pr.editComment": "Kommentar bearbeiten",
 	"command.pr.saveComment": "Speichern",
 	"command.pr.cancelEditComment": "Abbrechen",
-	"command.pr.deleteComment": "Kommentar löschen"
+	"command.pr.deleteComment": "Kommentar löschen",
+	"command.pr.toggleReviewMode": "Review-Modus",
+	"config.pullRequests.reviewMode": "Den Review-Modus einschalten, wenn der Branch eines Pull- oder Merge-Requests ausgecheckt ist: Der Editor markiert die Änderungen gegenüber der Basis des Requests."
 }

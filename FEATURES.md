@@ -117,7 +117,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | Review comments in the diff, line comments (one line or a range: shift-click a line number; a selection in the editor) and replies, previous / next comment, Resolve / Unresolve threads (resolved threads collapsed), Apply Suggestion | Diff viewer of PR files, editor | M, E, H |
 | Edit title, description, reviewers, assignees and labels; Ready for Review | PR details | M, V |
 | Viewed checkbox per changed file | Files tab | M, V |
-| Review comments in the editor while the branch of the request is checked out: reply, Add Single Comment, Start Review, Resolve | Comments in the editor | E |
+| Review comments in the editor while the branch of the request is checked out: reply, Add Single Comment, Start Review, Resolve; Review Mode marks the changes against the base of the request in the gutter, with the original code on hover (toggle in the status bar and editor title, `changeline.pullRequests.reviewMode`) | Comments in the editor | E |
 | Create pull request (base branch, head repository of a fork, title, description from the pull request / merge request template, reviewers, assignees, labels, draft, GitLab squash and delete source branch, commits and files with Show Diff); offered after pushing a new branch | Command, PR toolbar, push notification | M |
 | Share Project on GitHub / GitLab, Create Gist, Sync Fork, Open in Browser (asks for the remote when there are several) | Commands | M |
 | GitHub Enterprise, self-managed GitLab | Settings `changeline.github.enterpriseHosts`, `changeline.gitlab.hosts` | M |

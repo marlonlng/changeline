@@ -10,6 +10,7 @@ import { errorMessage, plural, showError } from '../util';
 import { ComparePanel } from '../webviews/comparePanel';
 import { showDialog } from '../webviews/dialogPanel';
 import { PrEditorComments } from './prEditorComments';
+import { PrReviewMode } from './prReviewMode';
 import { renderWebviewHtml, RpcChannel, webviewOptions } from '../webviews/host';
 
 function reviewComments(details: PrDetails, path: string, pending: LineCommentParams[] = [], me = ''): ReviewComment[] {
@@ -37,6 +38,7 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 	private details = new Map<number, PrDetails>();
 	private me = '';
 	readonly editorComments = new PrEditorComments();
+	readonly reviewMode = new PrReviewMode();
 
 	constructor(private readonly extensionUri: vscode.Uri) {}
 
@@ -82,8 +84,11 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 					this.rpc?.emit('updated', n);
 				},
 			});
+			const base = (await repo.mergeBase(merged.baseSha, 'HEAD')) ?? merged.baseSha;
+			this.reviewMode.set({ repo, baseSha: base, files: merged.files.map((f) => f.path), label: `${h.provider.kind === 'gitlab' ? '!' : '#'}${n}` });
 		} else if (this.editorComments.active?.n === n) {
 			this.editorComments.hide();
+			this.reviewMode.set(undefined);
 		}
 		return merged;
 	}
@@ -461,6 +466,7 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 	dispose(): void {
 		this.rpc?.dispose();
 		this.editorComments.dispose();
+		this.reviewMode.dispose();
 	}
 }
 
