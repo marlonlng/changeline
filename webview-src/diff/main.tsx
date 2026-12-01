@@ -371,6 +371,10 @@ function App() {
 				if (f >= 0 && f < data.files.length) {
 					void navigate(f);
 				}
+			} else if (e.key === 'Tab' && e.ctrlKey && e.shiftKey && sideBySide) {
+				e.preventDefault();
+				const target = document.activeElement && leftRef.current?.contains(document.activeElement) ? bodyRef.current : leftRef.current;
+				target?.focus();
 			} else if (e.key === 'F4' || (e.key === 'ArrowDown' && (e.metaKey || e.ctrlKey))) {
 				e.preventDefault();
 				void call('openSource', { line: sourceLine() });
@@ -603,7 +607,7 @@ function App() {
 			) : null}
 			<div class="diff-scroll" style={{ display: data.binary || data.tooLarge || identical ? 'none' : undefined }} onClick={onBodyClick as any} onDblClick={onBodyDblClick as any}>
 				{s.sideBySide ? (
-					<div class={`diff-body side jg-code${s.highlight === 'none' ? ' hl-none' : ''}${busy ? ' busy' : ''}${data.review ? ' review' : ''}${s.softWrap ? ' wrap' : ''}${s.lineNumbers === false ? ' no-ln' : ''}${s.showWhitespace ? ' show-ws' : ''}${s.annotate ? ' annotate' : ''}`} style={{ '--lnw': lnWidth } as any}>
+					<div class={`diff-body side jg-code${s.highlight === 'none' ? ' hl-none' : ''}${busy ? ' busy' : ''}${data.review ? ' review' : ''}${s.softWrap ? ' wrap' : ''}${s.lineNumbers === false ? ' no-ln' : ''}${s.showWhitespace ? ' show-ws' : ''}${s.annotate ? ' annotate' : ''}${s.indentGuides ? ' indent-guides' : ''}`} style={{ '--lnw': lnWidth } as any}>
 						<div ref={leftRef} class="pane l" tabIndex={0} />
 						<div class="divider">
 							<svg ref={svgRef} class="bands" />
@@ -612,7 +616,7 @@ function App() {
 						<div ref={bodyRef} class="pane r" tabIndex={0} />
 					</div>
 				) : (
-					<div ref={bodyRef} class={`diff-body unified pane jg-code${s.highlight === 'none' ? ' hl-none' : ''}${busy ? ' busy' : ''}${data.review ? ' review' : ''}${s.softWrap ? ' wrap' : ''}${s.lineNumbers === false ? ' no-ln' : ''}${s.showWhitespace ? ' show-ws' : ''}${s.annotate ? ' annotate' : ''}`} style={{ '--lnw': lnWidth } as any} tabIndex={0} />
+					<div ref={bodyRef} class={`diff-body unified pane jg-code${s.highlight === 'none' ? ' hl-none' : ''}${busy ? ' busy' : ''}${data.review ? ' review' : ''}${s.softWrap ? ' wrap' : ''}${s.lineNumbers === false ? ' no-ln' : ''}${s.showWhitespace ? ' show-ws' : ''}${s.annotate ? ' annotate' : ''}${s.indentGuides ? ' indent-guides' : ''}`} style={{ '--lnw': lnWidth } as any} tabIndex={0} />
 				)}
 				<OverviewRuler
 					target={bodyRef}
@@ -703,6 +707,7 @@ function App() {
 						{ label: `${s.collapse ? '✓ ' : '   '}${t('Collapse unchanged fragments')}`, onClick: () => update({ collapse: !s.collapse }) },
 						{ label: `${s.annotate ? '✓ ' : '   '}${t('Annotate with Git Blame')}`, onClick: () => update({ annotate: !s.annotate }) },
 						{ label: `${s.goToNextFile !== false ? '✓ ' : '   '}${t('Go to the next file after reaching last change')}`, onClick: () => update({ goToNextFile: s.goToNextFile === false }) },
+						{ label: `${s.indentGuides ? '✓ ' : '   '}${t('Show Indent Guides')}`, onClick: () => update({ indentGuides: !s.indentGuides }) },
 						'sep',
 						{ label: `   ${t('Open in New Window')}`, onClick: () => void call('newWindow') },
 					]}

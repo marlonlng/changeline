@@ -139,6 +139,13 @@ test('diff viewer: highlighting, word diff, whitespace, collapse, F7, unified, i
 	await diffSetting('Annotate with Git Blame');
 	await w.waitFor(`!document.querySelector('.diff-body .ann')`, 'annotations off');
 
+	await w.click('button[title="Diff Settings"]');
+	await w.clickText('.jg-menu .item', 'Show Indent Guides');
+	await w.waitFor(`!!document.querySelector('.diff-body.indent-guides') && [...document.querySelectorAll('.pane.r .code[style]')].some((c) => c.style.getPropertyValue('--ind') === '2ch')`, 'indent guides for the indented line');
+	await w.click('button[title="Diff Settings"]');
+	await w.clickText('.jg-menu .item', 'Show Indent Guides');
+	await w.waitFor(`!document.querySelector('.diff-body.indent-guides')`, 'indent guides off');
+
 	await w.select('select[title="Viewer"]', 'unified');
 	await w.waitFor(`document.querySelectorAll('.diff-body.unified .u-chunk').length === 3`, 'unified viewer');
 	assert.ok((await w.count('.u-line.del')) >= 3 && (await w.count('.u-line.ins')) >= 3);

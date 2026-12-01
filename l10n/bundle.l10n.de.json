@@ -1390,5 +1390,6 @@
 	"Set Copy to Left": "Nach links kopieren setzen",
 	"Set Delete": "Löschen setzen",
 	"Set Do Nothing": "Nichts tun setzen",
-	"Set Default": "Standard setzen"
+	"Set Default": "Standard setzen",
+	"Show Indent Guides": "Einrückungslinien anzeigen"
 }

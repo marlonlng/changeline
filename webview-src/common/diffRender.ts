@@ -109,6 +109,7 @@ export interface Settings {
 	highlight: HighlightMode;
 	context: number;
 	goToNextFile?: boolean;
+	indentGuides?: boolean;
 }
 
 export interface DiffData {
@@ -236,6 +237,32 @@ export function lineHtml(m: Model, side: 'old' | 'new', lineIndex: number, chunk
 	return html || '&#8203;';
 }
 
+/** The code cell of a line; its indentation width (tabs count four columns) feeds "Show Indent Guides". */
+function codeHtml(m: Model, side: 'old' | 'new', lineIndex: number, chunkIndex?: number): string {
+	const text = (side === 'old' ? m.oldLines : m.newLines)[lineIndex] ?? '';
+	const unit = indentUnit(m);
+	const cols = indentColumns(text);
+	const guides = Math.floor(cols / unit) * unit;
+	return `<span class="code"${guides ? ` style="--ind:${guides}ch;--unit:${unit}ch"` : ''}>${lineHtml(m, side, lineIndex, chunkIndex)}</span>`;
+}
+
+function indentColumns(text: string): number {
+	return [.../^[ \t]*/.exec(text)![0]].reduce((n, ch) => (ch === '\t' ? n + 4 - (n % 4) : n + 1), 0);
+}
+
+const units = new WeakMap<Model, number>();
+
+/** The indentation step of a file for the indent guides: the smallest indentation of its lines, 2 to 8 columns. */
+function indentUnit(m: Model): number {
+	let unit = units.get(m);
+	if (unit === undefined) {
+		const steps = [...m.oldLines, ...m.newLines].map(indentColumns).filter((n) => n > 0);
+		unit = Math.min(8, Math.max(2, steps.length ? Math.min(...steps.slice(0, 2000)) : 4));
+		units.set(m, unit);
+	}
+	return unit;
+}
+
 export type Block = { type: 'equal'; oldStart: number; newStart: number; oldCount: number; newCount: number } | { type: 'fold'; oldStart: number; newStart: number; count: number } | { type: 'chunk'; index: number };
 
 export function buildBlocks(m: Model, collapse: boolean, context: number, expanded: Set<number>): Block[] {
@@ -298,13 +325,13 @@ export function renderSides(m: Model, blocks: Block[], d: DiffData, s: Settings,
 				(b.oldCount < b.newCount ? left : right).push(pad(Math.abs(b.newCount - b.oldCount)));
 			}
 			for (let o = b.oldStart; o < b.oldStart + b.oldCount; o++) {
-				left.push(`<div class="line">${annHtml(ann?.left?.[o], !!ann)}<span class="ln" data-oline="${o + 1}">${o + 1}</span><span class="code">${lineHtml(m, 'old', o)}</span></div>`);
+				left.push(`<div class="line">${annHtml(ann?.left?.[o], !!ann)}<span class="ln" data-oline="${o + 1}">${o + 1}</span>${codeHtml(m, 'old', o)}</div>`);
 				if (threads.size) {
 					left.push(threadHtml(threads, 'LEFT', o + 1, o + 1));
 				}
 			}
 			for (let n = b.newStart; n < b.newStart + b.newCount; n++) {
-				right.push(`<div class="line">${annHtml(ann?.right?.[n], !!ann)}<span class="ln" data-line="${n + 1}">${n + 1}</span><span class="code">${lineHtml(m, 'new', n)}</span></div>`);
+				right.push(`<div class="line">${annHtml(ann?.right?.[n], !!ann)}<span class="ln" data-line="${n + 1}">${n + 1}</span>${codeHtml(m, 'new', n)}</div>`);
 				if (threads.size) {
 					right.push(threadHtml(threads, 'RIGHT', n + 1, n + 1));
 				}
@@ -329,12 +356,12 @@ export function renderSides(m: Model, blocks: Block[], d: DiffData, s: Settings,
 			const oldLines: string[] = [];
 			for (let i = c.oldStart; i < c.oldEnd; i++) {
 				const off = excluded.has(chunkLineKey(key, '-', i - c.oldStart)) ? ' line-off' : '';
-				oldLines.push(`<div class="line${off}">${annHtml(ann?.left?.[i], !!ann)}<span class="ln" data-oline="${i + 1}">${lineBox('-', i - c.oldStart)}${i + 1}</span><span class="code">${lineHtml(m, 'old', i, b.index)}</span></div>`);
+				oldLines.push(`<div class="line${off}">${annHtml(ann?.left?.[i], !!ann)}<span class="ln" data-oline="${i + 1}">${lineBox('-', i - c.oldStart)}${i + 1}</span>${codeHtml(m, 'old', i, b.index)}</div>`);
 			}
 			const newLines: string[] = [];
 			for (let i = c.newStart; i < c.newEnd; i++) {
 				const off = excluded.has(chunkLineKey(key, '+', i - c.newStart)) ? ' line-off' : '';
-				newLines.push(`<div class="line${off}">${annHtml(ann?.right?.[i], !!ann)}<span class="ln" data-line="${i + 1}">${lineBox('+', i - c.newStart)}${i + 1}</span><span class="code">${lineHtml(m, 'new', i, b.index)}</span></div>`);
+				newLines.push(`<div class="line${off}">${annHtml(ann?.right?.[i], !!ann)}<span class="ln" data-line="${i + 1}">${lineBox('+', i - c.newStart)}${i + 1}</span>${codeHtml(m, 'new', i, b.index)}</div>`);
 			}
 			const partial = !isExcluded && includeEnabled && [...excluded].some((k) => k.startsWith(`${key}#`));
 			const listName = d.chunkLists?.[key];
@@ -388,7 +415,7 @@ export function renderUnified(m: Model, blocks: Block[], d: DiffData, s: Setting
 				const o = b.oldStart + k;
 				const n = b.newStart + k;
 				const oldNumber = b.oldCount === b.newCount ? `<span class="ln" data-oline="${o + 1}">${o + 1}</span>` : '<span class="ln"></span>';
-				out.push(`<div class="u-line eq">${annHtml(ann?.right?.[n], !!ann)}${oldNumber}<span class="ln" data-line="${n + 1}">${n + 1}</span><span class="code">${lineHtml(m, 'new', n)}</span></div>`);
+				out.push(`<div class="u-line eq">${annHtml(ann?.right?.[n], !!ann)}${oldNumber}<span class="ln" data-line="${n + 1}">${n + 1}</span>${codeHtml(m, 'new', n)}</div>`);
 				if (threads.size) {
 					out.push(threadHtml(threads, 'LEFT', o + 1, o + 1) + threadHtml(threads, 'RIGHT', n + 1, n + 1));
 				}
@@ -427,11 +454,11 @@ export function renderUnified(m: Model, blocks: Block[], d: DiffData, s: Setting
 			const off = (side: '-' | '+', offset: number) => (excluded.has(chunkLineKey(key, side, offset)) ? ' line-off' : '');
 			const lines: string[] = [];
 			for (let i = c.oldStart; i < c.oldEnd; i++) {
-				lines.push(`<div class="u-line del${off('-', i - c.oldStart)}">${annHtml(ann?.left?.[i], !!ann)}<span class="ln" data-oline="${i + 1}">${lineBox('-', i - c.oldStart)}${i + 1}</span><span class="ln"></span><span class="code">${lineHtml(m, 'old', i, b.index)}</span></div>`);
+				lines.push(`<div class="u-line del${off('-', i - c.oldStart)}">${annHtml(ann?.left?.[i], !!ann)}<span class="ln" data-oline="${i + 1}">${lineBox('-', i - c.oldStart)}${i + 1}</span><span class="ln"></span>${codeHtml(m, 'old', i, b.index)}</div>`);
 				lines.push(threadHtml(threads, 'LEFT', i + 1, i + 1));
 			}
 			for (let i = c.newStart; i < c.newEnd; i++) {
-				lines.push(`<div class="u-line ins${off('+', i - c.newStart)}">${annHtml(ann?.right?.[i], !!ann)}<span class="ln"></span><span class="ln" data-line="${i + 1}">${lineBox('+', i - c.newStart)}${i + 1}</span><span class="code">${lineHtml(m, 'new', i, b.index)}</span></div>`);
+				lines.push(`<div class="u-line ins${off('+', i - c.newStart)}">${annHtml(ann?.right?.[i], !!ann)}<span class="ln"></span><span class="ln" data-line="${i + 1}">${lineBox('+', i - c.newStart)}${i + 1}</span>${codeHtml(m, 'new', i, b.index)}</div>`);
 				lines.push(threadHtml(threads, 'RIGHT', i + 1, i + 1));
 			}
 			out.push(

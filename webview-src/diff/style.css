@@ -676,3 +676,9 @@ body.vscode-high-contrast-light {
 	color: var(--vscode-editorHoverWidget-foreground);
 	box-shadow: 0 2px 8px var(--vscode-widget-shadow);
 }
+
+.diff-body.indent-guides .code[style] {
+	background-image: repeating-linear-gradient(to right, var(--vscode-editorIndentGuide-background1, var(--vscode-editorIndentGuide-background, rgba(128, 128, 128, 0.35))) 0 1px, transparent 1px var(--unit, 4ch));
+	background-size: var(--ind) 100%;
+	background-repeat: no-repeat;
+}

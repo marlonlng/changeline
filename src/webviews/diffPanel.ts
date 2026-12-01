@@ -28,6 +28,7 @@ export interface DiffViewSettings {
 	highlight: HighlightMode;
 	context: number;
 	goToNextFile: boolean;
+	indentGuides: boolean;
 }
 
 export async function readSide(repo: Repository, side: DiffSide): Promise<Buffer | undefined> {
@@ -170,6 +171,7 @@ export class DiffPanel extends WebviewPanelBase {
 			highlight: stored.highlight ?? ((stored as { highlightWords?: boolean }).highlightWords === false ? 'lines' : config<HighlightMode>('diff.highlighting', 'words')),
 			context: config('diff.contextLines', 4),
 			goToNextFile: stored.goToNextFile ?? true,
+			indentGuides: stored.indentGuides ?? false,
 		};
 	}
 
