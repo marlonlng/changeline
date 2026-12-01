@@ -12,12 +12,13 @@ async function compareWithClipboard(arg?: unknown): Promise<void> {
 	if (!uri || uri.scheme !== 'file') {
 		return;
 	}
+	const clip = await vscode.env.clipboard.readText();
 	const repo = services().repos.getRepository(uri);
 	if (!repo) {
-		void vscode.window.showWarningMessage(vscode.l10n.t('The file is not in a Git repository.'));
+		const left = await vscode.workspace.openTextDocument({ content: clip });
+		await vscode.commands.executeCommand('vscode.diff', left.uri, uri, vscode.l10n.t('Clipboard ↔ {0}', basename(uri.fsPath)));
 		return;
 	}
-	const clip = await vscode.env.clipboard.readText();
 	const rel = repo.relativePath(uri.fsPath);
 	const editor = vscode.window.activeTextEditor;
 	const selection = editor && editor.document.uri.toString() === uri.toString() && !editor.selection.isEmpty ? editor.document.getText(editor.selection) : undefined;

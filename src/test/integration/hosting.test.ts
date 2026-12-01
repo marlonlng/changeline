@@ -3,7 +3,7 @@ import * as http from 'node:http';
 import { after, before, test } from 'node:test';
 import { detectHosting } from '../../hosting/detect';
 import { GitHubProvider } from '../../hosting/github';
-import { GitLabProvider } from '../../hosting/gitlab';
+import { GitLabProvider, lineRange } from '../../hosting/gitlab';
 import type { Fetcher } from '../../hosting/types';
 
 interface Call {
@@ -133,7 +133,7 @@ test('GitLab client: merge requests with discussions and approvals', async () =>
 	const list = await gl.list('all');
 	assert.deepEqual(list.map((m) => `${m.number}:${m.state}`), ['4:open', '5:merged']);
 	assert.equal(calls.at(-1)!.headers['private-token'], 'gltok');
-	assert.match(calls.at(-1)!.path, /state=all/);
+	assert.ok(calls.some((c) => /merge_requests\?state=all/.test(c.path)));
 
 	routes[`GET /projects/group%2Fproject/merge_requests/4`] = () => mrJson(4);
 	routes[`GET /projects/group%2Fproject/merge_requests/4/commits`] = () => [{ id: 'c1', message: 'Work', author_name: 'Anna', created_at: '2026-01-01T11:00:00Z' }];
@@ -318,6 +318,22 @@ test('GitLab client: create with assignees, labels, squash and source branch rem
 	assert.deepEqual(calls.at(-1)!.body, { name: 'thumbsup' });
 	routes[`GET ${p}/protected_branches`] = () => [{ name: 'main' }];
 	assert.deepEqual(await gl.protectedBranches(), ['main']);
+});
+
+test('GitLab: line ranges from the diff, approvals in the list, reaction counts in the timeline', async () => {
+	const diff = '@@ -1,3 +1,4 @@\n a\n-b\n+B\n+C\n c\n';
+	const range = lineRange('x.ts', diff, 'RIGHT', 2, 3) as { start: { line_code: string; new_line: number }; end: { line_code: string } };
+	assert.match(range.start.line_code, /^[0-9a-f]{40}_3_2$/);
+	assert.match(range.end.line_code, /^[0-9a-f]{40}_3_3$/);
+	assert.equal(lineRange('x.ts', diff, 'RIGHT', 2, 9), undefined);
+
+	const gl = new GitLabProvider(base, 'https://gitlab.com/group/project', 'group/project', async () => 'gltok', fetcher);
+	const p = '/projects/group%2Fproject';
+	const mk = (iid: number) => ({ iid, title: `MR ${iid}`, state: 'opened', author: { username: 'me' }, source_branch: `f${iid}`, target_branch: 'main', labels: [], created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' });
+	routes[`GET ${p}/merge_requests`] = () => [mk(41), mk(42)];
+	routes[`GET ${p}/merge_requests/41/approvals`] = () => ({ approved_by: [{ user: { username: 'lea' } }] });
+	routes[`GET ${p}/merge_requests/42/approvals`] = () => ({ approved_by: [] });
+	assert.deepEqual((await gl.list('open')).map((m) => m.reviewDecision), ['approved', 'review_required']);
 });
 
 test('GitHub account calls: create repository, gist and list repositories', async () => {

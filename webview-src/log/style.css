@@ -539,3 +539,22 @@ body {
 .commit-info .checks-pending {
 	color: var(--jg-muted);
 }
+
+.commit-row .td.ci {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+}
+
+.commit-row .td.ci-success {
+	color: var(--jg-added);
+}
+
+.commit-row .td.ci-failure {
+	color: var(--jg-deleted, var(--vscode-errorForeground));
+}
+
+.commit-row .td.ci-pending {
+	color: var(--jg-muted);
+}

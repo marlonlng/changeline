@@ -294,6 +294,13 @@ test('conflicts dialog: resolve simple conflicts, revert resolution, group by di
 		const m = await webview('Merge: hard.txt');
 		const counter = `document.querySelector('.jg-toolbar .counter')?.textContent ?? ''`;
 		await m.waitFor(`/1 change left/.test(${counter})`, 'one conflict');
+		assert.equal(await m.count('.m-body.gutter-marks'), 1, 'modified lines highlighted in the gutter by default');
+		await m.click('button[title="Merge Settings"]');
+		await m.clickText('.jg-menu .item', 'Highlight modified lines in gutter');
+		await m.waitFor(`!document.querySelector('.m-body.gutter-marks')`, 'gutter highlight turned off');
+		await m.click('button[title="Merge Settings"]');
+		await m.clickText('.jg-menu .item', 'Highlight modified lines in gutter');
+		await m.waitFor(`!!document.querySelector('.m-body.gutter-marks')`, 'gutter highlight on again');
 		await m.eval(`document.querySelector('.pane.c .ch').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 60 }))`);
 		await m.clickText('.jg-menu .item', 'Resolve using Right');
 		await m.waitFor(`${counter} === 'All changes have been processed'`, 'resolved with the right side');
@@ -494,6 +501,12 @@ test('log: graph, labels, details, merge parents, text filter, highlight, collap
 	const ctx = await v.eval<{ webviewSection: string; hash: string }>(`JSON.parse(document.querySelector('.commit-row.selected').dataset.vscodeContext)`);
 	assert.equal(ctx.webviewSection, 'commit');
 	assert.equal(ctx.hash, featureTip);
+	const featureRow = `[...document.querySelectorAll('.branches-pane .jg-row')].find((e) => e.querySelector('.name')?.textContent === 'feature')`;
+	await v.click('button[title="Mark / Unmark as Favorite"]');
+	await v.waitFor(`!!${featureRow}?.querySelector('.fav')`, 'feature marked as favorite from the toolbar');
+	await v.click('button[title="Mark / Unmark as Favorite"]');
+	await v.waitFor(`!${featureRow}?.querySelector('.fav')`, 'favorite removed again');
+	assert.equal(await v.eval(`document.querySelector('button[title="Delete Branch"]').disabled`), false, 'a non-current branch can be deleted');
 });
 
 test('file history: path column after a rename, Show Diff of two selected revisions, compare before with local', async () => {
@@ -532,11 +545,13 @@ test('compare directories: states, filters and synchronize; three-side diff of a
 	fs.writeFileSync(path.join(b, 'diff.txt'), 'right\n');
 	fs.writeFileSync(path.join(a, 'sub', 'only-left.txt'), 'l\n');
 	fs.writeFileSync(path.join(b, 'only-right.txt'), 'r\n');
+	fs.writeFileSync(path.join(a, 'samesize.txt'), 'aaa\n');
+	fs.writeFileSync(path.join(b, 'samesize.txt'), 'bbb\n');
 	try {
 		void vscode.commands.executeCommand('changeline.compareDirectories', vscode.Uri.file(a), [vscode.Uri.file(a), vscode.Uri.file(b)]);
 		const w = await webview('a ↔ b');
-		await w.waitFor(`document.querySelectorAll('.entry').length === 3`, 'equal files hidden by default');
-		assert.deepEqual(await w.eval(`[...document.querySelectorAll('.entry')].map((e) => [...e.classList].find((c) => ['left', 'right', 'different', 'equal'].includes(c)))`), ['different', 'right', 'left']);
+		await w.waitFor(`document.querySelectorAll('.entry').length === 4`, 'equal files hidden by default');
+		assert.deepEqual(await w.eval(`[...document.querySelectorAll('.entry')].map((e) => [...e.classList].find((c) => ['left', 'right', 'different', 'equal'].includes(c)))`), ['different', 'right', 'different', 'left']);
 		await w.clickText('.entry', 'only-left.txt');
 		const stub = vscode.window as any;
 		const warn = stub.showWarningMessage;
@@ -547,7 +562,17 @@ test('compare directories: states, filters and synchronize; three-side diff of a
 		} finally {
 			stub.showWarningMessage = warn;
 		}
-		await w.waitFor(`document.querySelectorAll('.entry').length === 2`, 'the synchronized file is equal now');
+		await w.waitFor(`document.querySelectorAll('.entry').length === 3`, 'the synchronized file is equal now');
+		await w.select('select[title="Compare by"]', 'size');
+		await w.waitFor(`document.querySelectorAll('.entry').length === 2 && ![...document.querySelectorAll('.entry')].some((e) => e.textContent.includes('samesize.txt'))`, 'files of the same size are equal when compared by size');
+		const now = Date.now() / 1000;
+		fs.utimesSync(path.join(a, 'samesize.txt'), now, now - 60);
+		fs.utimesSync(path.join(b, 'samesize.txt'), now, now);
+		await w.select('select[title="Compare by"]', 'timestamp');
+		await w.waitFor(`[...document.querySelectorAll('.entry.different')].some((e) => e.textContent.includes('samesize.txt'))`, 'different timestamps differ');
+		fs.utimesSync(path.join(a, 'samesize.txt'), now, now);
+		await w.select('select[title="Compare by"]', 'contents');
+		await w.waitFor(`[...document.querySelectorAll('.entry.different')].some((e) => e.textContent.includes('samesize.txt'))`, 'different contents differ');
 		await closeAll();
 
 		const r = repo();
@@ -960,6 +985,7 @@ test('pull requests panel (GitLab API mock): list, state and text filters, detai
 				'/merge_requests/12/approvals': { approved_by: [{ user: { username: 'anna' } }] },
 				'/merge_requests/12/discussions': [],
 				'/user': { username: 'marlon' },
+				'/pipelines': [{ status: 'success', web_url: 'http://x/pipelines/1' }],
 			};
 			if (p in routes) {
 				return json(routes[p]);
@@ -1014,6 +1040,11 @@ test('pull requests panel (GitLab API mock): list, state and text filters, detai
 		await v.waitFor(`[...document.querySelectorAll('.composer-buttons .jg-btn')].some((b) => b.textContent.includes('Approve') && !b.disabled)`, 'approve enabled after the comment');
 		await v.clickText('.composer-buttons .jg-btn', 'Approve');
 		await waitFor(() => posted.some((x) => x.path === '/merge_requests/12/approve'), 'approved');
+
+		await vscode.commands.executeCommand('changeline.showLogInNewTab', { repo: repo().root, branches: ['main'] });
+		const log = await webview('Log: main');
+		await log.waitFor(`!!document.querySelector('.th[title="CI status"]') && !!document.querySelector('.commit-row .td.ci.ci-success')`, 'CI column with the pipeline status', 15000);
+		await closeAll();
 	} finally {
 		server.close();
 		await repo().removeRemote('upstream');

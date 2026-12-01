@@ -318,42 +318,102 @@ export async function applyPatchText(repo: Repository, text: string, label: stri
 	const files = patchFiles(text);
 	const cl = services().changelists;
 	const staging = config('commit.useStagingArea', false);
-	const result = await showDialog({
-		title: vscode.l10n.t('Apply Patch'),
-		description: `${label} → ${repo.name}`,
-		fields: [
-			{ id: 'files', type: 'checklist', label: plural(files.length, '{0} file', '{0} files'), options: files.map((f) => ({ value: f, label: f })) },
-			...(staging ? [] : [{ id: 'changelist', type: 'combo' as const, label: vscode.l10n.t('To changelist:'), value: cl.active.name, options: cl.all.map((l) => ({ value: l.name, label: l.name })) }]),
-			{ id: 'threeWay', type: 'checkbox', label: vscode.l10n.t('Use three-way merge when the patch does not apply cleanly (--3way)'), value: true },
-			{ id: 'index', type: 'checkbox', label: vscode.l10n.t('Also stage the changes (--index)'), value: false },
-		],
-		okLabel: vscode.l10n.t('Apply'),
-		width: 640,
-	});
-	const chosen = (result?.values.files as string[] | undefined) ?? [];
-	if (!result || !chosen.length) {
-		return;
-	}
-	const include = chosen.length === files.length ? [] : chosen;
+	let values: Record<string, unknown> = {};
+	let result: Awaited<ReturnType<typeof showDialog>>;
+	const mapped = (v: Record<string, unknown>, f: string) => {
+		const strip = Math.max(0, Number.parseInt(String(v.strip ?? '1'), 10) || 0);
+		const rest = f.split('/').slice(Math.max(0, strip - 1)).join('/');
+		const dir = String(v.directory ?? '').trim().replace(/\/+$/, '');
+		return dir ? `${dir}/${rest}` : rest;
+	};
 	const patchFile = path.join(os.tmpdir(), `changeline-${Date.now()}.patch`);
 	await fs.promises.writeFile(patchFile, text, 'utf8');
 	try {
-		const check = await repo.applyPatch(patchFile, { check: true, include, index: result.values.index === true });
-		const outcome = check.ok || !result.values.threeWay ? await repo.applyPatch(patchFile, { include, index: result.values.index === true }) : await repo.applyPatch(patchFile, { include, threeWay: true });
+		for (;;) {
+			result = await showDialog({
+				title: vscode.l10n.t('Apply Patch'),
+				description: `${label} → ${repo.name}`,
+				fields: [
+					{ id: 'files', type: 'checklist', label: plural(files.length, '{0} file', '{0} files'), value: (values.files as string[] | undefined) ?? files, options: files.map((f) => ({ value: f, label: f })) },
+					...(staging ? [] : [{ id: 'changelist', type: 'combo' as const, label: vscode.l10n.t('To changelist:'), value: String(values.changelist ?? cl.active.name), options: cl.all.map((l) => ({ value: l.name, label: l.name })) }]),
+					{ id: 'strip', type: 'text', label: vscode.l10n.t('Strip leading directories (-p):'), value: String(values.strip ?? '1') },
+					{ id: 'directory', type: 'text', label: vscode.l10n.t('Base directory in the repository:'), value: String(values.directory ?? ''), placeholder: vscode.l10n.t('empty = repository root') },
+					{ id: 'threeWay', type: 'checkbox', label: vscode.l10n.t('Use three-way merge when the patch does not apply cleanly (--3way)'), value: values.threeWay !== false },
+					{ id: 'index', type: 'checkbox', label: vscode.l10n.t('Also stage the changes (--index)'), value: values.index === true },
+				],
+				okLabel: vscode.l10n.t('Apply'),
+				extraButtons: [
+					{ id: 'preview', label: vscode.l10n.t('Show Diff') },
+					{ id: 'shelf', label: vscode.l10n.t('Import to Shelf') },
+				],
+				width: 640,
+			});
+			if (result?.button === 'shelf') {
+				await services().shelf.importPatch(repo, label.replace(/\.(patch|diff)$/, ''), text);
+				void vscode.window.showInformationMessage(vscode.l10n.t('Imported {0} to the shelf.', label));
+				return;
+			}
+			if (result?.button !== 'preview') {
+				break;
+			}
+			values = result.values;
+			await previewPatch(repo, patchFile, (values.files as string[]).map((f) => mapped(values, f)), Number.parseInt(String(values.strip ?? '1'), 10), String(values.directory ?? '').trim() || undefined);
+		}
+		const chosen = (result?.values.files as string[] | undefined) ?? [];
+		if (!result || !chosen.length) {
+			return;
+		}
+		const v = result.values;
+		const targets = chosen.map((f) => mapped(v, f));
+		const include = chosen.length === files.length ? [] : targets;
+		const common = { include, strip: Number.parseInt(String(v.strip ?? '1'), 10), directory: String(v.directory ?? '').trim() || undefined };
+		const check = await repo.applyPatch(patchFile, { ...common, check: true, index: v.index === true });
+		const outcome = check.ok || !v.threeWay ? await repo.applyPatch(patchFile, { ...common, index: v.index === true }) : await repo.applyPatch(patchFile, { ...common, threeWay: true });
 		if (!(await handleOutcome(repo, outcome, vscode.l10n.t('Applied {0} ({1})', label, plural(chosen.length, '{0} file', '{0} files'))))) {
 			return;
+		}
+		const target = String(v.changelist ?? '').trim();
+		if (target) {
+			const list = cl.findByName(target) ?? cl.create(target);
+			cl.move(targets.map((f) => repo.absolutePath(f)), list.id);
 		}
 	} finally {
 		await fs.promises.rm(patchFile, { force: true });
 	}
-	const target = String(result.values.changelist ?? '').trim();
-	if (target) {
-		const list = cl.findByName(target) ?? cl.create(target);
-		cl.move(chosen.map((f) => repo.absolutePath(f)), list.id);
-	}
 	const info = formatPatchInfo(text);
 	if (info) {
 		await vscode.commands.executeCommand('changeline.commit', { message: info.message, author: info.author });
+	}
+}
+
+/** The Show Diff of the Apply Patch dialog: the files as they would look after applying, against the local ones. */
+async function previewPatch(repo: Repository, patchFile: string, targets: string[], strip: number, directory: string | undefined): Promise<void> {
+	const index = path.join(os.tmpdir(), `changeline-preview-${Date.now()}`);
+	try {
+		await fs.promises.copyFile(path.join(repo.gitDir, 'index'), index).catch(() => undefined);
+		const r = await repo.applyPatch(patchFile, { cachedIndex: index, strip, directory, include: targets });
+		if (!r.ok) {
+			void vscode.window.showWarningMessage(vscode.l10n.t('The patch does not apply cleanly: {0}', r.output.trim().split('\n')[0] ?? ''));
+			return;
+		}
+		const diffTargets = [];
+		for (const f of targets) {
+			const patched = (await repo.run(['show', `:${f}`], { env: { GIT_INDEX_FILE: index }, acceptExitCodes: [128] })).stdout;
+			const local = fs.existsSync(repo.absolutePath(f));
+			diffTargets.push({
+				repo,
+				path: f,
+				status: 'M' as const,
+				left: local ? ({ kind: 'working', path: f } as const) : ({ kind: 'empty' } as const),
+				right: { kind: 'text', text: patched } as const,
+				leftTitle: vscode.l10n.t('Local'),
+				rightTitle: vscode.l10n.t('After the patch'),
+				mode: 'readonly' as const,
+			});
+		}
+		await openDiff({ targets: diffTargets, index: 0 });
+	} finally {
+		await fs.promises.rm(index, { force: true });
 	}
 }
 

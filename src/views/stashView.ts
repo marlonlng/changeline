@@ -98,7 +98,10 @@ export class StashView implements vscode.TreeDataProvider<StashNode>, vscode.Dis
 		return item;
 	}
 
-	selected(node?: StashNode): StashNode | undefined {
+	selected(node?: StashNode | { type: 'stashItem'; node: StashNode }): StashNode | undefined {
+		if (node && node.type === 'stashItem') {
+			return node.node;
+		}
 		return node ?? this.treeView.selection[0];
 	}
 

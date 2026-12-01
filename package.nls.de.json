@@ -333,7 +333,7 @@
 	"command.configureGpgKey": "GPG-Schlüssel konfigurieren...",
 	"command.logFile.showDiffNewWindow": "Diff in neuem Fenster anzeigen",
 	"command.logFile.createPatch": "Patch erstellen...",
-	"config.log.showChecks": "Den CI-Status (GitHub-Checks, GitLab-Pipelines) des ausgewählten Commits in den Log-Details zeigen.",
+	"config.log.showChecks": "Den CI-Status (GitHub-Checks, GitLab-Pipelines) von Commits im Log zeigen: als Spalte in der Commit-Liste und in den Details des ausgewählten Commits.",
 	"command.logRemote.edit": "Remote bearbeiten...",
 	"command.logRemote.remove": "Remote entfernen",
 	"config.log.branchClickAction": "Was ein einfacher Klick auf einen Branch im Branches-Bereich des Logs tut; ein Doppelklick tut das andere.",
@@ -351,9 +351,14 @@
 	"command.blankDiff": "Leeres Diff-Fenster öffnen",
 	"config.diff.ignoreWhitespace.imports": "Imports und Formatierung ignorieren",
 	"config.diff.alignChanges": "Die Zeilen von Änderungen im Side-by-side-Viewer mit Füllzeilen ausrichten (*Align Changes*).",
-	"command.logFile.showThreeSideDiff": "Diff mit beiden Eltern zeigen (dreiseitig)",
+	"command.logFile.showThreeSideDiff": "Änderungen zu den Eltern zeigen",
 	"command.changes.compareThreeVersions": "HEAD, Staged und lokale Version vergleichen",
 	"command.compareDirectories": "Verzeichnisse vergleichen",
 	"command.log.rebaseOntoCommit": "Aktuellen Branch auf ausgewählten Commit rebasen...",
-	"command.lineStatus.commit": "Diese Änderung committen..."
+	"command.lineStatus.commit": "Diese Änderung committen...",
+	"config.shelf.combineWithStashes": "Die Stashes in der Shelf-Ansicht statt in einer eigenen Stash-Ansicht zeigen (*Combine stashes and shelves in one tab*).",
+	"config.changelists.conflictTracking": "Nachfragen, wenn eine Datei bearbeitet wird, deren Änderungen alle zu einer nicht aktiven Changelist gehören (*Enable changelist conflict tracking*). Mit partiellen Changelists kommt die neue Änderung sonst in die aktive Changelist.",
+	"config.changelists.highlightConflicts": "Dateien mit ignoriertem Changelist-Konflikt im Explorer und in Editor-Tabs hervorheben (*Highlight files with conflicts*).",
+	"command.log.branchesAtCommit": "Branches und Tags an diesem Commit...",
+	"command.log.addToRemoteBranch": "Commits zu Remote-Branch hinzufügen..."
 }

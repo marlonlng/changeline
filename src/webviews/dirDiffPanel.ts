@@ -38,17 +38,24 @@ export class DirDiffPanel extends WebviewPanelBase {
 		super(services().context.extensionUri, 'changeline.dirDiff', vscode.l10n.t('{0} ↔ {1}', path.basename(left), path.basename(right)), 'dirDiff', null, vscode.ViewColumn.Active);
 	}
 
-	private data(): { left: string; right: string; entries: DirEntry[]; truncated: boolean } {
+	private compareBy: 'contents' | 'size' | 'timestamp' = 'contents';
+
+	private data(): { left: string; right: string; entries: DirEntry[]; truncated: boolean; compareBy: string } {
 		const l = listing(this.left);
 		const r = listing(this.right);
-		const same = (p: string) => fs.readFileSync(path.join(this.left, p)).equals(fs.readFileSync(path.join(this.right, p)));
-		return { left: this.left, right: this.right, entries: compareListings(l, r, same), truncated: l.size >= LIMIT || r.size >= LIMIT };
+		const same = (p: string) =>
+			this.compareBy === 'size' ? true : this.compareBy === 'timestamp' ? Math.abs(l.get(p)!.time - r.get(p)!.time) < 1000 : fs.readFileSync(path.join(this.left, p)).equals(fs.readFileSync(path.join(this.right, p)));
+		return { left: this.left, right: this.right, entries: compareListings(l, r, same), truncated: l.size >= LIMIT || r.size >= LIMIT, compareBy: this.compareBy };
 	}
 
 	protected handlers(): RpcHandlers {
 		return {
 			ready: () => this.data(),
 			refresh: () => this.data(),
+			compareBy: (p: { by: 'contents' | 'size' | 'timestamp' }) => {
+				this.compareBy = p.by;
+				return this.data();
+			},
 			open: async (p: { path: string }) => {
 				const l = vscode.Uri.file(path.join(this.left, p.path));
 				const r = vscode.Uri.file(path.join(this.right, p.path));

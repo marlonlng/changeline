@@ -1,13 +1,16 @@
 import * as vscode from 'vscode';
 import { services } from '../services';
 import type { ShelvedFile, ShelvedList } from '../shelf';
-import { basename, dirname, plural, relativeDate } from '../util';
+import { basename, config, dirname, plural, relativeDate } from '../util';
 import { changeUri } from './decorations';
+import type { StashNode, StashView } from './stashView';
 
 export type ShelfNode =
 	| { type: 'list'; list: ShelvedList }
 	| { type: 'file'; list: ShelvedList; repoIndex: number; file: ShelvedFile }
-	| { type: 'deleted'; lists: ShelvedList[] };
+	| { type: 'deleted'; lists: ShelvedList[] }
+	| { type: 'stashes' }
+	| { type: 'stashItem'; node: StashNode };
 
 export const SHELF_MIME = 'application/vnd.code.tree.changeline.shelf';
 const CHANGES_MIME = 'application/vnd.code.tree.changeline.changes';
@@ -51,6 +54,17 @@ export class ShelfView implements vscode.TreeDataProvider<ShelfNode>, vscode.Tre
 		}
 	}
 
+	private stash?: StashView;
+
+	/** JetBrains' "Combine stashes and shelves in one tab": the stashes as a node of the shelf (`changeline.shelf.combineWithStashes`). */
+	combineWith(stash: StashView): void {
+		this.stash = stash;
+		this.disposables.push(
+			stash.onDidChangeTreeData(() => this.onDidChangeTreeDataEmitter.fire()),
+			vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('changeline.shelf.combineWithStashes') && this.onDidChangeTreeDataEmitter.fire()),
+		);
+	}
+
 	async refresh(): Promise<void> {
 		this.lists = await services().shelf.list();
 		const active = this.lists.filter((l) => !l.deleted).length;
@@ -58,14 +72,20 @@ export class ShelfView implements vscode.TreeDataProvider<ShelfNode>, vscode.Tre
 		this.onDidChangeTreeDataEmitter.fire();
 	}
 
-	getChildren(node?: ShelfNode): ShelfNode[] {
+	async getChildren(node?: ShelfNode): Promise<ShelfNode[]> {
 		if (!node) {
 			const result: ShelfNode[] = this.lists.filter((l) => !l.deleted).map((list) => ({ type: 'list', list }));
 			const deleted = this.lists.filter((l) => l.deleted);
 			if (deleted.length) {
 				result.push({ type: 'deleted', lists: deleted });
 			}
+			if (this.stash && config('shelf.combineWithStashes', false)) {
+				result.push({ type: 'stashes' });
+			}
 			return result;
+		}
+		if (node.type === 'stashes' || node.type === 'stashItem') {
+			return (await this.stash!.getChildren(node.type === 'stashes' ? undefined : node.node)).map((n) => ({ type: 'stashItem' as const, node: n }));
 		}
 		if (node.type === 'deleted') {
 			return node.lists.map((list) => ({ type: 'list', list }));
@@ -77,6 +97,15 @@ export class ShelfView implements vscode.TreeDataProvider<ShelfNode>, vscode.Tre
 	}
 
 	getTreeItem(node: ShelfNode): vscode.TreeItem {
+		if (node.type === 'stashes') {
+			const item = new vscode.TreeItem(vscode.l10n.t('Stashes'), vscode.TreeItemCollapsibleState.Collapsed);
+			item.iconPath = new vscode.ThemeIcon('archive');
+			item.contextValue = 'changeline:stashes';
+			return item;
+		}
+		if (node.type === 'stashItem') {
+			return this.stash!.getTreeItem(node.node);
+		}
 		if (node.type === 'deleted') {
 			const item = new vscode.TreeItem(vscode.l10n.t('Recently Deleted'), vscode.TreeItemCollapsibleState.Collapsed);
 			item.iconPath = new vscode.ThemeIcon('trash');

@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import { BlameController, registerAnnotateCommands } from './annotate';
 import { AskpassServer } from './askpass/askpassServer';
 import { ChangelistManager } from './changelists';
+import { ChangelistConflicts } from './changelistConflicts';
 import { CodeAuthorLens } from './codeAuthor';
 import { removeIfEmpty } from './commands/changelistPicker';
 import { registerBranchCommands } from './commands/branches';
@@ -42,7 +43,7 @@ import { StashView } from './views/stashView';
 
 export interface ChangelineApi {
 	readonly repositories: () => { root: string; branch?: string }[];
-	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay };
+	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView };
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<ChangelineApi | undefined> {
@@ -125,7 +126,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 		vscode.workspace.registerTextDocumentContentProvider(GIT_SCHEME, new GitContentProvider()),
 		vscode.workspace.registerTextDocumentContentProvider(TEXT_SCHEME, new TextContentProvider()),
 	);
-	const decorations = new StatusDecorationProvider();
+	const conflicts = new ChangelistConflicts();
+	context.subscriptions.push(conflicts);
+	const decorations = new StatusDecorationProvider(conflicts);
 	context.subscriptions.push(decorations, vscode.window.registerFileDecorationProvider(decorations));
 	const codeAuthor = new CodeAuthorLens();
 	context.subscriptions.push(codeAuthor, vscode.languages.registerCodeLensProvider({ scheme: 'file' }, codeAuthor));
@@ -135,6 +138,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	const messageView = new CommitMessageView(context.extensionUri, commit, changesView);
 	const shelfView = new ShelfView();
 	const stashView = new StashView();
+	shelfView.combineWith(stashView);
 	const logView = new LogViewProvider(context.extensionUri);
 	const pullRequests = new PullRequestsView(context.extensionUri);
 	const blame = new BlameController();
@@ -241,7 +245,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 
 	return {
 		repositories: () => services().repos.repositories.map((r) => ({ root: r.root, branch: r.state.branch })),
-		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs },
+		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView },
 	};
 }
 

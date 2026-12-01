@@ -69,6 +69,7 @@ export class LogController implements vscode.Disposable {
 	private rpc: RpcChannel;
 	private disposables: vscode.Disposable[] = [];
 	selection: string[] = [];
+	private readonly checkCache = new Map<string, { state: string; url?: string; at: number }>();
 	private selectionCommits: CommitInfo[] = [];
 	repoRoot?: string;
 	private focusRoot?: string;
@@ -250,6 +251,7 @@ export class LogController implements vscode.Disposable {
 						order: config<'date' | 'topo'>('log.order', 'date'),
 					},
 					issueRules: await issueRules(repo),
+					checks: config('log.showChecks', true) && !!repo && !!(await import('../hosting/detect')).detectHosting(await repo.getRemotes(), config<string[]>('github.enterpriseHosts', []), config<string[]>('gitlab.hosts', [])),
 				};
 			},
 			refs: async () => {
@@ -333,6 +335,28 @@ export class LogController implements vscode.Disposable {
 					checks = hosting ? await hosting.provider.commitChecks(p.hash).catch(() => undefined) : undefined;
 				}
 				return { signature: sig && sig[0] ? { status: sig[0], signer: sig[1] ?? '' } : undefined, checks };
+			},
+			checks: async (p: { hashes: string[]; root?: string }) => {
+				const repo = this.repoFor(p.root);
+				const out: Record<string, { state: string; url?: string }> = {};
+				if (!repo || !config('log.showChecks', true)) {
+					return out;
+				}
+				const { hostingFor } = await import('../hosting/service');
+				const hosting = await hostingFor(repo, false).catch(() => undefined);
+				if (!hosting) {
+					return out;
+				}
+				for (const hash of p.hashes.slice(0, 40)) {
+					let entry = this.checkCache.get(hash);
+					if (!entry || (entry.state === 'pending' && Date.now() - entry.at > 60_000)) {
+						const c = await hosting.provider.commitChecks(hash).catch(() => ({ state: 'none' as const, url: undefined }));
+						entry = { state: c.state, url: c.url, at: Date.now() };
+						this.checkCache.set(hash, entry);
+					}
+					out[hash] = { state: entry.state, url: entry.url };
+				}
+				return out;
 			},
 			selectHash: async (p: { hash: string; root?: string }) => {
 				const repo = this.repoFor(p.root);

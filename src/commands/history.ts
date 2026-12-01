@@ -8,7 +8,7 @@ import { commitFileTarget, openDiff, revisionTarget } from '../diff';
 import type { Repository } from '../git/repository';
 import { services } from '../services';
 import type { CommitInfo, FileChange } from '../shared/types';
-import { basename, capitalize, config, plural, remoteWebUrl, shortHash } from '../util';
+import { basename, capitalize, config, plural, remoteWebUrl, shortHash, showError } from '../util';
 import { LogController, LogScope, LogViewProvider } from '../views/logController';
 import { ComparePanel } from '../webviews/comparePanel';
 import { showThreeSide } from '../webviews/mergePanel';
@@ -16,7 +16,7 @@ import { showDialog } from '../webviews/dialogPanel';
 import { renderWebviewHtml, webviewOptions } from '../webviews/host';
 import { PushPanel } from '../webviews/pushPanel';
 import { RebasePanel } from '../webviews/rebasePanel';
-import { newBranch, newTag, resetDialog } from './branches';
+import { branchActions, newBranch, newTag, resetDialog } from './branches';
 import { automaticChangelist, selectTargetChangelist } from './changelistPicker';
 import { CommandContext, confirm, handleOutcome, resolveRepo, savePatch, uriOf, withSmartStash } from './common';
 
@@ -423,6 +423,61 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 			void vscode.commands.executeCommand('changeline.resolveConflicts');
 		}
 		await vscode.commands.executeCommand('changeline.commit', { message });
+	});
+	ctx.register('changeline.log.branchesAtCommit', async (arg?: LogArg) => {
+		const sel = await selectedCommits(arg);
+		if (!sel) {
+			return;
+		}
+		const hash = sel.commits[0].hash;
+		const refs = (await sel.repo.getRefs()).filter((r) => r.hash === hash);
+		if (!refs.length) {
+			void vscode.window.showInformationMessage(vscode.l10n.t('No branch or tag points at {0}.', shortHash(hash)));
+			return;
+		}
+		const ref = refs.length === 1 ? refs[0] : (await vscode.window.showQuickPick(refs.map((r) => ({ label: `${r.type === 'tag' ? '$(tag)' : r.type === 'remote' ? '$(cloud)' : '$(git-branch)'} ${r.shortName}`, ref: r })), { title: vscode.l10n.t('Branches and Tags at {0}', shortHash(hash)) }))?.ref;
+		if (ref) {
+			await branchActions(sel.repo, ref);
+		}
+	});
+	ctx.register('changeline.log.addToRemoteBranch', async (arg?: LogArg) => {
+		const sel = await selectedCommits(arg);
+		if (!sel) {
+			return;
+		}
+		const { repo } = sel;
+		const remotes = (await repo.getRefs()).filter((r) => r.type === 'remote' && !r.shortName.endsWith('/HEAD'));
+		const pick = await vscode.window.showQuickPick(remotes.map((r) => ({ label: `$(cloud) ${r.shortName}`, ref: r })), { title: vscode.l10n.t('Add {0} to Remote Branch', plural(sel.commits.length, '{0} commit', '{0} commits')), placeHolder: vscode.l10n.t('The commits are cherry-picked onto the branch and pushed') });
+		if (!pick?.ref.remote) {
+			return;
+		}
+		const remote = pick.ref.remote;
+		const branch = pick.ref.shortName.slice(remote.length + 1);
+		if (!(await confirm(vscode.l10n.t('Cherry-pick {0} onto {1} and push it?', plural(sel.commits.length, '{0} commit', '{0} commits'), pick.ref.shortName), vscode.l10n.t('Push')))) {
+			return;
+		}
+		const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'changeline-addto-'));
+		const git = services().git;
+		try {
+			await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Adding commits to {0}...', pick.ref.shortName) }, async () => {
+				await repo.run(['fetch', remote, branch]);
+				await repo.run(['worktree', 'add', '--detach', tmp, `${remote}/${branch}`]);
+				try {
+					await git.exec(tmp, ['cherry-pick', ...[...sel.commits].reverse().map((c) => c.hash)], { log: true });
+				} catch (e) {
+					await git.exec(tmp, ['cherry-pick', '--abort'], { log: true }).catch(() => undefined);
+					throw e;
+				}
+				await git.exec(tmp, ['push', remote, `HEAD:refs/heads/${branch}`], { log: true });
+			});
+			await repo.fetch(remote).catch(() => undefined);
+			void vscode.window.showInformationMessage(vscode.l10n.t('Added {0} to {1}.', plural(sel.commits.length, '{0} commit', '{0} commits'), pick.ref.shortName));
+		} catch (e) {
+			await showError(e, vscode.l10n.t('Adding the commits to {0} failed', pick.ref.shortName));
+		} finally {
+			await repo.run(['worktree', 'remove', '--force', tmp]).catch(() => undefined);
+			await fs.promises.rm(tmp, { recursive: true, force: true });
+		}
 	});
 	ctx.register('changeline.log.rebaseOntoCommit', async (arg?: LogArg) => {
 		const sel = await selectedCommits(arg);

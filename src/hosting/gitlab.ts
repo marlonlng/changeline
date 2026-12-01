@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { CreatePrParams, Fetcher, HostingProvider, LineCommentParams, PrDetails, PrFile, PrReviewer, PrState, PrTimelineItem, PrUpdate, PrUser, PullRequest, request, ReviewVerdict, unlessForbidden } from './types';
 
 
@@ -23,6 +24,49 @@ function mr(m: any): PullRequest {
 		assigneeLogins: (m.assignees ?? []).map((u: any) => u.username),
 		requestedReviewers: (m.reviewers ?? []).map((u: any) => u.username),
 	};
+}
+
+const EMOJI_KEYS: Record<string, string> = { thumbsup: '+1', thumbsdown: '-1', smile: 'laugh', tada: 'hooray', confused: 'confused', heart: 'heart', rocket: 'rocket', eyes: 'eyes' };
+
+/**
+ * GitLab's line_range of a comment on several lines: line codes are the SHA-1 of the path plus the old and new line
+ * position of each line in the diff, so the unified diff of the file is walked to find them.
+ */
+export function lineRange(path: string, diff: string, side: 'LEFT' | 'RIGHT', first: number, last: number): { start: object; end: object } | undefined {
+	const hash = createHash('sha1').update(path).digest('hex');
+	const positions = new Map<number, { old: number; new: number }>();
+	let oldPos = 0;
+	let newPos = 0;
+	for (const line of diff.split('\n')) {
+		const h = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+		if (h) {
+			oldPos = Number(h[1]);
+			newPos = Number(h[2]);
+			continue;
+		}
+		if (line.startsWith('+')) {
+			if (side === 'RIGHT') {
+				positions.set(newPos, { old: oldPos, new: newPos });
+			}
+			newPos++;
+		} else if (line.startsWith('-')) {
+			if (side === 'LEFT') {
+				positions.set(oldPos, { old: oldPos, new: newPos });
+			}
+			oldPos++;
+		} else if (line.startsWith(' ')) {
+			positions.set(side === 'RIGHT' ? newPos : oldPos, { old: oldPos, new: newPos });
+			oldPos++;
+			newPos++;
+		}
+	}
+	const at = (n: number) => {
+		const p = positions.get(n);
+		return p && { line_code: `${hash}_${p.old}_${p.new}`, type: side === 'RIGHT' ? 'new' : 'old', ...(side === 'RIGHT' ? { new_line: p.new } : { old_line: p.old }) };
+	};
+	const start = at(first);
+	const end = at(last);
+	return start && end ? { start, end } : undefined;
 }
 
 export class GitLabProvider implements HostingProvider {
@@ -74,7 +118,19 @@ export class GitLabProvider implements HostingProvider {
 
 	async list(state: PrState | 'all', page = 1): Promise<PullRequest[]> {
 		const apiState = state === 'open' ? 'opened' : state;
-		return (await this.call<any[]>(`${this.base}/merge_requests?state=${apiState}&per_page=100&order_by=updated_at&page=${page}`)).map(mr);
+		const list = (await this.call<any[]>(`${this.base}/merge_requests?state=${apiState}&per_page=100&order_by=updated_at&page=${page}`)).map(mr);
+		await Promise.all(
+			list
+				.filter((m) => m.state === 'open')
+				.slice(0, 30)
+				.map(async (m) => {
+					const a = await this.call<any>(`${this.base}/merge_requests/${m.number}/approvals`).catch(() => undefined);
+					if (a) {
+						m.reviewDecision = (a.approved_by ?? []).length ? 'approved' : 'review_required';
+					}
+				}),
+		);
+		return list;
 	}
 
 	async details(n: number): Promise<PrDetails> {
@@ -126,6 +182,20 @@ export class GitLabProvider implements HostingProvider {
 			timeline.push({ id: `k${c.id}`, kind: 'commit', author: { login: c.author_name }, createdAt: c.created_at, body: c.message, sha: c.id });
 		}
 		timeline.sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
+		const commented = timeline.filter((t) => t.kind === 'comment' || t.kind === 'reviewComment').slice(-30);
+		await Promise.all(
+			commented.map(async (t) => {
+				const awards = await this.call<any[]>(`${this.base}/merge_requests/${n}/notes/${t.id}/award_emoji`).catch(() => []);
+				const counts: Record<string, number> = {};
+				for (const a of awards) {
+					const key = EMOJI_KEYS[a.name] ?? a.name;
+					counts[key] = (counts[key] ?? 0) + 1;
+				}
+				if (Object.keys(counts).length) {
+					t.reactions = counts;
+				}
+			}),
+		);
 		const files: PrFile[] = (changes.changes ?? []).map((c: any) => ({
 			path: c.new_path,
 			origPath: c.renamed_file ? c.old_path : undefined,
@@ -199,18 +269,28 @@ export class GitLabProvider implements HostingProvider {
 			return;
 		}
 		const m = await this.call<any>(`${this.base}/merge_requests/${n}`);
-		await this.call(`${this.base}/merge_requests/${n}/discussions`, 'POST', {
-			body: p.body,
-			position: {
-				position_type: 'text',
-				base_sha: m.diff_refs?.base_sha ?? p.baseSha,
-				start_sha: m.diff_refs?.start_sha ?? p.baseSha,
-				head_sha: m.diff_refs?.head_sha ?? p.commitSha,
-				new_path: p.path,
-				old_path: p.path,
-				...(p.side === 'RIGHT' ? { new_line: p.line } : { old_line: p.line }),
-			},
-		});
+		const position = {
+			position_type: 'text',
+			base_sha: m.diff_refs?.base_sha ?? p.baseSha,
+			start_sha: m.diff_refs?.start_sha ?? p.baseSha,
+			head_sha: m.diff_refs?.head_sha ?? p.commitSha,
+			new_path: p.path,
+			old_path: p.path,
+			...(p.side === 'RIGHT' ? { new_line: p.line } : { old_line: p.line }),
+		};
+		if (p.startLine && p.startLine < p.line) {
+			const changes = await this.call<any>(`${this.base}/merge_requests/${n}/changes`).catch(() => undefined);
+			const diff = (changes?.changes ?? []).find((c: any) => c.new_path === p.path || c.old_path === p.path)?.diff;
+			const range = diff ? lineRange(p.path, diff, p.side, p.startLine, p.line) : undefined;
+			if (range) {
+				try {
+					await this.call(`${this.base}/merge_requests/${n}/discussions`, 'POST', { body: p.body, position: { ...position, line_range: range } });
+					return;
+				} catch {
+				}
+			}
+		}
+		await this.call(`${this.base}/merge_requests/${n}/discussions`, 'POST', { body: p.body, position });
 	}
 
 	async submitReview(n: number, verdict: ReviewVerdict, body: string, comments: LineCommentParams[]): Promise<void> {

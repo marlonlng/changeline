@@ -1497,10 +1497,19 @@ export class Repository {
 		return parts.join('');
 	}
 
-	async applyPatch(patchFile: string, opts: { check?: boolean; index?: boolean; threeWay?: boolean; reverse?: boolean; include?: string[] } = {}): Promise<OperationOutcome> {
+	async applyPatch(patchFile: string, opts: { check?: boolean; index?: boolean; threeWay?: boolean; reverse?: boolean; include?: string[]; strip?: number; directory?: string; cachedIndex?: string } = {}): Promise<OperationOutcome> {
 		const args = ['apply', '--whitespace=nowarn'];
 		if (opts.check) {
 			args.push('--check');
+		}
+		if (opts.strip !== undefined && opts.strip !== 1) {
+			args.push(`-p${opts.strip}`);
+		}
+		if (opts.directory) {
+			args.push(`--directory=${opts.directory}`);
+		}
+		if (opts.cachedIndex) {
+			args.push('--cached');
 		}
 		if (opts.index) {
 			args.push('--index');
@@ -1516,7 +1525,8 @@ export class Repository {
 		}
 		args.push(patchFile);
 		try {
-			const r = opts.check ? await this.run(args) : await this.runOp(args);
+			const env = opts.cachedIndex ? { GIT_INDEX_FILE: opts.cachedIndex } : undefined;
+			const r = opts.check || opts.cachedIndex ? await this.run(args, { env }) : await this.runOp(args);
 			return this.outcome(r);
 		} catch (e) {
 			if (e instanceof GitError) {

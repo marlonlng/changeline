@@ -16,6 +16,7 @@ interface MergeSettings {
 	softWrap: boolean;
 	collapse: boolean;
 	autoApply: boolean;
+	gutterMarks?: boolean;
 }
 
 interface MergeData {
@@ -633,7 +634,7 @@ function App() {
 				<div class="title">{data.rightTitle}</div>
 			</div>
 			<div
-				class={`m-body jg-code${settings.softWrap ? ' wrap' : ''}${settings.highlight === 'none' ? ' hl-none' : ''}`}
+				class={`m-body jg-code${settings.softWrap ? ' wrap' : ''}${settings.highlight === 'none' ? ' hl-none' : ''}${settings.gutterMarks !== false ? ' gutter-marks' : ''}`}
 				style={{ '--lnw': lnw } as any}
 				onClick={(e) => {
 					const el = (e.target as HTMLElement).closest('[data-chunk]') as HTMLElement | null;
@@ -728,6 +729,7 @@ function App() {
 					items={[
 						{ label: t('Automatically apply non-conflicting changes'), icon: settings.autoApply ? 'check' : 'blank', onClick: () => updateSettings({ autoApply: !settings.autoApply }) },
 						{ label: t('Collapse unchanged fragments'), icon: settings.collapse ? 'check' : 'blank', onClick: () => updateSettings({ collapse: !settings.collapse }) },
+						{ label: t('Highlight modified lines in gutter'), icon: settings.gutterMarks !== false ? 'check' : 'blank', onClick: () => updateSettings({ gutterMarks: settings.gutterMarks === false }) },
 						{ label: t('Use soft wraps'), icon: settings.softWrap ? 'check' : 'blank', onClick: () => updateSettings({ softWrap: !settings.softWrap }) },
 						'sep',
 						{ label: t('Undo (⌘Z)'), icon: 'discard', onClick: () => undo() },

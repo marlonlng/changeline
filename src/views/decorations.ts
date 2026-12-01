@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { ChangelistConflicts } from '../changelistConflicts';
 import { services } from '../services';
 import type { ChangeStatus } from '../shared/types';
 import { config, pathKey, statusLabel } from '../util';
@@ -42,8 +43,11 @@ export class StatusDecorationProvider implements vscode.FileDecorationProvider, 
 	private inactive = new Map<string, { path: string; list: string }>();
 	private subscriptions: vscode.Disposable[] = [];
 
-	constructor() {
+	constructor(private readonly conflicts?: ChangelistConflicts) {
 		const s = services();
+		if (conflicts) {
+			this.subscriptions.push(conflicts.onDidChange((abs) => this.onDidChangeEmitter.fire(vscode.Uri.file(abs))));
+		}
 		this.subscriptions.push(
 			s.repos.onDidChangeState(() => this.updateExplorer()),
 			s.repos.onDidChangeRepositories(() => this.updateExplorer()),
@@ -131,6 +135,9 @@ export class StatusDecorationProvider implements vscode.FileDecorationProvider, 
 			}
 		} else if (uri.scheme === 'file') {
 			status = this.explorerStatus.get(pathKey(uri.fsPath))?.status;
+			if (this.conflicts?.isIgnoredConflict(uri.fsPath)) {
+				return { badge: '!', color: new vscode.ThemeColor('changeline.conflictForeground'), tooltip: vscode.l10n.t('Changelist conflict'), propagate: false };
+			}
 			const inactive = this.inactive.get(pathKey(uri.fsPath));
 			if (inactive) {
 				return {

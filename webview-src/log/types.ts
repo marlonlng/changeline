@@ -42,6 +42,7 @@ export interface InitData extends RefsPayload {
 	user: { name?: string; email?: string };
 	settings: { dateFormat: 'relative' | 'absolute'; pageSize: number; showHash: boolean; order: 'date' | 'topo' };
 	issueRules: { pattern: string; link: string }[];
+	checks?: boolean;
 }
 
 export interface Details {

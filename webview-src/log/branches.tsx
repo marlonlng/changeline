@@ -59,6 +59,20 @@ export function BranchesPane(props: {
 	const [mineOnly, setMineOnly] = useState<boolean>(saved.myBranches ?? false);
 	const [filter, setFilter] = useState('');
 	const [multi, setMulti] = useState<string[]>([]);
+	const [focused, setFocused] = useState<RefInfo | undefined>(undefined);
+	const refArgs = (r: RefInfo) => ({ logId: props.logId, ref: r.shortName, refType: r.type });
+	const selectedRefs = () =>
+		multi.length > 1
+			? multi.map((m) => props.refs.refs.find((r) => (r.type === 'tag' ? `refs/tags/${r.shortName}` : r.shortName) === m)).filter((r): r is RefInfo => !!r)
+			: focused
+				? [focused]
+				: [];
+	const forSelected = (command: string) => {
+		const list = selectedRefs();
+		if (list.length) {
+			props.onCommand(command, [{ ...refArgs(list[0]), selectedRefs: list.length > 1 ? list.map((r) => ({ ref: r.shortName, refType: r.type })) : undefined }]);
+		}
+	};
 	const favorites = new Set(props.refs.favorites ?? []);
 	const mine = new Set(props.refs.mine ?? []);
 	const setAllCollapsed = (keys: string[]) => {
@@ -133,6 +147,11 @@ export function BranchesPane(props: {
 						patchState({ myBranches: !mineOnly });
 					}}
 				/>
+				<IconButton icon="arrow-down" title={t('Update Selected')} disabled={!selectedRefs().some((r) => r.type === 'head' && r.upstream)} onClick={() => forSelected('changeline.logBranch.update')} />
+				<IconButton icon="trash" title={t('Delete Branch')} disabled={!selectedRefs().some((r) => !r.current)} onClick={() => forSelected('changeline.logBranch.delete')} />
+				<IconButton icon="git-compare" title={t('Compare with Current')} disabled={!focused || focused.current} onClick={() => focused && props.onCommand('changeline.logBranch.compare', [refArgs(focused)])} />
+				<IconButton icon="star-empty" title={t('Mark / Unmark as Favorite')} disabled={!focused || focused.type === 'tag'} onClick={() => focused && props.onCommand('changeline.logBranch.favorite', [refArgs(focused)])} />
+				<IconButton icon="go-to-search" title={t('Navigate Log to Selected Branch Head')} disabled={!focused} onClick={() => focused && props.onClick(focused.type === 'tag' ? `refs/tags/${focused.shortName}` : focused.shortName)} />
 				<IconButton icon="expand-all" title={t('Expand All')} onClick={() => setAllCollapsed([])} />
 				<IconButton icon="collapse-all" title={t('Collapse All')} onClick={() => setAllCollapsed(nodes.filter((n) => n.kind === 'section' || n.kind === 'folder').map((n) => n.key))} />
 				<IconButton
@@ -183,6 +202,7 @@ export function BranchesPane(props: {
 									setMulti(multi.includes(refName) ? multi.filter((m) => m !== refName) : [...(multi.length ? multi : props.selected ? [props.selected] : []), refName]);
 								} else if (refName) {
 									setMulti([]);
+									setFocused(ref);
 									props.onClick(refName);
 								}
 							}}

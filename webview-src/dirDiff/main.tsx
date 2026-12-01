@@ -20,6 +20,7 @@ interface Data {
 	right: string;
 	entries: Entry[];
 	truncated: boolean;
+	compareBy: string;
 }
 
 const ICON: Record<State, { icon: string; label: () => string }> = {
@@ -55,6 +56,11 @@ function App() {
 				))}
 				<span class="sep" />
 				<input type="search" placeholder={t('Filter by name')} value={filter} onInput={(e) => setFilter((e.target as HTMLInputElement).value)} />
+				<select title={t('Compare by')} value={data.compareBy} onChange={(e) => run('compareBy', { by: (e.target as HTMLSelectElement).value })}>
+					<option value="contents">{t('Compare by contents')}</option>
+					<option value="size">{t('Compare by size')}</option>
+					<option value="timestamp">{t('Compare by timestamp')}</option>
+				</select>
 				<span class="spacer" />
 				<IconButton icon="arrow-right" title={t('Synchronize Selected to the Right')} disabled={!selected.length} onClick={() => run('sync', { paths: selected, to: 'right' })} />
 				<IconButton icon="arrow-left" title={t('Synchronize Selected to the Left')} disabled={!selected.length} onClick={() => run('sync', { paths: selected, to: 'left' })} />

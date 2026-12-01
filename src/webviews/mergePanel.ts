@@ -32,6 +32,7 @@ interface MergeViewSettings {
 	softWrap: boolean;
 	collapse: boolean;
 	autoApply: boolean;
+	gutterMarks: boolean;
 }
 
 function mergeSettings(): MergeViewSettings {
@@ -42,6 +43,7 @@ function mergeSettings(): MergeViewSettings {
 		softWrap: stored.softWrap ?? config('diff.softWraps', false),
 		collapse: stored.collapse ?? true,
 		autoApply: stored.autoApply ?? config('merge.autoApplyNonConflicting', false),
+		gutterMarks: stored.gutterMarks ?? true,
 	};
 }
 

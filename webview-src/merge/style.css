@@ -312,3 +312,15 @@ body.vscode-light .m-body .ch .wd {
 .m-footer .spacer {
 	flex: 1;
 }
+
+.m-body.gutter-marks .pane.c .ch .ln-col {
+	background: color-mix(in srgb, var(--jg-modified) 22%, transparent);
+}
+
+.m-body.gutter-marks .pane.c .ch.kind-conflict .ln-col {
+	background: color-mix(in srgb, var(--vscode-errorForeground) 22%, transparent);
+}
+
+.m-body.gutter-marks .pane.c .ch.resolved .ln-col {
+	background: color-mix(in srgb, var(--jg-added) 22%, transparent);
+}

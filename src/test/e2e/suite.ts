@@ -1562,6 +1562,181 @@ test('explorer: Commit File and Rollback on a folder find the changed files insi
 	await repo.restore(['dir2.txt']);
 });
 
+test('changelist conflicts: editing a file of an inactive changelist asks, Ignore highlights it, Move Changes moves it', async () => {
+	const s = api._test.services();
+	const repo = mainRepo();
+	const cl = s.changelists;
+	await commitFile('conf-a.txt', 'a\n', 'conf a');
+	await commitFile('conf-b.txt', 'b\n', 'conf b');
+	const a = repo.absolutePath('conf-a.txt');
+	const b = repo.absolutePath('conf-b.txt');
+	fs.writeFileSync(a, 'a changed\n');
+	fs.writeFileSync(b, 'b changed\n');
+	await repo.refresh();
+	await waitFor(() => [a, b].every((p) => api._test.changesView.allFiles().some((f) => f.abs === p)), 'both files changed');
+	const other = cl.create('Conflict Other');
+	cl.move([a, b], other.id);
+	await setting('changelists.conflictTracking', true);
+	const asked: string[] = [];
+	let answer = 'Ignore';
+	const restore = stubWindow({ warning: (m, items) => (asked.push(m), items.find((i) => i === answer)) });
+	const edit = async (abs: string) => {
+		const doc = await vscode.workspace.openTextDocument(abs);
+		const we = new vscode.WorkspaceEdit();
+		we.insert(doc.uri, new vscode.Position(0, 0), 'x');
+		await vscode.workspace.applyEdit(we);
+	};
+	try {
+		await edit(a);
+		await waitFor(() => api._test.conflicts.isIgnoredConflict(a), 'ignored conflict highlighted');
+		assert.match(asked[0], /conf-a\.txt belongs to the changelist 'Conflict Other', which is not active/);
+		await edit(a);
+		await new Promise((r) => setTimeout(r, 300));
+		assert.equal(asked.length, 1, 'asked once per file');
+		answer = 'Move Changes';
+		await edit(b);
+		await waitFor(() => cl.listOf(b).id === cl.active.id, 'changes moved to the active changelist');
+		assert.equal(cl.listOf(a).id, other.id, 'the ignored file stays where it was');
+	} finally {
+		restore();
+		await setting('changelists.conflictTracking', undefined);
+		for (const abs of [a, b]) {
+			await vscode.window.showTextDocument(vscode.Uri.file(abs));
+			await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+		}
+		await repo.restore(['conf-a.txt', 'conf-b.txt']);
+		await repo.refresh();
+		const list = cl.findByName('Conflict Other');
+		if (list) {
+			cl.remove(list.id);
+		}
+	}
+});
+
+test('shelf: stashes combined with the shelf as a node', async () => {
+	const repo = mainRepo();
+	const view = api._test.shelfView;
+	await commitFile('combined.txt', 'base\n', 'combined base');
+	fs.writeFileSync(repo.absolutePath('combined.txt'), 'stashed\n');
+	await repo.stash({ message: 'combined stash', paths: ['combined.txt'] });
+	await repo.refresh();
+	const restore = stubWindow({ info: () => undefined, warning: () => undefined });
+	try {
+		assert.ok(!(await view.getChildren()).some((n) => n.type === 'stashes'), 'no stash node by default');
+		await setting('shelf.combineWithStashes', true);
+		const node = await waitFor(async () => (await view.getChildren()).find((n) => n.type === 'stashes'), 'Stashes node in the shelf');
+		let level = await view.getChildren(node);
+		if (level.some((n) => n.type === 'stashItem' && n.node.type === 'repo')) {
+			level = await view.getChildren(level.find((n) => n.type === 'stashItem' && n.node.type === 'repo' && n.node.repo === repo));
+		}
+		const item = level.find((n) => String(view.getTreeItem(n).label).includes('combined stash'));
+		assert.ok(item, 'the stash is listed under the node');
+		await vscode.commands.executeCommand('changeline.stash.pop', item);
+		await waitFor(() => read('combined.txt') === 'stashed\n', 'stash popped from the shelf');
+	} finally {
+		restore();
+		await setting('shelf.combineWithStashes', undefined);
+		await repo.restore(['combined.txt']).catch(() => undefined);
+		await repo.refresh();
+	}
+});
+
+test('apply patch: strip leading directories, base directory, Show Diff preview and Import to Shelf', async () => {
+	const s = api._test.services();
+	const repo = mainRepo();
+	const patch = 'diff --git a/x/y/pp.txt b/x/y/pp.txt\nnew file mode 100644\n--- /dev/null\n+++ b/x/y/pp.txt\n@@ -0,0 +1 @@\n+patched line\n';
+	const values = { files: ['x/y/pp.txt'], changelist: s.changelists.active.name, strip: '2', directory: 'sub', threeWay: false, index: false };
+	const buttons = ['preview', 'ok'];
+	api._test.setDialogResponder((spec) => (spec.fields.some((f) => f.id === 'strip') ? { button: buttons.shift() ?? 'cancel', values } : undefined));
+	await vscode.env.clipboard.writeText(patch);
+	try {
+		await vscode.commands.executeCommand('changeline.applyPatchFromClipboard', repo);
+		const panel = await waitFor(() => api._test.diffPanel(), 'preview diff');
+		const data = (await panel.request('ready')) as { left: string; right: string; rightTitle: string };
+		assert.equal(data.right, 'patched line\n', 'the file as it looks after the patch');
+		assert.equal(data.rightTitle, 'After the patch');
+		assert.equal(read('sub/y/pp.txt'), 'patched line\n', 'applied with -p2 into the base directory');
+		assert.ok(!fs.existsSync(path.join(ws, 'x')), 'nothing written at the original path');
+
+		buttons.push('shelf');
+		await vscode.commands.executeCommand('changeline.applyPatchFromClipboard', repo);
+		const lists = await s.shelf.list();
+		const imported = lists.find((l) => l.name === 'Clipboard' && !l.deleted);
+		assert.ok(imported, 'patch imported to the shelf');
+		await s.shelf.delete(imported);
+	} finally {
+		api._test.setDialogResponder(undefined);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		fs.rmSync(path.join(ws, 'sub'), { recursive: true, force: true });
+		await repo.refresh();
+	}
+});
+
+test('log: branches at a commit and Add Commits to Remote Branch', async () => {
+	const repo = mainRepo();
+	const os = await import('os');
+	const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-addremote-'));
+	const original = repo.state.branch!;
+	await repo.run(['init', '--bare', '-q', bare]);
+	await repo.addRemote('addremote', bare);
+	await vscode.commands.executeCommand('changeline.showLog');
+	const c = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+	c.setSelection([]);
+	try {
+		const base = (await repo.revParse('HEAD'))!;
+		await repo.run(['push', '-q', 'addremote', 'HEAD:refs/heads/target']);
+		await repo.run(['fetch', '-q', 'addremote']);
+		const picked = await commitFile('addto.txt', 'added\n', 'Added to remote');
+		await repo.run(['branch', 'at-commit', picked]);
+		await repo.getRefs();
+		const titles: string[] = [];
+		const w = vscode.window as any;
+		const orig = w.showQuickPick;
+		w.showQuickPick = async (items: any, opts: { title?: string }) => {
+			const list = await items;
+			titles.push(opts?.title ?? '');
+			return list.find((i: any) => i.ref?.shortName === 'at-commit') ?? list.find((i: any) => i.id === 'checkout') ?? list.find((i: any) => i.ref?.shortName === 'addremote/target');
+		};
+		const restore = stubWindow({ warning: (_m, items) => items.find((i) => i === 'Push') ?? items[0], info: () => undefined });
+		try {
+			await vscode.commands.executeCommand('changeline.log.branchesAtCommit', { logId: c.id, hash: picked });
+			await waitFor(async () => (await repo.refresh(), repo.state.branch === 'at-commit'), 'checked out the branch at the commit');
+			assert.match(titles[0], /^Branches and Tags at [0-9a-f]{7}/);
+			assert.equal(titles[1], "Branch 'at-commit'", 'the branch actions of the chosen branch');
+			await repo.run(['checkout', '-q', original]);
+			await repo.refresh();
+			await vscode.commands.executeCommand('changeline.log.addToRemoteBranch', { logId: c.id, hash: picked });
+		} finally {
+			restore();
+			w.showQuickPick = orig;
+		}
+		assert.equal((await repo.run(['log', '-1', '--format=%s', 'addremote/target'])).stdout.trim(), 'Added to remote', 'commit cherry-picked and pushed');
+		assert.equal((await repo.run(['rev-parse', 'addremote/target~1'])).stdout.trim(), base);
+		assert.ok(!(await repo.run(['worktree', 'list', '--porcelain'])).stdout.includes('changeline-addto-'), 'temporary worktree removed');
+	} finally {
+		await repo.run(['checkout', '-q', original]).catch(() => undefined);
+		await repo.run(['branch', '-D', 'at-commit']).catch(() => undefined);
+		await repo.removeRemote('addremote').catch(() => undefined);
+		await repo.refresh();
+		fs.rmSync(bare, { recursive: true, force: true });
+	}
+});
+
+test('compare with clipboard outside a repository uses the VS Code diff editor', async () => {
+	const os = await import('os');
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-clip-'));
+	const file = path.join(dir, 'outside.txt');
+	fs.writeFileSync(file, 'outside\n');
+	try {
+		await vscode.env.clipboard.writeText('clipboard\n');
+		await vscode.commands.executeCommand('changeline.compareWithClipboard', vscode.Uri.file(file));
+		await waitFor(() => hasTab('Clipboard ↔ outside.txt'), 'clipboard diff tab');
+	} finally {
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

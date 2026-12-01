@@ -86,7 +86,7 @@
 					"name": "%view.stash%",
 					"visibility": "collapsed",
 					"contextualTitle": "%view.stash.contextualTitle%",
-					"when": "changeline.hasRepository"
+					"when": "changeline.hasRepository && !config.changeline.shelf.combineWithStashes"
 				}
 			],
 			"changeline-panel": [
@@ -883,6 +883,18 @@
 				"icon": "$(git-pull-request-go-to-changes)"
 			},
 			{
+				"command": "changeline.log.branchesAtCommit",
+				"title": "%command.log.branchesAtCommit%",
+				"category": "Changeline Log",
+				"icon": "$(git-branch)"
+			},
+			{
+				"command": "changeline.log.addToRemoteBranch",
+				"title": "%command.log.addToRemoteBranch%",
+				"category": "Changeline Log",
+				"icon": "$(cloud-upload)"
+			},
+			{
 				"command": "changeline.log.revertCommit",
 				"title": "%command.log.revertCommit%",
 				"category": "Changeline Log",
@@ -1479,6 +1491,14 @@
 				},
 				{
 					"command": "changeline.log.rebaseOntoCommit",
+					"when": "false"
+				},
+				{
+					"command": "changeline.log.branchesAtCommit",
+					"when": "false"
+				},
+				{
+					"command": "changeline.log.addToRemoteBranch",
 					"when": "false"
 				},
 				{
@@ -2148,42 +2168,42 @@
 				},
 				{
 					"command": "changeline.stash.pop",
-					"when": "view == changeline.stash && viewItem == 'changeline:stash'",
+					"when": "view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stash'",
 					"group": "inline@1"
 				},
 				{
 					"command": "changeline.stash.apply",
-					"when": "view == changeline.stash && viewItem == 'changeline:stash'",
+					"when": "view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stash'",
 					"group": "1_apply@1"
 				},
 				{
 					"command": "changeline.stash.pop",
-					"when": "view == changeline.stash && viewItem == 'changeline:stash'",
+					"when": "view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stash'",
 					"group": "1_apply@2"
 				},
 				{
 					"command": "changeline.stash.applyIndex",
-					"when": "view == changeline.stash && viewItem == 'changeline:stash'",
+					"when": "view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stash'",
 					"group": "1_apply@3"
 				},
 				{
 					"command": "changeline.stash.branch",
-					"when": "view == changeline.stash && viewItem == 'changeline:stash'",
+					"when": "view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stash'",
 					"group": "1_apply@4"
 				},
 				{
 					"command": "changeline.stash.drop",
-					"when": "view == changeline.stash && viewItem == 'changeline:stash'",
+					"when": "view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stash'",
 					"group": "2_drop@1"
 				},
 				{
 					"command": "changeline.stash.clear",
-					"when": "view == changeline.stash && viewItem =~ /^changeline:stash(Repo)?$/",
+					"when": "view =~ /^changeline\\.(stash|shelf)$/ && viewItem =~ /^changeline:stash(Repo)?$/",
 					"group": "2_drop@2"
 				},
 				{
 					"command": "changeline.stash.showDiff",
-					"when": "view == changeline.stash && viewItem == 'changeline:stashFile'",
+					"when": "view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stashFile'",
 					"group": "1_apply@1"
 				}
 			],
@@ -2232,6 +2252,16 @@
 					"command": "changeline.log.rebaseOntoCommit",
 					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'commit' && !multiple && !inHead",
 					"group": "3_reset@2"
+				},
+				{
+					"command": "changeline.log.branchesAtCommit",
+					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'commit' && !multiple && hasRefs",
+					"group": "6_refs@0"
+				},
+				{
+					"command": "changeline.log.addToRemoteBranch",
+					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'commit'",
+					"group": "5_push@2"
 				},
 				{
 					"command": "changeline.log.revertCommit",
@@ -3465,6 +3495,11 @@
 					"default": true,
 					"markdownDescription": "%config.patch.detectInClipboard%"
 				},
+				"changeline.shelf.combineWithStashes": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.shelf.combineWithStashes%"
+				},
 				"changeline.shelf.location": {
 					"type": "string",
 					"default": "",
@@ -3507,6 +3542,16 @@
 					"type": "boolean",
 					"default": false,
 					"markdownDescription": "%config.changelists.createAutomatically%"
+				},
+				"changeline.changelists.conflictTracking": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.changelists.conflictTracking%"
+				},
+				"changeline.changelists.highlightConflicts": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.changelists.highlightConflicts%"
 				},
 				"changeline.changelists.removeEmptyInactive": {
 					"type": "string",

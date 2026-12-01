@@ -170,6 +170,21 @@ function App() {
 	const [previewLoading, setPreviewLoading] = useState(false);
 	const tableRef = useRef<HTMLDivElement>(null);
 	const rootRef = useRef<HTMLDivElement>(null);
+	const [checks, setChecks] = useState<Record<string, { state: string; url?: string }>>({});
+	const asked = useRef(new Set<string>());
+	const checkTimer = useRef(0);
+	const visibleHashes = useRef<string[]>([]);
+	useEffect(() => {
+		const wanted = visibleHashes.current.filter((h) => !asked.current.has(h));
+		if (!wanted.length) {
+			return;
+		}
+		window.clearTimeout(checkTimer.current);
+		checkTimer.current = window.setTimeout(() => {
+			wanted.forEach((h) => asked.current.add(h));
+			call<Record<string, { state: string; url?: string }>>('checks', { hashes: wanted }).then((found) => setChecks((prev) => ({ ...prev, ...found })), () => undefined);
+		}, 300);
+	});
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) {
@@ -554,6 +569,8 @@ function App() {
 	const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - 15);
 	const last = Math.min(total, Math.ceil((scrollTop + viewport) / ROW_HEIGHT) + 15);
 	const visible = commits.slice(first, last);
+	const showChecks = !!init.checks && init.repoRoot !== '*';
+	visibleHashes.current = showChecks ? visible.map((c) => c.hash) : [];
 	const selectedSet = new Set(selected);
 	const me = init.user.name;
 	const showBranches = opts.showBranches && !isHistory;
@@ -572,7 +589,7 @@ function App() {
 	const compact = centerWidth < 640;
 	const rootStrip = allRepos && !showRootCol;
 	const showPathCol = new Set(commits.map((c) => c.path).filter(Boolean)).size > 1;
-	const gridCols = `${showRootCol ? '110px ' : rootStrip ? '4px ' : ''}minmax(0, 1fr)${showPathCol ? ' minmax(80px, 0.6fr)' : ''}${showAuthor ? ` ${opts.colAuthor}px` : ''}${showDate ? ` ${opts.colDate}px` : ''}${showHashCol ? ` ${opts.colHash}px` : ''}`;
+	const gridCols = `${showRootCol ? '110px ' : rootStrip ? '4px ' : ''}minmax(0, 1fr)${showChecks ? ' 20px' : ''}${showPathCol ? ' minmax(80px, 0.6fr)' : ''}${showAuthor ? ` ${opts.colAuthor}px` : ''}${showDate ? ` ${opts.colDate}px` : ''}${showHashCol ? ` ${opts.colHash}px` : ''}`;
 	const branchLabel = filters.branches?.length ? filters.branches.join(', ') : undefined;
 
 	const labelsOf = (rowLabels: RefLabel[] | undefined) =>
@@ -739,6 +756,7 @@ function App() {
 						{showRootCol && <div class="th">{t('Repository')}</div>}
 						{rootStrip && <div class="th root-strip" />}
 						<div class="th">{t('Subject')}</div>
+						{showChecks && <div class="th" title={t('CI status')} />}
 						{showPathCol && <div class="th">{t('Path')}</div>}
 						{showAuthor && (
 							<div class="th">
@@ -779,6 +797,7 @@ function App() {
 									inHead: inHead.has(c.hash),
 									isMerge: c.parents.length > 1,
 									isRoot: c.parents.length === 0,
+									hasRefs: !!rowLabels?.some((l) => l.ref),
 									multiple: selected.length > 1 && isSel,
 									isHistory,
 									preventDefaultContextMenuItems: true,
@@ -820,6 +839,11 @@ function App() {
 											)}
 											{!opts.refsLeft && labelsOf(rowLabels)}
 										</div>
+										{showChecks && (
+											<div class={`td ci ci-${checks[c.hash]?.state ?? 'unknown'}`} title={checks[c.hash] ? checkTitle(checks[c.hash].state) : ''} onClick={(e) => (e.stopPropagation(), checks[c.hash]?.url && call('openUrl', { url: checks[c.hash].url }))}>
+												{checks[c.hash] && checks[c.hash].state !== 'none' && <Icon name={checks[c.hash].state === 'success' ? 'pass-filled' : checks[c.hash].state === 'failure' ? 'error' : 'clock'} />}
+											</div>
+										)}
 										{showPathCol && <div class="td path" title={c.path}>{c.path}</div>}
 										{showAuthor && <div class="td author">{c.author}</div>}
 										{showDate && <div class="td date">{formatDate(opts.commitTimestamp ? c.commitDate : c.authorDate, opts.dateFormat)}</div>}
@@ -940,3 +964,7 @@ function App() {
 
 render(<App />, document.getElementById('app')!);
 mountDialogLayer();
+
+function checkTitle(state: string): string {
+	return state === 'success' ? t('Checks passed') : state === 'failure' ? t('Checks failed') : state === 'pending' ? t('Checks pending') : t('No checks');
+}
