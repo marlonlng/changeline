@@ -858,6 +858,17 @@ test('interactive rebase dialog: drop with the toolbar, reword with the R key', 
 	await v.waitFor(`document.querySelectorAll('.entry').length === 3`, 'three commits');
 	assert.deepEqual(await v.eval(`[...document.querySelectorAll('.entry .name')].map((e) => e.textContent)`), ['rb three', 'rb two', 'rb one']);
 	await v.clickText('.entry .name', 'rb two');
+	await v.key('f');
+	await v.waitFor(`document.querySelectorAll('.entry .g-line').length === 2`, 'the fixup is joined to the commit it goes into');
+	await v.key('p');
+	await v.waitFor(`!document.querySelector('.entry .g-line')`, 'no joins after picking again');
+	await v.waitFor(`!!document.querySelector('.commit-details .jg-file-tree .jg-row')`, 'changed files of the commit');
+	await v.eval(`document.querySelector('.commit-details .jg-file-tree .jg-row').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+	await waitFor(() => vscode.window.tabGroups.all.some((g) => g.tabs.some((tab) => tab.label === 'Diff: rb2.txt')), 'a changed file opens from the rebase dialog');
+	await vscode.window.tabGroups.close(vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((tab) => tab.label === 'Diff: rb2.txt'));
+	const rebaseTab = vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((tab) => tab.label === 'Rebasing main');
+	assert.ok(rebaseTab, 'rebase dialog still open');
+	await v.clickText('.entry .name', 'rb two');
 	await v.click('button.action-btn[title^="Remove the commit"]');
 	await v.waitFor(`[...document.querySelectorAll('.entry')].find((e) => e.textContent.includes('rb two')).classList.contains('action-drop')`, 'rb two marked as drop');
 	await v.clickText('.entry .name', 'rb three');
@@ -868,6 +879,28 @@ test('interactive rebase dialog: drop with the toolbar, reword with the R key', 
 	await waitFor(async () => (await repo().getCommit('HEAD')).subject === 'rb three (reworded)', 'rebased');
 	assert.equal((await repo().getCommit('HEAD~1')).subject, 'rb one');
 	assert.ok(!fs.existsSync(path.join(ws, 'rb2.txt')), 'dropped commit removed');
+});
+
+test('Rebase dialog with --interactive opens the interactive rebase onto the chosen branch', async () => {
+	const r = repo();
+	await r.checkout('main', { newBranch: 'irb-onto' });
+	await commitFile('irb-onto.txt', 'o\n', 'irb onto commit');
+	await r.checkout('main');
+	await commitFile('irb-mine.txt', 'm\n', 'irb mine');
+	api._test.setDialogResponder((spec) => (spec.title === 'Rebase main' ? { button: 'ok', values: { onto: 'irb-onto', interactive: true } } : undefined));
+	try {
+		await vscode.commands.executeCommand('changeline.rebase', r);
+		const v = await webview('Rebasing main');
+		await v.waitFor(`document.querySelector('.base-row')?.textContent === 'onto irb-onto' && document.querySelectorAll('.entry').length === 1`, 'the commits of main rebased onto the chosen branch');
+		await v.clickText('.footer .jg-btn.primary', 'Start Rebasing');
+		await waitFor(async () => (await r.getCommit('HEAD~1')).subject === 'irb onto commit', 'rebased onto irb-onto');
+		assert.equal((await r.getCommit('HEAD')).subject, 'irb mine');
+	} finally {
+		api._test.setDialogResponder(undefined);
+		await r.run(['branch', '-D', 'irb-onto']).catch(() => undefined);
+		await r.refresh();
+		await closeAll();
+	}
 });
 
 test('push dialog: commits to push, new branch marker, push to a remote', async () => {

@@ -1393,5 +1393,6 @@
 	"Show Indent Guides": "Einrückungslinien anzeigen",
 	"Revert Selected Changes": "Ausgewählte Änderungen rückgängig machen",
 	"History Up to Here": "Historie bis hier anzeigen",
-	"Show All": "Alle anzeigen"
+	"Show All": "Alle anzeigen",
+	"Squashed into the commit below": "In den Commit darunter zusammengeführt"
 }

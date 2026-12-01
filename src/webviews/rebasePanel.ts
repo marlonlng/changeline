@@ -4,17 +4,20 @@ import { services } from '../services';
 import type { CommitInfo } from '../shared/types';
 import { config, showError } from '../util';
 import { saveLocalChanges } from '../commands/common';
+import { commitFileTarget, openDiff } from '../diff';
 import { RpcHandlers, WebviewPanelBase } from './host';
 
 export interface RebaseRequest {
 	repo: Repository;
 	base?: string;
+	/** Rebase the commits after `base` onto another commit (Rebase dialog with --interactive). */
+	onto?: string;
 	commits: (CommitInfo & { body: string })[];
 	preset?: Record<string, { action: RebaseTodoEntry['action']; message?: string }>;
 	silent?: boolean;
 }
 
-export async function runInteractiveRebase(repo: Repository, base: string | undefined, entries: RebaseTodoEntry[]): Promise<boolean> {
+export async function runInteractiveRebase(repo: Repository, base: string | undefined, entries: RebaseTodoEntry[], onto?: string): Promise<boolean> {
 	const shelve = config<'stash' | 'shelve'>('saveChanges', 'stash') === 'shelve';
 	if (repo.state.changes.length || repo.state.staged.length) {
 		const go = shelve ? vscode.l10n.t('Shelve and Rebase') : vscode.l10n.t('Stash and Rebase');
@@ -26,7 +29,7 @@ export async function runInteractiveRebase(repo: Repository, base: string | unde
 	const saved = repo.state.changes.length || repo.state.staged.length ? await saveLocalChanges(repo, vscode.l10n.t('Rebase'), { includeUntracked: false }) : undefined;
 	try {
 		const outcome = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Rebasing...') }, () =>
-			repo.rebaseInteractive(base, entries, services().scriptsDir),
+			repo.rebaseInteractive(base, entries, services().scriptsDir, onto),
 		);
 		await repo.refresh();
 		if (outcome.conflicts) {
@@ -68,7 +71,7 @@ export class RebasePanel extends WebviewPanelBase {
 				action: req.preset![c.hash]?.action ?? 'pick',
 				message: req.preset![c.hash]?.message,
 			}));
-			await runInteractiveRebase(req.repo, req.base, entries);
+			await runInteractiveRebase(req.repo, req.base, entries, req.onto);
 			return;
 		}
 		new RebasePanel(req);
@@ -83,6 +86,7 @@ export class RebasePanel extends WebviewPanelBase {
 			ready: () => ({
 				branch: this.req.repo.state.branch ?? 'HEAD',
 				base: this.req.base,
+				onto: this.req.onto,
 				commits: this.req.commits,
 				preset: this.req.preset ?? {},
 			}),
@@ -90,9 +94,18 @@ export class RebasePanel extends WebviewPanelBase {
 				const c = this.req.commits.find((x) => x.hash === p.hash);
 				return c ? this.req.repo.getCommitFiles(c.hash, c.parents) : [];
 			},
+			openFile: async (p: { hash: string; path: string }) => {
+				const c = this.req.commits.find((x) => x.hash === p.hash);
+				if (!c) {
+					return;
+				}
+				const files = await this.req.repo.getCommitFiles(c.hash, c.parents);
+				const index = Math.max(0, files.findIndex((f) => f.path === p.path));
+				await openDiff({ targets: files.map((f) => commitFileTarget(this.req.repo, c, f)), index });
+			},
 			start: async (p: { entries: RebaseTodoEntry[] }) => {
 				this.dispose();
-				await runInteractiveRebase(this.req.repo, this.req.base, p.entries);
+				await runInteractiveRebase(this.req.repo, this.req.base, p.entries, this.req.onto);
 			},
 			cancel: () => this.dispose(),
 		};

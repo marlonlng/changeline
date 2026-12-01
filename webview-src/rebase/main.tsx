@@ -23,6 +23,7 @@ interface Entry {
 interface Data {
 	branch: string;
 	base?: string;
+	onto?: string;
 	commits: Commit[];
 	preset: Record<string, { action: Action; message?: string }>;
 }
@@ -78,6 +79,18 @@ function App() {
 		});
 		return result.filter((g) => g.members.length);
 	}, [todo]);
+
+	/** The graph of the list (newest first): squashed and fixed up commits are joined to the commit they go into. */
+	const graphCell = (row: number) => {
+		const todoIndex = entries.length - 1 - row;
+		for (const g of groups) {
+			const last = Math.max(...g.members);
+			if (todoIndex >= g.head && todoIndex <= last) {
+				return { up: todoIndex < last, down: todoIndex > g.head };
+			}
+		}
+		return { up: false, down: false };
+	};
 
 	const firstPickIndex = todo.findIndex((e) => e.action !== 'drop');
 	const invalid = firstPickIndex >= 0 && (todo[firstPickIndex].action === 'squash' || todo[firstPickIndex].action === 'fixup');
@@ -179,6 +192,11 @@ function App() {
 				<div class="list jg-focus-within" tabIndex={0} style={{ width: `${width}px` }}>
 					{entries.map((e, i) => (
 						<div class={`jg-row entry action-${e.action}${i === selected ? ' selected' : ''}`} onClick={() => setSelected(i)}>
+							<span class="graph" title={e.action === 'squash' || e.action === 'fixup' ? t('Squashed into the commit below') : undefined}>
+								{graphCell(i).up && <span class="g-line up" />}
+								{graphCell(i).down && <span class="g-line down" />}
+								<span class={`g-node ${e.action}`} />
+							</span>
 							<span class={`badge ${e.action}`}>{e.action}</span>
 							<span class="hash">{e.commit.hash.slice(0, 8)}</span>
 							<span class="name">{e.action === 'reword' && e.message ? e.message.split('\n')[0] : e.commit.subject}</span>
@@ -186,7 +204,7 @@ function App() {
 							<span class="detail">{formatDate(e.commit.authorDate, 'relative')}</span>
 						</div>
 					))}
-					<div class="base-row jg-muted">{data.base ? t('onto {0}', data.base.slice(0, 8)) : t('from the root commit')}</div>
+					<div class="base-row jg-muted">{data.onto ? t('onto {0}', data.onto) : data.base ? t('onto {0}', data.base.slice(0, 8)) : t('from the root commit')}</div>
 				</div>
 				<div class="jg-splitter-v" onMouseDown={onSplit as any} />
 				<div class="detail-pane">
@@ -221,7 +239,7 @@ function App() {
 								{current.commit.hash.slice(0, 8)} · {current.commit.author} · {new Date(current.commit.authorDate * 1000).toLocaleString()}
 							</div>
 							<div class="files">
-								<FileTree files={files} groupByDir={false} selected={[]} onSelect={() => undefined} onOpen={() => undefined} />
+								<FileTree files={files} groupByDir={false} selected={[]} onSelect={() => undefined} onOpen={(f) => void call('openFile', { hash: current.commit.hash, path: f.path })} />
 							</div>
 						</div>
 					)}

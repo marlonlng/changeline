@@ -655,13 +655,13 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 			await RebasePanel.show({ repo: sel.repo, base: check.base, commits: await commitsBetween(sel.repo, check.base) });
 		}
 	});
-	ctx.register('changeline.interactiveRebase', async (arg?: { repo?: string; base?: string }) => {
+	ctx.register('changeline.interactiveRebase', async (arg?: { repo?: string; base?: string; onto?: string; root?: boolean }) => {
 		const repo = await resolveRepo(arg);
 		if (!repo) {
 			return;
 		}
 		let base = arg?.base;
-		if (!base) {
+		if (!base && !arg?.root) {
 			const value = await vscode.window.showInputBox({ prompt: vscode.l10n.t('Rebase commits after this revision (e.g. HEAD~5, main, a commit hash)'), value: repo.state.upstream ?? 'HEAD~5' });
 			if (!value) {
 				return;
@@ -677,7 +677,7 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 			void vscode.window.showWarningMessage(vscode.l10n.t('Interactive rebase is not possible: the range contains merge commits, which would be flattened. Rebase from a commit after the last merge.'));
 			return;
 		}
-		await RebasePanel.show({ repo, base, commits });
+		await RebasePanel.show({ repo, base, commits, onto: arg?.onto && base && (await repo.revParse(arg.onto)) !== base ? arg.onto : undefined });
 	});
 	ctx.register('changeline.log.pushUpToHere', async (arg?: LogArg) => {
 		const sel = await selectedCommits(arg);

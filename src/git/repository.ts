@@ -1117,7 +1117,7 @@ export class Repository {
 	 * dialog. Reworded and squashed messages are applied with `exec git
 	 * commit --amend` so git never needs an interactive editor.
 	 */
-	async rebaseInteractive(base: string | undefined, entries: RebaseTodoEntry[], scriptsDir: string): Promise<OperationOutcome> {
+	async rebaseInteractive(base: string | undefined, entries: RebaseTodoEntry[], scriptsDir: string, onto?: string): Promise<OperationOutcome> {
 		const lines: string[] = [];
 		const msgDir = path.join(this.gitDir, 'changeline-rebase');
 		await fs.promises.mkdir(msgDir, { recursive: true });
@@ -1171,6 +1171,9 @@ export class Repository {
 			CHANGELINE_REBASE_TODO: todoFile,
 		};
 		const args = ['rebase', '--interactive', '--no-autosquash'];
+		if (onto && base) {
+			args.push('--onto', onto);
+		}
 		if (base) {
 			args.push(base);
 		} else {

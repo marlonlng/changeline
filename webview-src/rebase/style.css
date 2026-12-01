@@ -133,3 +133,52 @@
 .rebase-view .footer .spacer {
 	flex: 1;
 }
+
+.rebase-view .entry .graph {
+	position: relative;
+	flex: none;
+	width: 14px;
+	align-self: stretch;
+}
+
+.rebase-view .entry .g-node {
+	position: absolute;
+	left: 3px;
+	top: 50%;
+	width: 8px;
+	height: 8px;
+	margin-top: -4px;
+	border-radius: 50%;
+	background: var(--jg-accent, var(--vscode-focusBorder));
+}
+
+.rebase-view .entry .g-node.squash,
+.rebase-view .entry .g-node.fixup {
+	left: 4px;
+	width: 6px;
+	height: 6px;
+	margin-top: -3px;
+	background: var(--jg-modified);
+}
+
+.rebase-view .entry .g-node.drop {
+	background: transparent;
+	border: 1px solid var(--jg-muted);
+}
+
+.rebase-view .entry .g-line {
+	position: absolute;
+	left: 6px;
+	width: 2px;
+	background: var(--jg-modified);
+}
+
+.rebase-view .entry .g-line.up {
+	top: 0;
+	height: 50%;
+}
+
+.rebase-view .entry .g-line.down {
+	top: 50%;
+	height: 50%;
+}

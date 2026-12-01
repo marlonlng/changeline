@@ -91,7 +91,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | Restore workspace on branch switching | `changeline.branches.restoreWorkspace` | E |
 | Checkout Tag or Revision, New Tag (at any commit), Reset HEAD (soft / mixed / hard / keep) | Commands, dialogs | I, E |
 | Merge… and Rebase… dialogs with all options (Rebase: --onto, --root, --autosquash, another branch to rebase) | Commands | I, E |
-| Interactive rebase dialog (pick / edit / reword / squash / fixup / drop, reorder) | Dialog | I, V, S 09 |
+| Interactive rebase dialog (pick / edit / reword / squash / fixup / drop, reorder; squashed commits joined in a graph column; changed files open in the diff viewer); also from the Rebase dialog with --interactive, --onto another branch, --root or another branch to rebase | Dialog | I, V, S 09 |
 | Continue / Abort / Skip | Status bar, Commit view banner, VCS popup | I, S 13 |
 | Update Project (merge / rebase / branch default / reset to the remote branch, submodules); update info for every updated repository, filtered by `changeline.update.filterPaths` | ⌘T | I (fetch, merge, rebase), E (reset) |
 | Clean working tree before update / smart checkout / rebase: Using Stash or Using Shelf | `changeline.saveChanges`, radio in the Update Project dialog | E |
