@@ -704,6 +704,11 @@
 				"icon": "$(layers)"
 			},
 			{
+				"command": "changeline.changelists.clearIgnoredConflicts",
+				"title": "%command.changelists.clearIgnoredConflicts%",
+				"category": "Changeline"
+			},
+			{
 				"command": "changeline.changes.toggleIgnored",
 				"title": "%command.changes.toggleIgnored%",
 				"category": "Changeline",
@@ -3596,6 +3601,11 @@
 					"type": "boolean",
 					"default": false,
 					"markdownDescription": "%config.changelists.createAutomatically%"
+				},
+				"changeline.changelists.allowPartial": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.changelists.allowPartial%"
 				},
 				"changeline.changelists.conflictTracking": {
 					"type": "boolean",

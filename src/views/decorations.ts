@@ -46,7 +46,7 @@ export class StatusDecorationProvider implements vscode.FileDecorationProvider, 
 	constructor(private readonly conflicts?: ChangelistConflicts) {
 		const s = services();
 		if (conflicts) {
-			this.subscriptions.push(conflicts.onDidChange((abs) => this.onDidChangeEmitter.fire(vscode.Uri.file(abs))));
+			this.subscriptions.push(conflicts.onDidChange((abs) => this.onDidChangeEmitter.fire(abs ? vscode.Uri.file(abs) : undefined)));
 		}
 		this.subscriptions.push(
 			s.repos.onDidChangeState(() => this.updateExplorer()),
@@ -135,7 +135,7 @@ export class StatusDecorationProvider implements vscode.FileDecorationProvider, 
 			}
 		} else if (uri.scheme === 'file') {
 			status = this.explorerStatus.get(pathKey(uri.fsPath))?.status;
-			if (this.conflicts?.isIgnoredConflict(uri.fsPath)) {
+			if (this.conflicts?.isConflict(uri.fsPath)) {
 				return { badge: '!', color: new vscode.ThemeColor('changeline.conflictForeground'), tooltip: vscode.l10n.t('Changelist conflict'), propagate: false };
 			}
 			const inactive = this.inactive.get(pathKey(uri.fsPath));

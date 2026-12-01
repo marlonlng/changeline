@@ -621,7 +621,22 @@ test('partial changelists: new changes go to the active changelist, edited chunk
 			l[9] = 'line 10 new change';
 		});
 		await waitFor(() => cl.chunkListOf(abs, keyOf(edited, 1)) === other.id && cl.chunkListOf(abs, keyOf(edited, 9)) === cl.active.id, 'edited chunks keep their changelists', 10000);
+
+		await setting('changelists.allowPartial', false);
+		await write((l) => (l[1] = 'line 2 changed'));
+		cl.move([abs], other.id);
+		await new Promise((r) => setTimeout(r, 400));
+		await repo.refresh();
+		await new Promise((r) => setTimeout(r, 400));
+		const whole = await write((l) => {
+			l[1] = 'line 2 changed';
+			l[9] = 'line 10 without partial changelists';
+		});
+		await new Promise((r) => setTimeout(r, 800));
+		assert.equal(cl.chunkListOf(abs, keyOf(whole, 9)), other.id, 'without partial changelists a new change stays in the changelist of its file');
+		assert.equal(cl.hasPartialLists(abs), false);
 	} finally {
+		await setting('changelists.allowPartial', undefined);
 		await repo.restore(['track.txt']);
 		await repo.refresh();
 		cl.remove(other.id);
@@ -1571,10 +1586,11 @@ test('explorer: Commit File and Rollback on a folder find the changed files insi
 	await repo.restore(['dir2.txt']);
 });
 
-test('changelist conflicts: editing a file of an inactive changelist asks, Ignore highlights it, Move Changes moves it', async () => {
+test('changelist conflicts without partial changelists: highlight, notification, Ignore remembered, Move Changes; dialog with Shelve', async () => {
 	const s = api._test.services();
 	const repo = mainRepo();
 	const cl = s.changelists;
+	const conflicts = api._test.conflicts;
 	await commitFile('conf-a.txt', 'a\n', 'conf a');
 	await commitFile('conf-b.txt', 'b\n', 'conf b');
 	const a = repo.absolutePath('conf-a.txt');
@@ -1585,10 +1601,9 @@ test('changelist conflicts: editing a file of an inactive changelist asks, Ignor
 	await waitFor(() => [a, b].every((p) => api._test.changesView.allFiles().some((f) => f.abs === p)), 'both files changed');
 	const other = cl.create('Conflict Other');
 	cl.move([a, b], other.id);
-	await setting('changelists.conflictTracking', true);
-	const asked: string[] = [];
-	let answer = 'Ignore';
-	const restore = stubWindow({ warning: (m, items) => (asked.push(m), items.find((i) => i === answer)) });
+	const asked: { message: string; items: string[] }[] = [];
+	let answer: string | undefined;
+	const restore = stubWindow({ warning: (m, items) => (asked.push({ message: m, items }), items.find((i) => i === answer)) });
 	const edit = async (abs: string) => {
 		const doc = await vscode.workspace.openTextDocument(abs);
 		const we = new vscode.WorkspaceEdit();
@@ -1597,18 +1612,48 @@ test('changelist conflicts: editing a file of an inactive changelist asks, Ignor
 	};
 	try {
 		await edit(a);
-		await waitFor(() => api._test.conflicts.isIgnoredConflict(a), 'ignored conflict highlighted');
-		assert.match(asked[0], /conf-a\.txt belongs to the changelist 'Conflict Other', which is not active/);
-		await edit(a);
 		await new Promise((r) => setTimeout(r, 300));
-		assert.equal(asked.length, 1, 'asked once per file');
-		answer = 'Move Changes';
+		assert.equal(asked.length, 0, 'no conflicts while partial changelists are on (the JetBrains default)');
+		assert.equal(conflicts.isConflict(a), false);
+
+		await setting('changelists.allowPartial', false);
+		answer = undefined;
+		await edit(a);
+		await waitFor(() => conflicts.isConflict(a), 'unresolved conflict highlighted');
+		assert.match(asked[0].message, /^File from non-active changelist is modified: conf-a\.txt \('Conflict Other'\)$/);
+		assert.deepEqual(asked[0].items, ['Move Changes', 'Switch Changelist', 'Ignore']);
+		await setting('changelists.highlightConflicts', false);
+		assert.equal(conflicts.isConflict(a), false, 'highlighting can be turned off');
+		await setting('changelists.highlightConflicts', undefined);
+
+		answer = 'Ignore';
 		await edit(b);
-		await waitFor(() => cl.listOf(b).id === cl.active.id, 'changes moved to the active changelist');
-		assert.equal(cl.listOf(a).id, other.id, 'the ignored file stays where it was');
+		await waitFor(() => conflicts.ignoredFiles().length === 1, 'ignored file remembered');
+		assert.equal(conflicts.isConflict(b), false, 'an ignored conflict is not highlighted');
+		const count = asked.length;
+		await edit(b);
+		await new Promise((r) => setTimeout(r, 300));
+		assert.equal(asked.length, count, 'an ignored file is not reported again');
+		await vscode.commands.executeCommand('changeline.changelists.clearIgnoredConflicts');
+		assert.equal(conflicts.ignoredFiles().length, 0);
+
+		answer = 'Move Changes';
+		await setting('changelists.conflictTracking', true);
+		cl.move([a], cl.active.id);
+		await waitFor(() => !conflicts.isConflict(a), 'conflict gone while the file is in the active changelist');
+		cl.move([a], other.id);
+		await edit(a);
+		await waitFor(() => cl.listOf(a).id === cl.active.id, 'Move Changes from the dialog');
+		const dialog = asked[asked.length - 1];
+		assert.match(dialog.message, /conf-a\.txt belongs to the changelist 'Conflict Other', which is not active/);
+		assert.deepEqual(dialog.items, ['Shelve Changes', 'Move Changes', 'Switch Changelist', 'Ignore']);
+		await waitFor(() => !conflicts.isConflict(a), 'resolved by moving');
 	} finally {
 		restore();
+		await setting('changelists.allowPartial', undefined);
 		await setting('changelists.conflictTracking', undefined);
+		await setting('changelists.highlightConflicts', undefined);
+		await conflicts.clearIgnored();
 		for (const abs of [a, b]) {
 			await vscode.window.showTextDocument(vscode.Uri.file(abs));
 			await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');

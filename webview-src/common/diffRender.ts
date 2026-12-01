@@ -133,6 +133,8 @@ export interface DiffData {
 	review?: { title: string; comments: ReviewComment[]; pending: number };
 	fileList?: string;
 	chunkLists?: Record<string, string>;
+	/** Partial changelists are off: changes are moved with their whole file, not per chunk. */
+	noChunkMove?: boolean;
 	focus?: { change: LineChange; id: number };
 	commit?: { hash: string; subject: string; body: string; author: string; authorEmail: string; authorDate: number; issueRules: IssueRule[] };
 }
@@ -353,7 +355,7 @@ export function renderSides(m: Model, blocks: Block[], d: DiffData, s: Settings,
 			if (includeEnabled) {
 				rightActs.push(`<input type="checkbox" class="inc${partial ? ' partial' : ''}" data-key="${key}" title="${escapeHtml(t('Include into commit'))}" ${isExcluded ? '' : 'checked'}>`);
 			}
-			if (caps.include) {
+			if (caps.include && !d.noChunkMove) {
 				rightActs.push(`<button class="act move" data-action="move" data-key="${key}" title="${escapeHtml(listName ? t('Move to Another Changelist (now: {0})', listName) : t('Move to Another Changelist'))}"><span class="codicon codicon-arrow-swap"></span></button>`);
 			}
 			if (leftActs.length) {
@@ -404,7 +406,7 @@ export function renderUnified(m: Model, blocks: Block[], d: DiffData, s: Setting
 				const partialChunk = !isExcluded && [...excluded].some((k) => k.startsWith(`${key}#`));
 				actions.push(`<label class="inc-label"><input type="checkbox" class="inc${partialChunk ? ' partial' : ''}" data-key="${key}" ${isExcluded ? '' : 'checked'}> ${escapeHtml(t('Include'))}</label>`);
 			}
-			if (caps.include) {
+			if (caps.include && !d.noChunkMove) {
 				const listName = d.chunkLists?.[key];
 				actions.push(`<button class="act" data-action="move" data-key="${key}" title="${escapeHtml(t('Move to Another Changelist'))}">⇄ ${listName ? escapeHtml(listName) : escapeHtml(t('Changelist'))}</button>`);
 			}

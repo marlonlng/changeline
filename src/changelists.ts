@@ -282,7 +282,7 @@ export class ChangelistManager implements vscode.Disposable {
 					continue;
 				}
 				const near = prev.find((p) => c.oldStart <= p.oldEnd && p.oldStart <= c.oldEnd);
-				const list = near ? near.list : this.activeId;
+				const list = near ? near.list : partialChangelists() ? this.activeId : this.listOf(absPath).id;
 				if (this.chunkListOf(absPath, c.key) !== list && this.get(list)) {
 					let m = this.chunkLists.get(absPath);
 					if (!m) {
@@ -514,4 +514,9 @@ export class ChangelistManager implements vscode.Disposable {
 		this.onDidChangeEmitter.dispose();
 		this.onDidDeactivateEmitter.dispose();
 	}
+}
+
+/** JetBrains' "Allow putting changes within one file into different changelists" (`changeline.changelists.allowPartial`). */
+export function partialChangelists(): boolean {
+	return vscode.workspace.getConfiguration('changeline').get('changelists.allowPartial', true);
 }

@@ -109,6 +109,7 @@ cmd('changeline.changes.groupByDirectory', 'Group by Directory', 'list-tree')
 cmd('changeline.changes.groupByNone', 'Flat List (No Grouping)', 'list-flat')
 cmd('changeline.changes.expandAll', 'Expand All', 'expand-all')
 cmd('changeline.changes.toggleStagingArea', 'Toggle Staging Area / Changelists', 'layers')
+cmd('changeline.changelists.clearIgnoredConflicts', 'Clear Ignored Changelist Conflicts')
 cmd('changeline.changes.toggleIgnored', 'Show / Hide Ignored Files', 'eye')
 
 cmd('changeline.shelf.refresh', 'Refresh', 'refresh')
@@ -602,8 +603,9 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.decorations.highlightDirectories', setting('boolean', False, 'Color folders that contain changed files in the Explorer (*Highlight directories that contain modified files*). Works together with `changeline.decorations.explorer`.')),
     ('changeline.changelists.highlightInactive', setting('boolean', False, 'Highlight files from changelists that are not active in the Explorer and in editor tabs (*Highlight files from non-active changelists*).')),
     ('changeline.changelists.createAutomatically', setting('boolean', False, 'Put changes taken from a commit (Cherry-Pick / Revert Selected Changes) into a new changelist named after the commit (*Create changelists automatically*).')),
-    ('changeline.changelists.conflictTracking', setting('boolean', False, 'Ask what to do when a file whose changes all belong to a changelist that is not active is edited (*Enable changelist conflict tracking*). With partial changelists the new change otherwise goes into the active changelist.')),
-    ('changeline.changelists.highlightConflicts', setting('boolean', True, 'Highlight files with an ignored changelist conflict in the Explorer and in editor tabs (*Highlight files with conflicts*).')),
+    ('changeline.changelists.allowPartial', setting('boolean', True, 'Allow putting changes within one file into different changelists (partial changelists). Off: a file belongs to one changelist as a whole, and editing a file of a non-active changelist is a changelist conflict.')),
+    ('changeline.changelists.conflictTracking', setting('boolean', False, 'Show dialog on attempt to edit file from inactive changelist (only without partial changelists, `changeline.changelists.allowPartial`).')),
+    ('changeline.changelists.highlightConflicts', setting('boolean', True, 'Highlight files with changelist conflicts in the Explorer and in editor tabs (only without partial changelists).')),
     ('changeline.changelists.removeEmptyInactive', setting('string', 'ask', 'What happens to an empty changelist when another one is made active.', enum=['ask', 'silently', 'never'], enumDescriptions=['Ask whether to delete it', 'Delete it silently', 'Keep it'])),
     ('changeline.decorations.explorer', setting('boolean', False, 'Color files in the Explorer by their Git status (JetBrains file status colors). Usually the built-in Git extension already does this.')),
     ('changeline.issueNavigation', setting('array', [], 'Issue navigation like in JetBrains IDEs: issue IDs in commit messages that match `pattern` (a regular expression) link to `link`, where `$0` is the whole match and `$1`… its groups. `#123` links to GitHub and GitLab issues automatically.', items=O(type='object', properties=O(pattern=O(type='string'), link=O(type='string')), required=['pattern', 'link']))),

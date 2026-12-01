@@ -357,8 +357,8 @@
 	"command.log.rebaseOntoCommit": "Aktuellen Branch auf ausgewählten Commit rebasen...",
 	"command.lineStatus.commit": "Diese Änderung committen...",
 	"config.shelf.combineWithStashes": "Die Stashes in der Shelf-Ansicht statt in einer eigenen Stash-Ansicht zeigen (*Combine stashes and shelves in one tab*).",
-	"config.changelists.conflictTracking": "Nachfragen, wenn eine Datei bearbeitet wird, deren Änderungen alle zu einer nicht aktiven Changelist gehören (*Enable changelist conflict tracking*). Mit partiellen Changelists kommt die neue Änderung sonst in die aktive Changelist.",
-	"config.changelists.highlightConflicts": "Dateien mit ignoriertem Changelist-Konflikt im Explorer und in Editor-Tabs hervorheben (*Highlight files with conflicts*).",
+	"config.changelists.conflictTracking": "Beim Versuch, eine Datei aus einer nicht aktiven Changelist zu bearbeiten, einen Dialog zeigen (nur ohne partielle Changelists, `changeline.changelists.allowPartial`).",
+	"config.changelists.highlightConflicts": "Dateien mit Changelist-Konflikten im Explorer und in Editor-Tabs hervorheben (nur ohne partielle Changelists).",
 	"command.log.branchesAtCommit": "Branches und Tags an diesem Commit...",
 	"command.log.addToRemoteBranch": "Commits zu Remote-Branch hinzufügen...",
 	"command.log.compareVersions": "Versionen vergleichen",
@@ -367,5 +367,7 @@
 	"config.commit.checksAfterCommit": "Voreinstellung für „Erweiterte Prüfungen nach dem Commit ausführen“: Tests und Code-Analyse laufen nach dem Commit statt davor.",
 	"config.commit.clearInitialMessage": "Die Commit-Nachricht nach einem Commit leeren (*Clear initial commit message*). Aus: Die Nachricht bleibt als Kommentar der Changelist stehen, wie in JetBrains-IDEs.",
 	"config.commit.largeFileLimit": "Warnen, wenn Dateien größer als so viele MB committet werden (*Warn when committing files larger than*; 0 = aus).",
-	"config.commit.warnAboutBadFileNames": "Warnen, wenn Dateien mit Namen committet werden, die auf anderen Systemen Probleme machen können (reservierte oder ungültige Namen unter Windows; unter Windows nicht geprüft)."
+	"config.commit.warnAboutBadFileNames": "Warnen, wenn Dateien mit Namen committet werden, die auf anderen Systemen Probleme machen können (reservierte oder ungültige Namen unter Windows; unter Windows nicht geprüft).",
+	"command.changelists.clearIgnoredConflicts": "Ignorierte Changelist-Konflikte zurücksetzen",
+	"config.changelists.allowPartial": "Änderungen innerhalb einer Datei auf verschiedene Changelists verteilen (partielle Changelists). Aus: Eine Datei gehört als Ganzes zu einer Changelist, und das Bearbeiten einer Datei aus einer nicht aktiven Changelist ist ein Changelist-Konflikt."
 }

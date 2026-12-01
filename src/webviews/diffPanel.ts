@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as vscode from 'vscode';
+import { partialChangelists } from '../changelists';
 import { moveChunkToChangelist } from '../commands/changelistPicker';
 import { DiffContext, DiffSide, DiffTarget, openNativeDiff } from '../diff';
 import type { Repository } from '../git/repository';
@@ -196,7 +197,7 @@ export class DiffPanel extends WebviewPanelBase {
 			const keys = diffLines(ol, nl).map((c) => chunkKey(c, ol, nl));
 			const ex = s.changelists.getExcludedChunks(abs);
 			excluded = [...keys.filter((k) => ex.has(k) || !s.changelists.isPartIncluded(abs, s.changelists.chunkListOf(abs, k))), ...[...ex].filter((k) => k.includes('#'))];
-			if (s.changelists.all.length > 1) {
+			if (s.changelists.all.length > 1 && partialChangelists()) {
 				chunkLists = Object.fromEntries(keys.map((k) => [k, s.changelists.get(s.changelists.chunkListOf(abs, k))?.name ?? '']));
 			}
 		}
@@ -205,6 +206,7 @@ export class DiffPanel extends WebviewPanelBase {
 			repoName: t.repo.name,
 			fileList: includeCapable ? s.changelists.listOf(abs).name : undefined,
 			chunkLists,
+			noChunkMove: !partialChangelists(),
 			leftTitle: t.leftTitle,
 			rightTitle: t.rightTitle,
 			status: t.status,

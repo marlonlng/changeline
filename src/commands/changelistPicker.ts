@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
-import { DEFAULT_LIST_ID, type Changelist } from '../changelists';
+import { DEFAULT_LIST_ID, partialChangelists, type Changelist } from '../changelists';
 import { services } from '../services';
-import { config } from '../util';
+import { basename, config } from '../util';
 import { showDialog } from '../webviews/dialogPanel';
 
 /**
@@ -49,6 +49,13 @@ export async function pickChangelist(title: string, current?: string): Promise<s
 /** Moves one chunk of a file to a changelist the user picks. */
 export async function moveChunkToChangelist(absPath: string, key: string): Promise<void> {
 	const cl = services().changelists;
+	if (!partialChangelists()) {
+		const target = await pickChangelist(vscode.l10n.t('Move {0} to Another Changelist', basename(absPath)), cl.listOf(absPath).id);
+		if (target) {
+			cl.move([absPath], target);
+		}
+		return;
+	}
 	const id = await pickChangelist(vscode.l10n.t('Move Change to Another Changelist'), cl.chunkListOf(absPath, key));
 	if (id) {
 		cl.moveChunk(absPath, key, id);
