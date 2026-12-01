@@ -19,6 +19,8 @@ interface MergeSettings {
 }
 
 interface MergeData {
+	canAi?: boolean;
+	externalMerge?: boolean;
 	settings: MergeSettings;
 	title: string;
 	path: string;
@@ -271,6 +273,30 @@ function App() {
 		});
 
 	const applyNonConflicting = (which: 'left' | 'right' | 'all') => change((prev) => nonConflicting(model!.blocks, prev, which));
+
+	/** JetBrains AI Assistant's "Resolve with AI": every unresolved conflict gets the text the language model suggests. */
+	const resolveWithAi = async () => {
+		const open = model!.blocks.map((b, i) => ({ b, i })).filter(({ b, i }) => b.type === 'change' && b.kind === 'conflict' && !isResolved(states.get(i)!)) as { b: ChangeBlock; i: number }[];
+		if (!open.length) {
+			return;
+		}
+		setBusy(true);
+		try {
+			const merged = await call<(string | null)[]>('aiResolve', { conflicts: open.map(({ b }) => ({ base: model!.base.slice(b.baseStart, b.baseEnd).join(''), left: sideText(b, 'left'), right: sideText(b, 'right') })) });
+			change((prev) => {
+				const next = new Map(prev);
+				open.forEach(({ i }, k) => {
+					const text = merged[k];
+					if (typeof text === 'string') {
+						next.set(i, { left: 'applied', right: 'applied', order: ['left', 'right'], edited: text });
+					}
+				});
+				return next;
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
 
 	/** Magic wand: non-conflicting changes plus conflicts that merge on word level. */
 	const resolveSimple = () =>
@@ -576,6 +602,8 @@ function App() {
 				>
 					<Icon name="diff" /> {t('Compare Contents')} <Icon name="chevron-down" />
 				</button>
+				{data.externalMerge && <IconButton icon="link-external" title={t('Merge in External Tool')} onClick={() => call('external')} />}
+				{data.canAi && <IconButton icon="sparkle-filled" title={t('Resolve with AI')} disabled={busy || conflictsLeft === 0} onClick={() => void resolveWithAi()} />}
 				<IconButton
 					icon="settings-gear"
 					title={t('Merge Settings')}

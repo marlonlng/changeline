@@ -368,6 +368,7 @@ function App() {
 					<option value="all">{t('Ignore whitespaces')}</option>
 					<option value="emptyLines">{t('Ignore whitespaces and empty lines')}</option>
 					<option value="formatting">{t('Ignore formatting')}</option>
+					<option value="imports">{t('Ignore imports and formatting')}</option>
 				</select>
 				<select title={t('Highlighting')} value={s.highlight} onChange={(e) => update({ highlight: (e.target as HTMLSelectElement).value as HighlightMode })}>
 					<option value="words">{t('Highlight words')}</option>
@@ -400,6 +401,7 @@ function App() {
 				)}
 				<IconButton icon="history" title={t('Show History')} onClick={() => call('showHistory')} />
 				<IconButton icon="split-horizontal" title={t('Open in VS Code Diff Editor')} onClick={() => call('openNative')} />
+				{data.externalDiff && <IconButton icon="link-external" title={t('Show Diff in External Tool')} onClick={() => call('openExternal')} />}
 			</div>
 			{error && <div class="banner jg-error">{error}</div>}
 			{data.commit && (

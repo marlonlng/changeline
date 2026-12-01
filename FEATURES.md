@@ -51,16 +51,16 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | JetBrains | Changeline | Evidence |
 | --- | --- | --- |
 | Side-by-side viewer with two editors that scroll together and curved bands in the divider, unified viewer, syntax highlighting | Diff viewer | U, V, S 02, H |
-| Highlight words / lines / split changes / characters / do not highlight; do not ignore, trim whitespaces, ignore whitespaces (and empty lines), ignore formatting; collapse unchanged fragments; Swap Sides; settings menu with Synchronize Scrolling, Use Soft Wraps, Show Line Numbers, Show White Spaces, Annotate with Git Blame (side-by-side and unified), Open in New Window; Find (⌘F) | Diff toolbar | U, V, H |
+| Highlight words / lines / split changes / characters / do not highlight; do not ignore, trim whitespaces, ignore whitespaces (and empty lines), ignore formatting, ignore imports and formatting; collapse unchanged fragments; Swap Sides; settings menu with Synchronize Scrolling, Use Soft Wraps, Show Line Numbers, Show White Spaces, Annotate with Git Blame (side-by-side and unified), Open in New Window; Find (⌘F) | Diff toolbar | U, V, H |
 | » revert chunk, include checkbox, stage / unstage chunk | Diff gutter | V (revert, include), I (stage / unstage index writes), H |
 | Next / previous difference (F7), next / previous file | Toolbar, keys | V, H |
 | Change markers in the scrollbar, click jumps to the change | Overview bar of the diff viewer | U, V, S 02 |
-| Jump to source (F4), open in native diff editor | Toolbar, F4 in Local Changes | E |
+| Jump to source (F4), open in native diff editor, Show Diff in External Tool (`changeline.externalDiff.command`) | Toolbar, F4 in Local Changes | E |
 | Commit details (message, author, date, hash) above diffs from the log and file history (2025.1) | Diff viewer header | E |
-| Compare with Clipboard (file or selection; » takes changes from the clipboard into the file) | Editor → Git menu | E |
+| Compare with Clipboard (file or selection; » takes changes from the clipboard into the file), Compare Files, Compare File with Editor, Open Blank Diff Window | Editor → Git menu, explorer, commands | E |
 | Several diffs at once: local changes reuse one preview tab, comparisons with branches, revisions, history and the clipboard open their own tab | Diff tabs | V |
 | Conflicts dialog (Accept Yours / Theirs, Merge…, Resolve Simple Conflicts without the merge window, resolved files with Revert Resolution, Group by Directory) | Opens on conflicts | E, V, S 11 |
-| Three-way merge window with three editors that scroll together and bands to the result, »/«/✕, Apply Non-Conflicting Changes, Resolve Simple Conflicts, Accept Left/Right, ignore whitespace, highlight words, soft wraps, collapse unchanged; per change: Resolve using Left / Right / both, Resolve Automatically, Ignore, Reset; Undo / Redo (⌘Z / ⇧⌘Z); Compare Contents (left, base, right, result); Automatically apply non-conflicting changes | Merge window | U, V, S 12, H |
+| Three-way merge window with three editors that scroll together and bands to the result, »/«/✕, Apply Non-Conflicting Changes, Resolve Simple Conflicts, Accept Left/Right, ignore whitespace, highlight words, soft wraps, collapse unchanged; per change: Resolve using Left / Right / both, Resolve Automatically, Ignore, Reset; Undo / Redo (⌘Z / ⇧⌘Z); Compare Contents (left, base, right, result); Automatically apply non-conflicting changes; Resolve with AI (VS Code language model); Merge in External Tool (`changeline.externalMerge.command`) | Merge window | U, V, S 12, H |
 
 ## Git tool window: Log
 
@@ -99,6 +99,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | Worktrees (2026.1): Checkout in New Worktree, worktrees listed in the branches popup and opened in a new window, Lock / Unlock, Prune, files of `.worktreeinclude` copied, setup script (`changeline.worktrees.setupScript`) | Branches popup, log branches pane, Manage Worktrees | I (worktree add / list), E (.worktreeinclude) |
 | Commit File / Rollback on files and folders from the explorer and editor | Explorer / editor → Git | E, W |
 | Credentials: HTTPS username / password, SSH passphrase | VS Code input boxes via askpass | I |
+| Code Vision *Code author* above classes and functions (`changeline.codeVision.author`) | CodeLens | U |
 | Annotate with Git Blame (age / author colors, name format, annotate previous revision; per line Show Diff, Show in Git Log, Copy Revision, Open in Browser, Hide Revision / Restore Hidden Revisions; options Ignore Whitespaces, Detect Movements Within File / Across Files, Show Commit Timestamp, date pattern; lines of the annotated revision in bold) | Editor gutter and its context menu, *Annotation Options...* | E, S 06 |
 | Show History (file, folder; path column after renames; Show Diff of two selected revisions), History for Selection (selection or current line), Show Current Revision, Compare with Revision / Branch (files and folders) | Editor / explorer → Git | I, V |
 | VCS Operations popup (⌥\`) | Command | V, S 05 |
@@ -120,7 +121,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 
 ## Platforms
 
-All suites run in GitHub Actions on every push (`.github/workflows/ci.yml`): 91 unit and integration tests (including the two checks against the real GitHub and GitLab APIs and the completeness check of the German translation), 34 end-to-end tests through commands, 23 end-to-end tests in the real UI and 2 end-to-end tests with the German display language. The end-to-end tests run with an isolated Git configuration (`GIT_CONFIG_GLOBAL`) and lay VS Code out at a fixed 1280 × 800, so the machine's settings and screen cannot change the results.
+All suites run in GitHub Actions on every push (`.github/workflows/ci.yml`): 92 unit and integration tests (including the two checks against the real GitHub and GitLab APIs and the completeness check of the German translation), 35 end-to-end tests through commands, 23 end-to-end tests in the real UI and 2 end-to-end tests with the German display language. The end-to-end tests run with an isolated Git configuration (`GIT_CONFIG_GLOBAL`) and lay VS Code out at a fixed 1280 × 800, so the machine's settings and screen cannot change the results.
 
 - **Windows (windows-latest):** all suites pass (2026-10-26). The SSH passphrase test is skipped there, because it starts `ssh-agent` on a Unix socket. The path logic (drive letter case, backslashes against git's forward slashes, UNC paths, named pipe for askpass, script paths for Git for Windows' `sh`) is additionally unit-tested with `path.win32` on every platform. Day-to-day use on a Windows desktop has not happened yet.
 - **macOS (macos-latest and locally):** all suites pass locally (2026-11-26), plus the screenshot run.

@@ -885,6 +885,30 @@ test('drag and drop between Local Changes and the shelf shelves and unshelves in
 	}
 });
 
+test('compare two files of the project and a file with the editor', async () => {
+	const repo = mainRepo();
+	fs.writeFileSync(repo.absolutePath('cmp-a.txt'), 'one\ntwo\n');
+	fs.writeFileSync(repo.absolutePath('cmp-b.txt'), 'one\nTWO\n');
+	try {
+		await vscode.commands.executeCommand('changeline.compareFiles', vscode.Uri.file(repo.absolutePath('cmp-a.txt')), [vscode.Uri.file(repo.absolutePath('cmp-a.txt')), vscode.Uri.file(repo.absolutePath('cmp-b.txt'))]);
+		const panel = await waitFor(() => api._test.diffPanel(), 'diff panel');
+		const data = (await panel.request('ready')) as { left: string; right: string; mode: string };
+		assert.deepEqual([data.left, data.right, data.mode], ['one\ntwo\n', 'one\nTWO\n', 'compare']);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		const untitled = await vscode.workspace.openTextDocument({ content: 'one\n' });
+		await vscode.window.showTextDocument(untitled);
+		await vscode.commands.executeCommand('changeline.compareWithEditor', vscode.Uri.file(repo.absolutePath('cmp-a.txt')));
+		const second = await waitFor(() => api._test.diffPanel(), 'diff panel with the editor');
+		const withEditor = (await second.request('ready')) as { left: string; right: string };
+		assert.deepEqual([withEditor.left, withEditor.right], ['one\ntwo\n', 'one\n']);
+	} finally {
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		fs.rmSync(repo.absolutePath('cmp-a.txt'), { force: true });
+		fs.rmSync(repo.absolutePath('cmp-b.txt'), { force: true });
+		await repo.refresh();
+	}
+});
+
 test('review comments in the editor: threads, review comment, reply, resolve', async () => {
 	const { PrEditorComments } = await import('../../views/prEditorComments');
 	const repo = mainRepo();

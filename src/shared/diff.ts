@@ -6,7 +6,7 @@ export interface DiffChunk {
 	newEnd: number;
 }
 
-export type WhitespaceMode = 'none' | 'trim' | 'all' | 'emptyLines' | 'formatting';
+export type WhitespaceMode = 'none' | 'trim' | 'all' | 'emptyLines' | 'formatting' | 'imports';
 
 export type HighlightMode = 'words' | 'lines' | 'split' | 'chars' | 'none';
 
@@ -61,6 +61,7 @@ export function lineKey(line: string, mode: WhitespaceMode): string {
 		case 'all':
 		case 'emptyLines':
 		case 'formatting':
+		case 'imports':
 			return s.replace(/\s+/g, '') + suffix;
 		default:
 			return s + suffix;
@@ -88,6 +89,11 @@ export function diffLines(oldLines: readonly string[], newLines: readonly string
 		b[i] = intern(newLines[i]);
 	}
 	const deadline = options.timeoutMs === undefined ? Date.now() + 5000 : Date.now() + options.timeoutMs;
+	if (mode === 'imports') {
+		const isImport = (l: string) => !l.trim() || IMPORT_LINE.test(stripEol(l));
+		const only = (lines: readonly string[], from: number, to: number) => lines.slice(from, to).every(isImport);
+		return diffLines(oldLines, newLines, { ...options, whitespace: 'formatting' }).filter((c) => !(only(oldLines, c.oldStart, c.oldEnd) && only(newLines, c.newStart, c.newEnd)));
+	}
 	if (mode === 'formatting') {
 		const chunks = diffLines(oldLines, newLines, { ...options, whitespace: 'emptyLines' });
 		const changed = changedTokenLines(oldLines, newLines, deadline);
@@ -111,6 +117,9 @@ export function diffLines(oldLines: readonly string[], newLines: readonly string
 }
 
 const CODE_TOKEN = /[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
+
+/** Import statements of common languages, for JetBrains' "Ignore imports and formatting". */
+const IMPORT_LINE = /^\s*(?:import\b|export\s+\{[^}]*\}\s+from\b|export\s+\*\s+from\b|from\s+[\w.]+\s+import\b|using\s+(?:static\s+)?[\w.]+\s*;|#\s*include\b|#\s*import\b|use\s+[\w\\{}:, ]+;|require(?:_once)?\s*\(|(?:const|let|var)\s+[\w{}, ]+=\s*require\s*\(|package\s+[\w.]+\s*;?$|@import\b)/;
 
 /** Lines that hold a token without a counterpart on the other side, comparing the token streams with all whitespace and line breaks removed. */
 function changedTokenLines(oldLines: readonly string[], newLines: readonly string[], deadline: number): { old: Uint8Array; new: Uint8Array } {

@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import { BlameController, registerAnnotateCommands } from './annotate';
 import { AskpassServer } from './askpass/askpassServer';
 import { ChangelistManager } from './changelists';
+import { CodeAuthorLens } from './codeAuthor';
 import { removeIfEmpty } from './commands/changelistPicker';
 import { registerBranchCommands } from './commands/branches';
 import { registerChangesCommands } from './commands/changes';
@@ -126,6 +127,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	);
 	const decorations = new StatusDecorationProvider();
 	context.subscriptions.push(decorations, vscode.window.registerFileDecorationProvider(decorations));
+	const codeAuthor = new CodeAuthorLens();
+	context.subscriptions.push(codeAuthor, vscode.languages.registerCodeLensProvider({ scheme: 'file' }, codeAuthor));
 
 	const changesView = new ChangesView();
 	const commit = new CommitController(changesView);

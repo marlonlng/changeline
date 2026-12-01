@@ -1284,5 +1284,18 @@
 	"Public": "Öffentlich",
 	"Sharing project on GitLab...": "Teile Projekt auf GitLab...",
 	"Successfully shared project on GitLab: {0}": "Projekt erfolgreich auf GitLab geteilt: {0}",
-	"Sharing on GitLab failed": "Teilen auf GitLab fehlgeschlagen"
+	"Sharing on GitLab failed": "Teilen auf GitLab fehlgeschlagen",
+	"The external tool could not be started: {0}": "Das externe Tool konnte nicht gestartet werden: {0}",
+	"Mark as Resolved": "Als gelöst markieren",
+	"The external merge tool closed. Use its result for {0}?": "Das externe Merge-Tool wurde geschlossen. Sein Ergebnis für {0} verwenden?",
+	"The external merge tool exited with code {0}. Use its result for {1} anyway?": "Das externe Merge-Tool endete mit Code {0}. Sein Ergebnis für {1} trotzdem verwenden?",
+	"Show Diff in External Tool": "Diff im externen Tool zeigen",
+	"Merge in External Tool": "Im externen Tool mergen",
+	"Select two files to compare.": "Wählen Sie zwei Dateien zum Vergleichen aus.",
+	"Open the file to compare with in an editor first.": "Öffnen Sie zuerst die Vergleichsdatei in einem Editor.",
+	"Blank Diff (paste the texts to compare)": "Leerer Diff (Texte zum Vergleichen einfügen)",
+	"No language model is available. Install an extension that provides one, e.g. GitHub Copilot.": "Es ist kein Sprachmodell verfügbar. Installieren Sie eine Extension, die eines bereitstellt, z. B. GitHub Copilot.",
+	"Resolving conflicts with AI...": "Löse Konflikte mit KI...",
+	"Resolve with AI": "Mit KI auflösen",
+	"Ignore imports and formatting": "Imports und Formatierung ignorieren"
 }

@@ -342,5 +342,12 @@
 	"command.openExternalLog": "Log eines externen Git-Repositorys öffnen...",
 	"command.logFile.extractSelectedChanges": "Ausgewählte Änderungen in eigenen Commit auslagern...",
 	"command.logFile.dropSelectedChanges": "Ausgewählte Änderungen verwerfen",
-	"command.gitlab.share": "Projekt auf GitLab teilen..."
+	"command.gitlab.share": "Projekt auf GitLab teilen...",
+	"config.externalDiff.command": "Befehl eines externen Diff-Tools (*Use external diff tool*) mit den Platzhaltern `$LEFT`, `$RIGHT`, `$LEFT_TITLE` und `$RIGHT_TITLE`, z. B. `bcompare $LEFT $RIGHT`. Der Diff-Viewer bietet dann *Show Diff in External Tool* an.",
+	"config.externalMerge.command": "Befehl eines externen Merge-Tools (*Use external merge tool*) mit den Platzhaltern `$BASE`, `$LEFT`, `$RIGHT` und `$OUTPUT`, z. B. `meld $LEFT $BASE $RIGHT -o $OUTPUT`. Das Merge-Fenster bietet dann *Merge in External Tool* an.",
+	"config.codeVision.author": "Über Klassen und Funktionen den Autor der meisten Zeilen zeigen (JetBrains Code Vision *Code author*). Ein Klick annotiert die Datei.",
+	"command.compareFiles": "Dateien vergleichen",
+	"command.compareWithEditor": "Datei mit Editor vergleichen",
+	"command.blankDiff": "Leeres Diff-Fenster öffnen",
+	"config.diff.ignoreWhitespace.imports": "Imports und Formatierung ignorieren"
 }

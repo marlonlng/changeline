@@ -51,6 +51,27 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 		const change = currentChange(f);
 		await openDiff({ targets: [localChangeTarget(f.repo, change, change.status === '?' ? 'unversioned' : 'changelist')], index: 0 });
 	});
+	ctx.register('changeline.compareFiles', async (arg?: unknown, args?: unknown[]) => {
+		const uris = (Array.isArray(args) && args.length ? args : [arg]).map(uriOf).filter((u): u is vscode.Uri => !!u && u.scheme === 'file');
+		if (uris.length !== 2) {
+			void vscode.window.showInformationMessage(vscode.l10n.t('Select two files to compare.'));
+			return;
+		}
+		await compareTwo(uris[0], uris[1]);
+	});
+	ctx.register('changeline.compareWithEditor', async (arg?: unknown) => {
+		const uri = uriOf(arg);
+		const editor = vscode.window.activeTextEditor ?? vscode.window.visibleTextEditors[0];
+		if (!uri || !editor) {
+			void vscode.window.showInformationMessage(vscode.l10n.t('Open the file to compare with in an editor first.'));
+			return;
+		}
+		await compareTwo(uri, editor.document.uri, editor.document);
+	});
+	ctx.register('changeline.blankDiff', async () => {
+		const [left, right] = await Promise.all([vscode.workspace.openTextDocument({ content: '' }), vscode.workspace.openTextDocument({ content: '' })]);
+		await vscode.commands.executeCommand('vscode.diff', left.uri, right.uri, vscode.l10n.t('Blank Diff (paste the texts to compare)'));
+	});
 	ctx.register('changeline.compareWithRevision', async (arg?: unknown) => {
 		const f = repoFile(arg);
 		if (!f) {
@@ -384,5 +405,40 @@ export function watchCreatedFiles(): vscode.Disposable {
 			}
 			await repo.add(files);
 		}
+	});
+}
+
+/**
+ * JetBrains' Compare Files and Compare File with Editor: files of one repository compare in place (» takes changes
+ * into the right file), others as text; without any repository VS Code's diff editor is used.
+ */
+async function compareTwo(left: vscode.Uri, right: vscode.Uri, rightDoc?: vscode.TextDocument): Promise<void> {
+	const s = services();
+	const lr = s.repos.getRepository(left);
+	const rr = right.scheme === 'file' ? s.repos.getRepository(right) : undefined;
+	const repo = lr ?? rr ?? s.repos.repositories[0];
+	if (!repo) {
+		await vscode.commands.executeCommand('vscode.diff', left, right, `${basename(left.fsPath)} ↔ ${basename(right.fsPath)}`);
+		return;
+	}
+	const side = (uri: vscode.Uri, doc?: vscode.TextDocument) =>
+		uri.scheme === 'file' && repo.contains(uri.fsPath) && !doc?.isUntitled
+			? ({ kind: 'working', path: repo.relativePath(uri.fsPath) } as const)
+			: ({ kind: 'text', text: doc ? doc.getText() : fs.readFileSync(uri.fsPath, 'utf8') } as const);
+	const r = side(right, rightDoc);
+	await openDiff({
+		targets: [
+			{
+				repo,
+				path: r.kind === 'working' ? r.path : basename(right.fsPath),
+				status: 'M',
+				left: side(left),
+				right: r,
+				leftTitle: vscode.workspace.asRelativePath(left),
+				rightTitle: rightDoc?.isUntitled ? rightDoc.fileName : vscode.workspace.asRelativePath(right),
+				mode: r.kind === 'working' ? 'compare' : 'readonly',
+			},
+		],
+		index: 0,
 	});
 }

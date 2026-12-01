@@ -128,6 +128,7 @@ export interface DiffData {
 	fileIndex: number;
 	files: { path: string; status: string }[];
 	settings: Settings;
+	externalDiff?: boolean;
 	review?: { title: string; comments: ReviewComment[]; pending: number };
 	fileList?: string;
 	chunkLists?: Record<string, string>;

@@ -213,3 +213,11 @@ test('diffLines: "ignore formatting" drops changes that only move line breaks an
 	const chunks = diffLines(oldLines, newLines, { whitespace: 'formatting' });
 	assert.deepEqual(chunks.map((c) => newLines.slice(c.newStart, c.newEnd).join('')), ['x = 2;\n']);
 });
+
+test('ignore imports and formatting skips changes that only touch imports or whitespace', () => {
+	const old = splitLines("import { a } from 'a';\nimport b from 'b';\n\nfunction f() {\n  return a + b;\n}\n");
+	const now = splitLines("import { a, c } from 'a';\n\nfunction f() {\n    return a + b;\n}\nconst x = 1;\n");
+	const chunks = diffLines(old, now, { whitespace: 'imports' });
+	assert.equal(chunks.length, 1);
+	assert.equal(now.slice(chunks[0].newStart, chunks[0].newEnd).join(''), 'const x = 1;\n');
+});

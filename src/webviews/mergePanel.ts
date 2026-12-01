@@ -2,6 +2,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { textUri } from '../content';
+import { externalMergeConfigured, runExternalMerge } from '../externalTools';
+import { pickModel, resolveConflictWithAi } from '../generateMessage';
 import { openDiff } from '../diff';
 import type { Repository } from '../git/repository';
 import { services } from '../services';
@@ -64,7 +66,9 @@ export class MergePanel extends WebviewPanelBase {
 
 	protected handlers(): RpcHandlers {
 		return {
-			ready: () => ({
+			ready: async () => ({
+				canAi: !!(await pickModel()),
+				externalMerge: externalMergeConfigured(),
 				settings: mergeSettings(),
 				title: this.req.title,
 				path: this.req.path,
@@ -74,6 +78,29 @@ export class MergePanel extends WebviewPanelBase {
 				leftTitle: this.req.leftTitle,
 				rightTitle: this.req.rightTitle,
 			}),
+			aiResolve: async (p: { conflicts: { base: string; left: string; right: string }[] }) => {
+				const model = await pickModel();
+				if (!model) {
+					void vscode.window.showInformationMessage(vscode.l10n.t('No language model is available. Install an extension that provides one, e.g. GitHub Copilot.'));
+					return [];
+				}
+				return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Resolving conflicts with AI...'), cancellable: true }, async (progress, token) => {
+					const out: (string | null)[] = [];
+					for (const [i, c] of p.conflicts.entries()) {
+						progress.report({ message: `${i + 1}/${p.conflicts.length}` });
+						out.push(token.isCancellationRequested ? null : await resolveConflictWithAi(model, path.basename(this.req.path), c.base, c.left, c.right, token).catch(() => null));
+					}
+					return out;
+				});
+			},
+			external: async () => {
+				const result = await runExternalMerge(path.basename(this.req.path), this.req.base, this.req.left, this.req.right);
+				if (result !== undefined) {
+					await this.req.apply(result);
+					this.applied = true;
+					this.dispose();
+				}
+			},
 			compareContents: async (p: { left: string; right: string; leftTitle: string; rightTitle: string }) => {
 				const repo = services().repos.getRepository(vscode.Uri.file(this.req.path));
 				if (repo) {

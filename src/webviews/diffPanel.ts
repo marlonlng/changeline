@@ -8,6 +8,7 @@ import { applyChunks, chunkKey, diffLines, HighlightMode, isBinary, splitChunks,
 import type { LineChange } from '../shared/lineChanges';
 import { basename, config, samePath } from '../util';
 import { RpcHandlers, WebviewPanelBase } from './host';
+import { externalDiffConfigured, showExternalDiff } from '../externalTools';
 import { issueRules } from '../issueLinks';
 
 const MAX_SIZE = 4 * 1024 * 1024;
@@ -224,6 +225,7 @@ export class DiffPanel extends WebviewPanelBase {
 			fileIndex: this.ctx.index,
 			files: this.ctx.targets.map((x) => ({ path: x.path, status: x.status })),
 			settings: this.settings(),
+			externalDiff: externalDiffConfigured(),
 			review: t.review ? { title: t.review.title, comments: t.review.comments, pending: t.review.pending() } : undefined,
 			commit: commit && { hash: commit.hash, subject: commit.subject, body: commit.body, author: commit.author, authorEmail: commit.authorEmail, authorDate: commit.authorDate, issueRules: rules },
 			focus,
@@ -307,6 +309,11 @@ export class DiffPanel extends WebviewPanelBase {
 				await vscode.window.showTextDocument(uri, { selection: new vscode.Range(line, 0, line, 0), preview: false, viewColumn: vscode.ViewColumn.Active });
 			},
 			openNative: () => openNativeDiff(this.target),
+			openExternal: async () => {
+				const t = this.target;
+				const [l, r] = await Promise.all([readSide(t.repo, t.left), readSide(t.repo, t.right)]);
+				await showExternalDiff(basename(t.path), { content: l, path: t.left.kind === 'working' ? t.repo.absolutePath(t.left.path) : undefined, title: t.leftTitle }, { content: r, path: t.right.kind === 'working' ? t.repo.absolutePath(t.right.path) : undefined, title: t.rightTitle });
+			},
 			addComment: async (p: { line: number; side: 'LEFT' | 'RIGHT'; body: string; inReplyTo?: string; mode?: 'single' | 'review'; startLine?: number }) => {
 				const review = this.target.review;
 				if (!review) {

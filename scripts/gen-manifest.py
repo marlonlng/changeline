@@ -59,6 +59,9 @@ cmd('changeline.logRemote.edit', 'Edit Remote...', 'edit')
 cmd('changeline.logRemote.remove', 'Remove Remote', 'trash')
 cmd('changeline.init', 'Create Git Repository...', 'repo')
 cmd('changeline.applyPatch', 'Apply Patch...', 'file-add')
+cmd('changeline.compareFiles', 'Compare Files', 'diff')
+cmd('changeline.compareWithEditor', 'Compare File with Editor', 'diff')
+cmd('changeline.blankDiff', 'Open Blank Diff Window', 'diff')
 cmd('changeline.applyPatchFromClipboard', 'Apply Patch from Clipboard...', 'clippy')
 cmd('changeline.refresh', 'Refresh Repositories', 'refresh')
 cmd('changeline.annotate', 'Annotate with Git Blame', 'person')
@@ -415,7 +418,11 @@ GIT_FILE_ITEMS = [
 menus['changeline.editorGit'] = [O(command=c, group=g, **({'when': w} if w else {})) for c, g, w in GIT_FILE_ITEMS]
 menus['changeline.explorerGit'] = [O(command=c, group=g) for c, g, w in GIT_FILE_ITEMS if c not in ('changeline.showHistoryForSelection',)]
 menus['editor/context'] = [O(submenu='changeline.editorGit', when='changeline.hasRepository && resourceScheme == file', group='z_changeline@1')]
-menus['explorer/context'] = [O(submenu='changeline.explorerGit', when='changeline.hasRepository', group='7_modification@9')]
+menus['explorer/context'] = [
+    O(submenu='changeline.explorerGit', when='changeline.hasRepository', group='7_modification@9'),
+    O(command='changeline.compareFiles', when='listDoubleSelection && !explorerResourceIsFolder', group='3_compare@9'),
+    O(command='changeline.compareWithEditor', when='!listMultiSelection && !explorerResourceIsFolder && activeEditor', group='3_compare@10'),
+]
 menus['editor/title/context'] = [O(submenu='changeline.editorGit', when='changeline.hasRepository && resourceScheme == file', group='z_changeline@1')]
 AN = 'changeline.annotateActive'
 menus['editor/lineNumber/context'] = [
@@ -517,12 +524,14 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.changes.groupByRepository', setting('boolean', True, 'Group changes by repository when the workspace has several.')),
     ('changeline.changes.showIgnored', setting('boolean', False, 'Show ignored files in Local Changes.')),
     ('changeline.diff.viewer', setting('string', 'jetbrains', 'Viewer for diffs.', enum=['jetbrains', 'native'], enumDescriptions=['JetBrains style viewer with chunk rollback and partial commit', 'VS Code diff editor'])),
-    ('changeline.diff.ignoreWhitespace', setting('string', 'none', 'Default whitespace handling of the diff viewer.', enum=['none', 'trim', 'all', 'emptyLines', 'formatting'], enumDescriptions=['Do not ignore', 'Trim whitespaces', 'Ignore whitespaces', 'Ignore whitespaces and empty lines', 'Ignore formatting (whitespace, empty lines and line breaks)'])),
+    ('changeline.diff.ignoreWhitespace', setting('string', 'none', 'Default whitespace handling of the diff viewer.', enum=['none', 'trim', 'all', 'emptyLines', 'formatting', 'imports'], enumDescriptions=['Do not ignore', 'Trim whitespaces', 'Ignore whitespaces', 'Ignore whitespaces and empty lines', 'Ignore formatting (whitespace, empty lines and line breaks)', 'Ignore imports and formatting'])),
     ('changeline.diff.highlighting', setting('string', 'words', 'Default highlighting of the diff viewer.', enum=['words', 'lines', 'split', 'chars', 'none'], enumDescriptions=['Highlight words', 'Highlight lines', 'Highlight split changes', 'Highlight characters', 'Do not highlight'])),
     ('changeline.diff.softWraps', setting('boolean', False, 'Wrap long lines in the diff viewer instead of scrolling horizontally (*Use soft wraps* in JetBrains IDEs).')),
     ('changeline.diff.sideBySide', setting('boolean', True, 'Use the side-by-side viewer by default (otherwise unified).')),
     ('changeline.diff.collapseUnchanged', setting('boolean', False, 'Collapse unchanged fragments by default.')),
     ('changeline.diff.contextLines', setting('number', 4, 'Context lines kept around changes when unchanged fragments are collapsed.')),
+    ('changeline.externalDiff.command', setting('string', '', 'Command of an external diff tool (*Use external diff tool*), with the placeholders `$LEFT`, `$RIGHT`, `$LEFT_TITLE` and `$RIGHT_TITLE`, e.g. `bcompare $LEFT $RIGHT`. The diff viewer then offers *Show Diff in External Tool*.')),
+    ('changeline.externalMerge.command', setting('string', '', 'Command of an external merge tool (*Use external merge tool*), with the placeholders `$BASE`, `$LEFT`, `$RIGHT` and `$OUTPUT`, e.g. `meld $LEFT $BASE $RIGHT -o $OUTPUT`. The merge window then offers *Merge in External Tool*.')),
     ('changeline.merge.autoApplyNonConflicting', setting('boolean', False, 'Apply non-conflicting changes automatically when the merge window opens (*Automatically apply non-conflicting changes* in JetBrains IDEs).')),
     ('changeline.log.branchClickAction', setting('string', 'navigate', 'What a single click on a branch in the branches pane of the log does; a double click does the other.', enum=['navigate', 'filter'], enumDescriptions=['Navigate to the branch tip', 'Filter the log by the branch'])),
     ('changeline.log.showChecks', setting('boolean', True, 'Show the CI status (GitHub checks, GitLab pipelines) of the selected commit in the log details.')),
@@ -534,6 +543,7 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.annotate.showCommitHash', setting('boolean', False, 'Show the commit hash in annotations.')),
     ('changeline.annotate.colors', setting('string', 'age', 'Background of annotations.', enum=['age', 'author', 'none'])),
     ('changeline.annotate.nameFormat', setting('string', 'full', 'How author names are shown in annotations (JetBrains "Names").', enum=['full', 'first', 'last', 'initials', 'email'])),
+    ('changeline.codeVision.author', setting('boolean', True, 'Show the author of most of the lines above classes and functions (JetBrains Code Vision *Code author*). A click annotates the file.')),
     ('changeline.annotate.ignoreWhitespace', setting('boolean', False, 'Ignore whitespace changes when annotating (git blame -w).')),
     ('changeline.annotate.detectMovementsWithinFile', setting('boolean', False, 'Attribute lines moved or copied within the file to their original commit (git blame -M, *Detect Movements Within File*).')),
     ('changeline.annotate.detectMovementsAcrossFiles', setting('boolean', False, 'Attribute lines moved or copied from other files to their original commit (git blame -C, *Detect Movements Across Files*).')),

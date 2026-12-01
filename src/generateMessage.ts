@@ -51,3 +51,24 @@ export async function generateCommitMessage(model: Pick<vscode.LanguageModelChat
 	}
 	return text.replace(/^```\w*\n?|```$/g, '').trim();
 }
+
+/** The prompt that asks for the resolution of one merge conflict. */
+export function conflictPrompt(path: string, base: string, left: string, right: string): string {
+	return [
+		`Resolve this merge conflict in ${path}. Combine the intent of both sides; keep code that only one side changed. Reply with the resolved lines only, without code fences, markers or explanations.`,
+		`Common base:\n${base}`,
+		`Left side (yours):\n${left}`,
+		`Right side (theirs):\n${right}`,
+	].join('\n\n');
+}
+
+/** JetBrains AI Assistant's "Resolve with AI" for merge conflicts, one request per conflict. */
+export async function resolveConflictWithAi(model: Pick<vscode.LanguageModelChat, 'sendRequest'>, path: string, base: string, left: string, right: string, token?: vscode.CancellationToken): Promise<string> {
+	const response = await model.sendRequest([vscode.LanguageModelChatMessage.User(conflictPrompt(path, base, left, right))], {}, token);
+	let text = '';
+	for await (const part of response.text) {
+		text += part;
+	}
+	const cleaned = text.replace(/^```\w*\n?|\n?```\s*$/g, '');
+	return cleaned.endsWith('\n') || !left.endsWith('\n') ? cleaned : `${cleaned}\n`;
+}

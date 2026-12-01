@@ -413,6 +413,24 @@
 				"icon": "$(file-add)"
 			},
 			{
+				"command": "changeline.compareFiles",
+				"title": "%command.compareFiles%",
+				"category": "Changeline",
+				"icon": "$(diff)"
+			},
+			{
+				"command": "changeline.compareWithEditor",
+				"title": "%command.compareWithEditor%",
+				"category": "Changeline",
+				"icon": "$(diff)"
+			},
+			{
+				"command": "changeline.blankDiff",
+				"title": "%command.blankDiff%",
+				"category": "Changeline",
+				"icon": "$(diff)"
+			},
+			{
 				"command": "changeline.applyPatchFromClipboard",
 				"title": "%command.applyPatchFromClipboard%",
 				"category": "Changeline",
@@ -2582,6 +2600,16 @@
 					"submenu": "changeline.explorerGit",
 					"when": "changeline.hasRepository",
 					"group": "7_modification@9"
+				},
+				{
+					"command": "changeline.compareFiles",
+					"when": "listDoubleSelection && !explorerResourceIsFolder",
+					"group": "3_compare@9"
+				},
+				{
+					"command": "changeline.compareWithEditor",
+					"when": "!listMultiSelection && !explorerResourceIsFolder && activeEditor",
+					"group": "3_compare@10"
 				}
 			],
 			"editor/title/context": [
@@ -3015,14 +3043,16 @@
 						"trim",
 						"all",
 						"emptyLines",
-						"formatting"
+						"formatting",
+						"imports"
 					],
 					"enumDescriptions": [
 						"%config.diff.ignoreWhitespace.none%",
 						"%config.diff.ignoreWhitespace.trim%",
 						"%config.diff.ignoreWhitespace.all%",
 						"%config.diff.ignoreWhitespace.emptyLines%",
-						"%config.diff.ignoreWhitespace.formatting%"
+						"%config.diff.ignoreWhitespace.formatting%",
+						"%config.diff.ignoreWhitespace.imports%"
 					]
 				},
 				"changeline.diff.highlighting": {
@@ -3063,6 +3093,16 @@
 					"type": "number",
 					"default": 4,
 					"markdownDescription": "%config.diff.contextLines%"
+				},
+				"changeline.externalDiff.command": {
+					"type": "string",
+					"default": "",
+					"markdownDescription": "%config.externalDiff.command%"
+				},
+				"changeline.externalMerge.command": {
+					"type": "string",
+					"default": "",
+					"markdownDescription": "%config.externalMerge.command%"
 				},
 				"changeline.merge.autoApplyNonConflicting": {
 					"type": "boolean",
@@ -3150,6 +3190,11 @@
 						"initials",
 						"email"
 					]
+				},
+				"changeline.codeVision.author": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.codeVision.author%"
 				},
 				"changeline.annotate.ignoreWhitespace": {
 					"type": "boolean",
