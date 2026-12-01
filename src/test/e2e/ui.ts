@@ -232,6 +232,20 @@ test('diff viewer: edit the local side in place, the diff follows and the file i
 		await w.eval(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 		await w.waitFor(`!document.querySelector('.inline-editor')`, 'edit mode left with Escape');
 		await w.waitFor(`document.querySelectorAll('.pane.r .ch').length === 2`, 'the diff of the saved file');
+
+		await w.eval(`[...document.querySelectorAll('.pane.l .ch .line')].find((l) => l.textContent.includes('two')).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 60 }))`);
+		await w.waitFor(`[...document.querySelectorAll('.jg-menu .item')].some((e) => e.textContent.trim() === 'Accept')`, 'Accept in the context menu of a change');
+		assert.ok(await w.eval(`[...document.querySelectorAll('.jg-menu .item')].some((e) => e.textContent.includes('Show Indent Guides'))`), 'view options in the context menu');
+		await w.clickText('.jg-menu .item', 'Accept');
+		await waitFor(() => read('edit-in-diff.txt') === 'one\ntwo\nthree\nfour\nfive 3\n', 'the change accepted from the context menu');
+		await vscode.env.clipboard.writeText('from the clipboard\n');
+		await w.waitFor(`document.querySelectorAll('.pane.r .ch').length === 1`, 'one change left');
+		await w.eval(`document.querySelector('.pane.r .line').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 60 }))`);
+		await w.clickText('.jg-menu .item', 'Compare with Clipboard');
+		await waitFor(async () => {
+			const p = api._test.diffPanel();
+			return p && ((await p.request('ready')) as { left: string }).left === 'from the clipboard\n';
+		}, 'the local side compared with the clipboard');
 	} finally {
 		await closeAll();
 		await repo().run(['checkout', '--', 'edit-in-diff.txt']);

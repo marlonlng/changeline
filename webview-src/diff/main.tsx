@@ -39,6 +39,7 @@ function App() {
 	const editSave = useRef<{ timer?: number; text?: string }>({});
 	const reattaching = useRef(false);
 	const [hint, setHint] = useState<string | null>(null);
+	const [paneMenu, setPaneMenu] = useState<{ x: number; y: number; side: 'left' | 'right'; chunk?: string; selection?: string } | null>(null);
 	const armed = useRef<{ delta: number; at: number } | undefined>(undefined);
 
 	useEffect(() => {
@@ -605,7 +606,22 @@ function App() {
 			) : identical ? (
 				<div class="jg-empty">{eolOnly ? t('Contents are identical (only line separators differ)') : data.leftMissing && data.rightMissing ? t('No content') : t('Contents are identical')}</div>
 			) : null}
-			<div class="diff-scroll" style={{ display: data.binary || data.tooLarge || identical ? 'none' : undefined }} onClick={onBodyClick as any} onDblClick={onBodyDblClick as any}>
+			<div
+				class="diff-scroll"
+				style={{ display: data.binary || data.tooLarge || identical ? 'none' : undefined }}
+				onClick={onBodyClick as any}
+				onDblClick={onBodyDblClick as any}
+				onContextMenu={(e) => {
+					const el = e.target as HTMLElement;
+					if (!el.closest('.pane') || el.tagName === 'TEXTAREA') {
+						return;
+					}
+					e.preventDefault();
+					const chunkEl = el.closest('[data-chunk]') as HTMLElement | null;
+					const key = chunkEl && model ? model.keys[Number(chunkEl.dataset.chunk)] : undefined;
+					setPaneMenu({ x: e.clientX, y: e.clientY, side: el.closest('.pane.l') ? 'left' : 'right', chunk: key, selection: window.getSelection()?.toString() || undefined });
+				}}
+			>
 				{s.sideBySide ? (
 					<div class={`diff-body side jg-code${s.highlight === 'none' ? ' hl-none' : ''}${busy ? ' busy' : ''}${data.review ? ' review' : ''}${s.softWrap ? ' wrap' : ''}${s.lineNumbers === false ? ' no-ln' : ''}${s.showWhitespace ? ' show-ws' : ''}${s.annotate ? ' annotate' : ''}${s.indentGuides ? ' indent-guides' : ''}`} style={{ '--lnw': lnWidth } as any}>
 						<div ref={leftRef} class="pane l" tabIndex={0} />
@@ -693,6 +709,30 @@ function App() {
 				</div>
 			)}
 			{hint && <div class="nav-hint">{hint}</div>}
+			{paneMenu && (
+				<PopupMenu
+					x={paneMenu.x}
+					y={paneMenu.y}
+					onClose={() => setPaneMenu(null)}
+					items={[
+						...(data.capabilities.source ? [{ label: `${s.annotate ? '✓ ' : '   '}${t('Annotate with Git Blame')}`, onClick: () => update({ annotate: !s.annotate }) }] : []),
+						...(paneMenu.chunk && (paneMenu.side === 'left' ? data.capabilities.revert : data.capabilities.acceptLeft)
+							? [
+									{ label: `   ${t('Accept')}`, onClick: () => void act(paneMenu.side === 'left' ? 'revertChunk' : 'acceptLeftChunk', { key: paneMenu.chunk, whitespace: s.whitespace, split: s.highlight === 'split' }) },
+									{ label: `   ${t('Append')}`, onClick: () => void act(paneMenu.side === 'left' ? 'revertChunk' : 'acceptLeftChunk', { key: paneMenu.chunk, whitespace: s.whitespace, split: s.highlight === 'split', append: true }) },
+								]
+							: []),
+						'sep' as const,
+						{ label: `   ${t('Compare with Clipboard')}`, onClick: () => void call('compareWithClipboard', { side: swapped ? (paneMenu.side === 'left' ? 'right' : 'left') : paneMenu.side, selection: paneMenu.selection }) },
+						...(data.mode === 'compare' ? [{ label: `   ${t('Switch to Three-Side Viewer')}`, onClick: () => void call('threeSide') }] : []),
+						'sep' as const,
+						{ label: `${s.showWhitespace ? '✓ ' : '   '}${t('Show White Spaces')}`, onClick: () => update({ showWhitespace: !s.showWhitespace }) },
+						{ label: `${s.lineNumbers !== false ? '✓ ' : '   '}${t('Show Line Numbers')}`, onClick: () => update({ lineNumbers: s.lineNumbers === false }) },
+						{ label: `${s.indentGuides ? '✓ ' : '   '}${t('Show Indent Guides')}`, onClick: () => update({ indentGuides: !s.indentGuides }) },
+						{ label: `${s.softWrap ? '✓ ' : '   '}${t('Use soft wraps')}`, onClick: () => update({ softWrap: !s.softWrap }) },
+					]}
+				/>
+			)}
 			{menu && (
 				<PopupMenu
 					x={menu.x}

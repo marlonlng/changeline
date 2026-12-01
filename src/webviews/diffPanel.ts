@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as vscode from 'vscode';
 import { partialChangelists } from '../changelists';
 import { moveChunkToChangelist } from '../commands/changelistPicker';
-import { DiffContext, DiffSide, DiffTarget, openNativeDiff } from '../diff';
+import { DiffContext, DiffSide, DiffTarget, openDiff, openNativeDiff } from '../diff';
 import type { Repository } from '../git/repository';
 import { services } from '../services';
 import { applyChunks, chunkKey, diffLines, HighlightMode, isBinary, splitChunks, splitLines, WhitespaceMode } from '../shared/diff';
@@ -348,6 +348,26 @@ export class DiffPanel extends WebviewPanelBase {
 				await vscode.window.showTextDocument(uri, { selection: new vscode.Range(line, 0, line, 0), preview: false, viewColumn: vscode.ViewColumn.Active });
 			},
 			openNative: () => openNativeDiff(this.target),
+			compareWithClipboard: async (p: { side: 'left' | 'right'; selection?: string }) => {
+				const t = this.target;
+				const text = p.selection || ((await readSide(t.repo, p.side === 'left' ? t.left : t.right))?.toString('utf8') ?? '');
+				const clip = await vscode.env.clipboard.readText();
+				await openDiff({
+					targets: [{ repo: t.repo, path: t.path, status: 'M', left: { kind: 'text', text: clip }, right: { kind: 'text', text }, leftTitle: vscode.l10n.t('Clipboard'), rightTitle: p.selection ? vscode.l10n.t('Selection') : p.side === 'left' ? t.leftTitle : t.rightTitle, mode: 'readonly' }],
+					index: 0,
+				});
+			},
+			threeSide: async () => {
+				const t = this.target;
+				const picked = await vscode.window.showOpenDialog({ title: vscode.l10n.t('Select the third file'), canSelectMany: false });
+				if (!picked?.[0]) {
+					return;
+				}
+				const [l, r] = await Promise.all([readSide(t.repo, t.left), readSide(t.repo, t.right)]);
+				const third = (await vscode.workspace.fs.readFile(picked[0])).toString();
+				const { showThreeSide } = await import('./mergePanel');
+				void showThreeSide(`${t.leftTitle} ↔ ${t.rightTitle} ↔ ${basename(picked[0].fsPath)}`, t.repo.absolutePath(t.path), { text: l?.toString('utf8') ?? '', title: t.leftTitle }, { text: r?.toString('utf8') ?? '', title: t.rightTitle }, { text: third, title: vscode.workspace.asRelativePath(picked[0]) });
+			},
 			openExternal: async () => {
 				const t = this.target;
 				const [l, r] = await Promise.all([readSide(t.repo, t.left), readSide(t.repo, t.right)]);

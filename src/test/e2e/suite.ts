@@ -935,6 +935,16 @@ test('compare two files of the project and a file with the editor', async () => 
 		await panel.request('acceptLeftChunk', { key: keyOf('one\ntwo\n', 'one\nTWO\n'), whitespace: 'none' });
 		assert.equal(read('cmp-a.txt'), 'one\nTWO\n', '« replaces on the left');
 		fs.writeFileSync(repo.absolutePath('cmp-a.txt'), 'one\ntwo\n');
+		fs.writeFileSync(repo.absolutePath('cmp-third.txt'), 'third\n');
+		const ow = vscode.window as any;
+		const openDlg = ow.showOpenDialog;
+		ow.showOpenDialog = async () => [vscode.Uri.file(repo.absolutePath('cmp-third.txt'))];
+		try {
+			await panel.request('threeSide');
+		} finally {
+			ow.showOpenDialog = openDlg;
+		}
+		await waitFor(() => vscode.window.tabGroups.all.some((g) => g.tabs.some((tab) => tab.label.endsWith('↔ cmp-third.txt'))), 'Switch to Three-Side Viewer loads a third file');
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 		const untitled = await vscode.workspace.openTextDocument({ content: 'one\n' });
 		await vscode.window.showTextDocument(untitled);
@@ -964,6 +974,7 @@ test('compare two files of the project and a file with the editor', async () => 
 		fs.rmSync(repo.absolutePath('cmp-a.txt'), { force: true });
 		fs.rmSync(repo.absolutePath('cmp-b.txt'), { force: true });
 		fs.rmSync(repo.absolutePath('cmp-c.txt'), { force: true });
+		fs.rmSync(repo.absolutePath('cmp-third.txt'), { force: true });
 		await repo.refresh();
 	}
 });

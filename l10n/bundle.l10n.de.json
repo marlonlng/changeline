@@ -1453,5 +1453,11 @@
 	"Relative path": "Relativer Pfad",
 	"Snippet created: {0}": "Snippet erstellt: {0}",
 	"Creating the snippet failed": "Snippet konnte nicht erstellt werden",
-	"Upload File": "Datei hochladen"
+	"Upload File": "Datei hochladen",
+	"Selection": "Auswahl",
+	"Select the third file": "Dritte Datei auswählen",
+	"Accept": "Übernehmen",
+	"Append": "Anhängen",
+	"Compare with Clipboard": "Mit Zwischenablage vergleichen",
+	"Switch to Three-Side Viewer": "Zur Drei-Seiten-Ansicht wechseln"
 }
