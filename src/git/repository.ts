@@ -1463,8 +1463,11 @@ export class Repository {
 		return result;
 	}
 
-	async addWorktree(dir: string, ref: string, newBranch?: string): Promise<void> {
+	async addWorktree(dir: string, ref: string, newBranch?: string, force = false): Promise<void> {
 		const args = ['worktree', 'add'];
+		if (force) {
+			args.push('--force');
+		}
 		if (newBranch) {
 			args.push('-b', newBranch);
 		}

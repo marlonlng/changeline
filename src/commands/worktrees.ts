@@ -35,7 +35,23 @@ export async function newWorktree(repo: Repository, ref?: string, local = false)
 	const v = result.values;
 	const dir = String(v.dir).trim();
 	const newBranch = v.createBranch ? String(v.branch ?? '').trim() || undefined : undefined;
-	await repo.addWorktree(dir, String(v.ref).trim(), newBranch);
+	const target = String(v.ref).trim();
+	const elsewhere = newBranch ? undefined : (await repo.listWorktrees().catch(() => [])).find((w) => w.branch === target);
+	let force = false;
+	if (elsewhere) {
+		const open = vscode.l10n.t('Open Existing Worktree');
+		const anyway = vscode.l10n.t('Create Anyway');
+		const choice = await vscode.window.showWarningMessage(vscode.l10n.t('\'{0}\' is already checked out in the worktree {1}.', target, elsewhere.path), { modal: true }, open, anyway);
+		if (choice === open) {
+			await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(elsewhere.path), true);
+			return;
+		}
+		if (choice !== anyway) {
+			return;
+		}
+		force = true;
+	}
+	await repo.addWorktree(dir, target, newBranch, force);
 	for (const rel of v.copyIncludes === false ? [] : includes) {
 		const target = path.join(dir, rel);
 		if (!fs.existsSync(target)) {

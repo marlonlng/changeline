@@ -16,6 +16,8 @@ interface Annotation {
 	path: string;
 	revision?: string;
 	revisionHash?: string;
+	/** The current revision of the file (its last commit): its lines are bold and marked with an asterisk, like in JetBrains IDEs. */
+	currentHash?: string;
 	hidden: string[];
 	lines: BlameLine[];
 	commits: Map<string, BlameCommit>;
@@ -112,6 +114,11 @@ export class BlameController implements vscode.Disposable {
 		return a && c && c.hash !== UNCOMMITTED_HASH ? { repo: a.repo.root, hash: c.hash, path: c.filename || a.path, uri: uri.toString() } : undefined;
 	}
 
+	/** The current revision of an annotated file, whose lines are bold with an asterisk. */
+	currentRevision(uri: vscode.Uri): string | undefined {
+		return this.annotations.get(uri.toString())?.currentHash;
+	}
+
 	/** The "Commit Number" shown for a commit while that view option is on. */
 	commitNumber(uri: vscode.Uri, hash: string): number | undefined {
 		return this.annotations.get(uri.toString())?.historyIds?.get(hash);
@@ -184,7 +191,7 @@ export class BlameController implements vscode.Disposable {
 			return;
 		}
 		try {
-			const [blame, rules, revisionHash] = await Promise.all([
+			const [blame, rules, revisionHash, currentHash] = await Promise.all([
 				repo.blame(path, {
 					contents: !revision && doc.uri.scheme === 'file' ? doc.getText() : undefined,
 					revision,
@@ -192,8 +199,9 @@ export class BlameController implements vscode.Disposable {
 				}),
 				issueRules(repo),
 				revision ? repo.revParse(revision).catch(() => undefined) : undefined,
+				repo.run(['log', '-1', '--format=%H', revision ?? 'HEAD', '--', path]).then((r) => r.stdout.trim() || undefined, () => undefined),
 			]);
-			this.annotations.set(doc.uri.toString(), { repo, path, revision, revisionHash: revisionHash ?? undefined, hidden: [], lines: blame.lines, commits: blame.commits, rules });
+			this.annotations.set(doc.uri.toString(), { repo, path, revision, revisionHash: revisionHash ?? undefined, currentHash, hidden: [], lines: blame.lines, commits: blame.commits, rules });
 			for (const e of vscode.window.visibleTextEditors) {
 				if (e.document === doc) {
 					this.render(e);
@@ -292,15 +300,15 @@ export class BlameController implements vscode.Disposable {
 				const hue = (authors.indexOf(commit.author) * 67) % 360;
 				bg = `hsla(${hue}, 55%, ${dark ? 40 : 70}%, 0.28)`;
 			}
-			const text = first ? pad(texts.get(line.hash) ?? '', width) : pad('', width);
-			const ofRevision = !!a.revisionHash && commit.hash === a.revisionHash;
+			const ofRevision = (!!a.revisionHash && commit.hash === a.revisionHash) || (!!a.currentHash && commit.hash === a.currentHash);
+			const text = first ? pad(`${texts.get(line.hash) ?? ''}${ofRevision ? '*' : ''}`, width + 1) : pad('', width + 1);
 			decorations.push({
 				range: new vscode.Range(idx, 0, idx, 0),
 				hoverMessage: this.hover(a, commit),
 				renderOptions: {
 					before: {
 						contentText: text.replace(/ /g, ' '),
-						width: `${width + 2}ch`,
+						width: `${width + 3}ch`,
 						color: commit.hash === UNCOMMITTED_HASH ? new vscode.ThemeColor('changeline.modifiedForeground') : fg,
 						backgroundColor: bg,
 						margin: '0 12px 0 0',

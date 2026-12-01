@@ -1,3 +1,4 @@
+import * as path from 'path';
 import * as vscode from 'vscode';
 import { checkoutRef, checkoutRemoteBranch } from '../commands/branches';
 import { commitFileTarget, DiffTarget, openDiff, ReviewComment, revisionTarget } from '../diff';
@@ -345,6 +346,14 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 		const h = await this.hosting();
 		const d = this.details.get(n) ?? (await this.loadDetails(n));
 		const local = `pr/${n}-${d.headRef}`.replace(/[^\w./-]+/g, '-');
+		const existing = (await repo.listWorktrees().catch(() => [])).find((w) => w.branch === local);
+		if (existing) {
+			const open = vscode.l10n.t('Open Existing Worktree');
+			if ((await vscode.window.showInformationMessage(vscode.l10n.t('#{0} is already checked out in the worktree {1}.', n, existing.path), open)) === open) {
+				await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(existing.path), true);
+			}
+			return;
+		}
 		await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Fetching #{0}...', n) }, () =>
 			repo.run(['fetch', '--no-tags', h.target.remote, `+${h.provider.headRefSpec(n)}:refs/heads/${local}`], { log: true }),
 		);
@@ -462,6 +471,24 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 		const h = await this.hosting();
 		await h.provider.submitReview(n, verdict, body, this.pending(n));
 		await this.setPending(n, []);
+		await this.offerWorktreeRemoval(n);
+	}
+
+	/** JetBrains' "Delete the worktree" after submitting the review of a request that was opened in its own worktree. */
+	async offerWorktreeRemoval(n: number): Promise<boolean> {
+		const repo = this.repo;
+		const list = repo ? await repo.listWorktrees().catch(() => []) : [];
+		const here = repo && list.slice(1).find((w) => path.resolve(w.path) === path.resolve(repo.root) && w.branch?.startsWith(`pr/${n}-`));
+		if (!repo || !here) {
+			return false;
+		}
+		const del = vscode.l10n.t('Delete the Worktree');
+		if ((await vscode.window.showInformationMessage(vscode.l10n.t('The review of #{0} is submitted. Delete its worktree {1} and close this window?', n, here.path), del)) !== del) {
+			return false;
+		}
+		await services().git.exec(list[0].path, ['worktree', 'remove', '--force', here.path], { log: true });
+		await vscode.commands.executeCommand('workbench.action.closeWindow');
+		return true;
 	}
 
 	/** JetBrains "Apply Suggestion": replaces the commented lines of the local file with the suggested text. */

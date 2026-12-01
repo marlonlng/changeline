@@ -135,6 +135,7 @@ test('annotate gutter: commands per line, hide and restore a revision, blame opt
 	try {
 		await vscode.commands.executeCommand('changeline.annotate');
 		await waitFor(() => blame.lineCommit(uri, 1)?.hash === second, 'line 2 annotated with the second commit');
+		assert.equal(blame.currentRevision(uri), second, 'lines of the current revision are bold with an asterisk');
 		await vscode.commands.executeCommand('changeline.annotate.copyRevision', { lineNumber: 2, uri });
 		assert.equal(await vscode.env.clipboard.readText(), second);
 		await vscode.commands.executeCommand('changeline.annotate.hideRevision', { lineNumber: 2, uri });
@@ -2569,6 +2570,53 @@ test('Undo in the notification after dropping a commit and after editing a messa
 		restore();
 		api._test.setDialogResponder(undefined);
 		await repo.refresh();
+	}
+});
+
+test('worktrees: Create Anyway for a branch checked out elsewhere, Delete the worktree after submitting a review', async () => {
+	const s = api._test.services();
+	const repo = mainRepo();
+	const os = await import('os');
+	const base = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-wtdup-'));
+	const first = path.join(base, 'first');
+	const second = path.join(base, 'second');
+	const review = path.join(base, 'review');
+	await repo.run(['branch', 'wt-dup']);
+	await repo.addWorktree(first, 'wt-dup');
+	let asked = '';
+	const restore = stubWindow({ warning: (m, items) => ((asked = m), items.find((i) => i === 'Create Anyway')), info: (_m, items) => items.find((i) => i === 'Delete the Worktree') });
+	api._test.setDialogResponder((spec) => (spec.title === 'Create Worktree' ? { button: 'ok', values: { ref: 'wt-dup', createBranch: false, dir: second, copyIncludes: false, runScript: false } } : undefined));
+	const cmds = vscode.commands as any;
+	const exec = cmds.executeCommand;
+	const closed: string[] = [];
+	try {
+		await vscode.commands.executeCommand('changeline.worktree.new', { type: 'repo', repo });
+		assert.match(asked, /'wt-dup' is already checked out in the worktree/);
+		assert.equal((await repo.listWorktrees()).filter((w) => w.branch === 'wt-dup').length, 2, 'created anyway (--force)');
+
+		await repo.addWorktree(review, 'HEAD', 'pr/5-feature');
+		const reviewRepo = (await s.repos.openRepository(review))!;
+		const view = api._test.pullRequests as any;
+		const previous = view.repoRoot;
+		view.repoRoot = reviewRepo.root;
+		cmds.executeCommand = async (id: string, ...rest: unknown[]) => (id === 'workbench.action.closeWindow' ? void closed.push(id) : exec.call(cmds, id, ...rest));
+		try {
+			assert.equal(await api._test.pullRequests.offerWorktreeRemoval(5), true);
+		} finally {
+			view.repoRoot = previous;
+		}
+		assert.deepEqual(closed, ['workbench.action.closeWindow'], 'the window of the worktree closes');
+		assert.ok(!(await repo.listWorktrees()).some((w) => w.branch === 'pr/5-feature'), 'the worktree of the review was deleted');
+	} finally {
+		cmds.executeCommand = exec;
+		restore();
+		api._test.setDialogResponder(undefined);
+		for (const dir of [first, second, review]) {
+			await repo.run(['worktree', 'remove', '--force', dir]).catch(() => undefined);
+		}
+		await repo.run(['branch', '-D', 'wt-dup', 'pr/5-feature']).catch(() => undefined);
+		await s.repos.scan();
+		fs.rmSync(base, { recursive: true, force: true });
 	}
 });
 
