@@ -3738,6 +3738,21 @@
 						"%config.patch.afterCreate.nothing%"
 					]
 				},
+				"changeline.removeDeletedFiles": {
+					"type": "string",
+					"default": "ask",
+					"markdownDescription": "%config.removeDeletedFiles%",
+					"enum": [
+						"ask",
+						"silently",
+						"never"
+					],
+					"enumDescriptions": [
+						"%config.removeDeletedFiles.ask%",
+						"%config.removeDeletedFiles.silently%",
+						"%config.removeDeletedFiles.never%"
+					]
+				},
 				"changeline.addNewFilesFromOutside": {
 					"type": "boolean",
 					"default": false,

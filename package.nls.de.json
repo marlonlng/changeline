@@ -389,5 +389,9 @@
 	"config.patch.afterCreate.reveal": "Im Dateimanager zeigen",
 	"config.patch.afterCreate.nothing": "Nichts tun",
 	"config.addNewFilesFromOutside": "Wenn `changeline.addNewFiles` auf „silently“ steht: auch Dateien hinzufügen, die außerhalb von VS Code entstehen, etwa durch Build-Tools oder das Terminal (*Including files created outside the IDE*).",
-	"config.commit.afterCommitTask": "VS-Code-Task, der nach jedem Commit läuft (Task-Name), wie *Run tool* in den Commit-Optionen von JetBrains-IDEs. Leer: keiner."
+	"config.commit.afterCommitTask": "VS-Code-Task, der nach jedem Commit läuft (Task-Name), wie *Run tool* in den Commit-Optionen von JetBrains-IDEs. Leer: keiner.",
+	"config.removeDeletedFiles": "Mit Staging-Bereich: was passiert, wenn eine versionierte Datei in VS Code gelöscht wird (*When files are deleted*). Ohne ihn ist das Löschen ohnehin eine Änderung seiner Changelist.",
+	"config.removeDeletedFiles.ask": "Fragen, ob das Löschen gestaged werden soll",
+	"config.removeDeletedFiles.silently": "Das Löschen still stagen",
+	"config.removeDeletedFiles.never": "Nichts tun"
 }

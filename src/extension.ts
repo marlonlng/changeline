@@ -10,7 +10,7 @@ import { removeIfEmpty } from './commands/changelistPicker';
 import { registerBranchCommands } from './commands/branches';
 import { registerChangesCommands } from './commands/changes';
 import { commandDialogOverlay, makeRegistrar } from './commands/common';
-import { registerFileCommands, watchClipboardPatches, watchCreatedFiles } from './commands/files';
+import { registerFileCommands, watchClipboardPatches, watchCreatedFiles, watchDeletedFiles } from './commands/files';
 import { registerLineStatusCommands } from './commands/lineStatus';
 import { registerHistoryCommands } from './commands/history';
 import { registerRemoteCommands } from './commands/remote';
@@ -168,7 +168,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	registerStashShelfCommands(ctx, stashView, shelfView);
 	registerHistoryCommands(ctx, logView, commit);
 	registerFileCommands(ctx, changesView);
-	context.subscriptions.push(watchClipboardPatches(), watchCreatedFiles());
+	context.subscriptions.push(watchClipboardPatches(), watchCreatedFiles(), watchDeletedFiles());
 	registerLineStatusCommands(ctx, scm);
 	registerAnnotateCommands(ctx, blame);
 	registerWorktreeCommands(ctx);

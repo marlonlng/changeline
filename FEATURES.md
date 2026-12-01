@@ -25,7 +25,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | Changelist conflicts without partial changelists: editing a file of a non-active changelist highlights it and offers Move Changes, Switch Changelist or Ignore (ignored files are remembered until Clear Ignored Changelist Conflicts); Show dialog on attempt to edit file from inactive changelist also offers Shelve Changes | `changeline.changelists.conflictTracking`, `changeline.changelists.highlightConflicts`; notification, Explorer and tab decoration | E |
 | Include checkboxes (file, directory, changelist) | Tree checkboxes | E, S 01 |
 | Partial commit by chunk and by line (Include Selected Lines into Commit) | Checkbox per chunk and per changed line in the diff viewer; committed through a temporary index | U, I, E |
-| Staging area mode (stage / unstage file or chunk) | `changeline.commit.useStagingArea` | I (index writes), E (stage and commit), H |
+| Staging area mode (stage / unstage file or chunk; When files are deleted: ask, stage the deletion silently or do nothing, `changeline.removeDeletedFiles`) | `changeline.commit.useStagingArea` | I (index writes), E (stage and commit), H |
 | Unversioned files: Add (⌥⌘A), Add to .gitignore (the .gitignore of the folder or a parent folder, or .git/info/exclude), Delete; when files are created: ask, add silently (including files created outside VS Code, `changeline.addNewFilesFromOutside`) or do not add (`changeline.addNewFiles`) | Context menu | E |
 | Ignored files node | View menu → Show Ignored Files | E |
 | Group by directory / repository | View toolbar → Group By | E (repository), V (directory) |

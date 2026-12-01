@@ -462,6 +462,51 @@ export function watchCreatedFiles(): vscode.Disposable {
 	return vscode.Disposable.from(watcher, created);
 }
 
+/** JetBrains' "When files are deleted": with the staging area the deletion of a tracked file is staged after asking, silently or not at all. */
+export function watchDeletedFiles(): vscode.Disposable {
+	return vscode.workspace.onDidDeleteFiles(async (e) => {
+		const mode = config<'ask' | 'silently' | 'never'>('removeDeletedFiles', 'ask');
+		if (mode === 'never' || !config('commit.useStagingArea', false)) {
+			return;
+		}
+		const byRepo = new Map<Repository, string[]>();
+		for (const uri of e.files) {
+			const repo = uri.scheme === 'file' ? services().repos.getRepository(uri) : undefined;
+			if (repo) {
+				byRepo.set(repo, [...(byRepo.get(repo) ?? []), repo.relativePath(uri.fsPath)]);
+			}
+		}
+		for (const [repo, rels] of byRepo) {
+			await repo.refresh();
+			const files = repo.state.unstaged.filter((c) => c.status === 'D' && rels.some((r) => c.path === r || c.path.startsWith(`${r}/`))).map((c) => c.path);
+			if (!files.length) {
+				continue;
+			}
+			if (mode === 'ask') {
+				const remove = vscode.l10n.t('Remove');
+				const always = vscode.l10n.t('Always Remove');
+				const choice = await vscode.window.showInformationMessage(
+					files.length === 1 ? vscode.l10n.t('Remove {0} from Git?', files[0]) : vscode.l10n.t('Remove {0} from Git?', plural(files.length, '{0} file', '{0} files')),
+					remove,
+					always,
+					vscode.l10n.t('Don\'t Ask Again'),
+				);
+				if (choice === vscode.l10n.t('Don\'t Ask Again')) {
+					await vscode.workspace.getConfiguration('changeline').update('removeDeletedFiles', 'never', vscode.ConfigurationTarget.Global);
+				}
+				if (choice === always) {
+					await vscode.workspace.getConfiguration('changeline').update('removeDeletedFiles', 'silently', vscode.ConfigurationTarget.Global);
+				}
+				if (choice !== remove && choice !== always) {
+					continue;
+				}
+			}
+			await repo.rm(files);
+			await repo.refresh();
+		}
+	});
+}
+
 async function addCreated(uris: readonly vscode.Uri[], mode: 'ask' | 'silently' | 'never'): Promise<void> {
 	{
 		if (mode === 'never') {

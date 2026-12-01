@@ -2153,6 +2153,25 @@ test('Merge Conflicts node: Accept Theirs; files created outside VS Code added s
 	}
 });
 
+test('staging area: When files are deleted stages the deletion of a file deleted in VS Code', async () => {
+	const repo = mainRepo();
+	await commitFile('del-me.txt', 'x\n', 'file to delete');
+	await setting('commit.useStagingArea', true);
+	await setting('removeDeletedFiles', 'silently');
+	try {
+		const edit = new vscode.WorkspaceEdit();
+		edit.deleteFile(vscode.Uri.file(repo.absolutePath('del-me.txt')));
+		await vscode.workspace.applyEdit(edit);
+		await waitFor(async () => (await repo.refresh(), repo.state.staged.some((c) => c.path === 'del-me.txt' && c.status === 'D')), 'deletion staged');
+	} finally {
+		await setting('removeDeletedFiles', undefined);
+		await setting('commit.useStagingArea', undefined);
+		await repo.run(['reset', '-q', 'HEAD', '--', 'del-me.txt']).catch(() => undefined);
+		await repo.run(['checkout', '--', 'del-me.txt']).catch(() => undefined);
+		await repo.refresh();
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

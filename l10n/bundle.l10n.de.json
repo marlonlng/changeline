@@ -1365,5 +1365,7 @@
 	"$(archive) Stashed the local changes of {0}": "$(archive) Lokale Änderungen von {0} in Stash gelegt",
 	"Applied the changes of {0} from {1}": "Änderungen an {0} aus {1} angewendet",
 	"Reveal in File Manager": "Im Dateimanager zeigen",
-	"The task \"{0}\" to run after the commit was not found.": "Der Task „{0}“, der nach dem Commit laufen soll, wurde nicht gefunden."
+	"The task \"{0}\" to run after the commit was not found.": "Der Task „{0}“, der nach dem Commit laufen soll, wurde nicht gefunden.",
+	"Always Remove": "Immer entfernen",
+	"Remove {0} from Git?": "{0} aus Git entfernen?"
 }
