@@ -130,6 +130,8 @@ export interface HostingProvider {
 	editComment(n: number, comment: PrTimelineItem, body: string): Promise<void>;
 	/** Deletes an own comment or review comment. */
 	deleteComment(n: number, comment: PrTimelineItem): Promise<void>;
+	/** Uploads a file for a comment and returns the Markdown that links it (GitLab; undefined where the service has no upload API). */
+	uploadFile?(name: string, data: Uint8Array): Promise<string>;
 	/** CI status of a commit (GitHub checks and statuses, GitLab pipelines), shown in the commit details of the log. */
 	commitChecks(sha: string): Promise<{ state: 'success' | 'failure' | 'pending' | 'none'; total?: number; url?: string }>;
 	list(state: PrState | 'all', page?: number): Promise<PullRequest[]>;
@@ -169,7 +171,7 @@ export function unlessForbidden<T>(p: Promise<T>, fallback: T): Promise<T> {
 	});
 }
 
-export type Fetcher = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{ status: number; json(): Promise<unknown>; text(): Promise<string> }>;
+export type Fetcher = (url: string, init: { method: string; headers: Record<string, string>; body?: string | FormData }) => Promise<{ status: number; json(): Promise<unknown>; text(): Promise<string> }>;
 
 export async function request<T>(fetcher: Fetcher, url: string, headers: Record<string, string>, method = 'GET', body?: unknown): Promise<T> {
 	const res = await fetcher(url, { method, headers: { Accept: 'application/json', ...headers, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });

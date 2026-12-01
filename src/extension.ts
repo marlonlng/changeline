@@ -199,9 +199,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 		const { shareOnGitHub } = await import('./hosting/githubAccount');
 		await shareOnGitHub(repos.current());
 	});
-	ctx.register('changeline.github.createGist', async (uri?: vscode.Uri) => {
+	ctx.register('changeline.github.createGist', async (uri?: vscode.Uri, uris?: vscode.Uri[]) => {
 		const { createGistFromEditor } = await import('./hosting/githubAccount');
-		await createGistFromEditor(uri instanceof vscode.Uri ? uri : undefined);
+		await createGistFromEditor(uri instanceof vscode.Uri ? uri : undefined, Array.isArray(uris) ? uris : undefined);
+	});
+	ctx.register('changeline.gitlab.createSnippet', async (uri?: vscode.Uri, uris?: vscode.Uri[]) => {
+		const { createSnippet } = await import('./hosting/snippet');
+		await createSnippet(uri instanceof vscode.Uri ? uri : undefined, Array.isArray(uris) ? uris : undefined);
+	});
+	ctx.register('changeline.accounts', async () => {
+		const { manageAccounts } = await import('./hosting/accounts');
+		await manageAccounts();
 	});
 	ctx.register('changeline.pullRequests.show', () => vscode.commands.executeCommand('changeline.pullRequests.focus'));
 	ctx.register('changeline.pullRequests.refresh', () => pullRequests.refresh());

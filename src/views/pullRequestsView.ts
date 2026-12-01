@@ -6,7 +6,7 @@ import { fetchPullRequest, forgetHosting, Hosting, hostingFor, setToken } from '
 import type { LineCommentParams, PrDetails, PrState, PrTimelineItem, ReviewVerdict } from '../hosting/types';
 import { services } from '../services';
 import type { FileChange } from '../shared/types';
-import { errorMessage, plural, showError } from '../util';
+import { config, errorMessage, plural, showError } from '../util';
 import { ComparePanel } from '../webviews/comparePanel';
 import { showDialog } from '../webviews/dialogPanel';
 import { PrEditorComments } from './prEditorComments';
@@ -152,7 +152,8 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 			list: async (p: { state: PrState | 'all'; page?: number }) => {
 				const h = await this.hosting(true);
 				const seen = this.seenMap();
-				return (await h.provider.list(p.state, p.page ?? 1)).map((pr) => ({ ...pr, unseen: !seen[pr.number] || seen[pr.number] < pr.updatedAt }));
+				const marks = config('pullRequests.unreadMarkers', true);
+				return (await h.provider.list(p.state, p.page ?? 1)).map((pr) => ({ ...pr, unseen: marks && (!seen[pr.number] || seen[pr.number] < pr.updatedAt) }));
 			},
 			details: async (p: { number: number }) => {
 				const d = await this.loadDetails(p.number);
@@ -177,17 +178,20 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 				const h = await this.hosting();
 				await h.provider.markReady(p.number, this.details.get(p.number)?.title ?? '');
 			},
-			setViewed: async (p: { number: number; path: string; viewed: boolean }) => {
+			setViewed: (p: { number: number; path: string; viewed: boolean }) => this.setViewed(p.number, p.path, p.viewed),
+			upload: async (p: { number: number; name?: string; data?: string }) => {
 				const h = await this.hosting();
-				if (!(await h.provider.setViewed(p.number, p.path, p.viewed))) {
-					const set = new Set(this.localViewed(p.number));
-					if (p.viewed) {
-						set.add(p.path);
-					} else {
-						set.delete(p.path);
-					}
-					await services().context.workspaceState.update(this.key('viewed', p.number), [...set]);
+				if (!h.provider.uploadFile) {
+					return undefined;
 				}
+				if (p.data && p.name) {
+					return h.provider.uploadFile(p.name, Buffer.from(p.data, 'base64'));
+				}
+				const picked = await vscode.window.showOpenDialog({ canSelectMany: false, title: vscode.l10n.t('Upload File') });
+				if (!picked?.[0]) {
+					return undefined;
+				}
+				return h.provider.uploadFile(picked[0].path.split('/').pop() ?? 'file', await vscode.workspace.fs.readFile(picked[0]));
 			},
 			submitReview: (p: { number: number; verdict: ReviewVerdict; body: string }) => this.submitReview(p.number, p.verdict, p.body),
 			discardReview: async (p: { number: number }) => {
@@ -386,6 +390,25 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 		const { targets, files } = await this.reviewTargets(n);
 		const index = Math.max(0, files.findIndex((f) => f.path === path));
 		await openDiff({ targets, index });
+		if (config('pullRequests.markViewedOnOpen', false) && !files[index]?.viewed) {
+			await this.setViewed(n, path, true);
+			this.details.delete(n);
+			this.rpc?.emit('updated', n);
+		}
+	}
+
+	/** Viewed state of a file: on the server where it has one, else in the workspace. */
+	async setViewed(n: number, path: string, viewed: boolean): Promise<void> {
+		const h = await this.hosting();
+		if (!(await h.provider.setViewed(n, path, viewed))) {
+			const set = new Set(this.localViewed(n));
+			if (viewed) {
+				set.add(path);
+			} else {
+				set.delete(path);
+			}
+			await services().context.workspaceState.update(this.key('viewed', n), [...set]);
+		}
 	}
 
 	/** Fetches the request and builds one diff target per changed file. */

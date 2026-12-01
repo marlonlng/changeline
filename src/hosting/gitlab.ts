@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { CreatePrParams, Fetcher, HostingProvider, LineCommentParams, PrDetails, PrFile, PrReviewer, PrState, PrTimelineItem, PrUpdate, PrUser, PullRequest, request, ReviewVerdict, unlessForbidden } from './types';
+import { CreatePrParams, Fetcher, HostingError, HostingProvider, LineCommentParams, PrDetails, PrFile, PrReviewer, PrState, PrTimelineItem, PrUpdate, PrUser, PullRequest, request, ReviewVerdict, unlessForbidden } from './types';
 
 
 function user(u: any): PrUser {
@@ -118,6 +118,24 @@ export class GitLabProvider implements HostingProvider {
 
 	async deleteComment(n: number, comment: PrTimelineItem): Promise<void> {
 		await this.call(`${this.base}/merge_requests/${n}/notes/${comment.id}`, 'DELETE');
+	}
+
+	async uploadFile(name: string, data: Uint8Array): Promise<string> {
+		const form = new FormData();
+		form.append('file', new Blob([data]), name);
+		const token = await this.token();
+		const res = await this.fetcher(`${this.apiUrl}${this.base}/uploads`, { method: 'POST', headers: token ? { 'PRIVATE-TOKEN': token } : {}, body: form });
+		if (res.status >= 400) {
+			throw new HostingError(`POST ${this.base}/uploads failed: ${res.status}`, res.status);
+		}
+		return String(((await res.json()) as { markdown?: string }).markdown ?? '');
+	}
+
+	/** GitLab "Create Snippet": a personal snippet or one of the project, with one or more files. */
+	async createSnippet(params: { title: string; description: string; visibility: 'private' | 'internal' | 'public'; files: { name: string; content: string }[]; inProject: boolean }): Promise<string> {
+		const body = { title: params.title, description: params.description, visibility: params.visibility, files: params.files.map((f) => ({ file_path: f.name, content: f.content })) };
+		const created = await this.call<{ web_url: string }>(params.inProject ? `${this.base}/snippets` : '/snippets', 'POST', body);
+		return created.web_url;
 	}
 
 	async protectedBranches(): Promise<string[]> {

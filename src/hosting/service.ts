@@ -15,8 +15,65 @@ export interface Hosting {
 const fetcher: Fetcher = (url, init) => fetch(url, init as RequestInit) as unknown as ReturnType<Fetcher>;
 const cache = new Map<string, Hosting | null>();
 
-function tokenKey(target: HostingTarget): string {
+function tokenKey(target: { kind: string; host: string }): string {
 	return `changeline.token.${target.kind}.${target.host}`;
+}
+
+/** An account of a hosting server that signed in with a token (JetBrains: Log In with Token). */
+export interface Account {
+	kind: 'github' | 'gitlab';
+	host: string;
+	login: string;
+}
+
+const ACCOUNTS_KEY = 'changeline.accounts';
+
+export function accounts(): Account[] {
+	return services().context.globalState.get<Account[]>(ACCOUNTS_KEY, []);
+}
+
+const accountKey = (a: Account) => `${tokenKey(a)}.${a.login}`;
+const defaultKey = (kind: string, host: string) => `changeline.defaultAccount.${kind}.${host}`;
+
+/** The account used for a server in this workspace: the one set as default, else the first one. */
+export function defaultAccount(kind: string, host: string): Account | undefined {
+	const list = accounts().filter((a) => a.kind === kind && a.host === host);
+	const login = services().context.workspaceState.get<string>(defaultKey(kind, host));
+	return list.find((a) => a.login === login) ?? list[0];
+}
+
+export async function setDefaultAccount(a: Account): Promise<void> {
+	await services().context.workspaceState.update(defaultKey(a.kind, a.host), a.login);
+	cache.clear();
+}
+
+/** Token of the default account of a server, or of the token stored for it before accounts existed. */
+export async function accountToken(kind: string, host: string): Promise<string | undefined> {
+	const a = defaultAccount(kind, host);
+	const secrets = services().context.secrets;
+	return (a && (await secrets.get(accountKey(a)))) || (await secrets.get(tokenKey({ kind, host }))) || undefined;
+}
+
+/** Checks a token against the server and stores it as an account; returns the account. */
+export async function addAccount(kind: 'github' | 'gitlab', host: string, token: string): Promise<Account> {
+	const api = kind === 'gitlab' ? `https://${host}/api/v4/user` : host === 'github.com' ? 'https://api.github.com/user' : `https://${host}/api/v3/user`;
+	const res = await fetch(api, { headers: kind === 'gitlab' ? { 'PRIVATE-TOKEN': token } : { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' } });
+	if (!res.ok) {
+		throw new Error(vscode.l10n.t('The token was not accepted by {0} ({1}).', host, String(res.status)));
+	}
+	const me = (await res.json()) as { login?: string; username?: string };
+	const account: Account = { kind, host, login: String(me.login ?? me.username ?? 'unknown') };
+	await services().context.secrets.store(accountKey(account), token);
+	const list = accounts().filter((a) => !(a.kind === kind && a.host === host && a.login === account.login));
+	await services().context.globalState.update(ACCOUNTS_KEY, [...list, account]);
+	cache.clear();
+	return account;
+}
+
+export async function removeAccount(a: Account): Promise<void> {
+	await services().context.secrets.delete(accountKey(a));
+	await services().context.globalState.update(ACCOUNTS_KEY, accounts().filter((x) => !(x.kind === a.kind && x.host === a.host && x.login === a.login)));
+	cache.clear();
 }
 
 export async function setToken(target: HostingTarget, token: string | undefined): Promise<void> {
@@ -25,6 +82,10 @@ export async function setToken(target: HostingTarget, token: string | undefined)
 		await secrets.store(tokenKey(target), token);
 	} else {
 		await secrets.delete(tokenKey(target));
+		const a = defaultAccount(target.kind, target.host);
+		if (a) {
+			await removeAccount(a);
+		}
 	}
 }
 
@@ -39,12 +100,16 @@ async function promptToken(target: HostingTarget): Promise<string> {
 	if (!token) {
 		throw new vscode.CancellationError();
 	}
-	await setToken(target, token.trim());
+	await addAccount(target.kind, target.host, token.trim()).catch(() => setToken(target, token.trim()));
 	return token.trim();
 }
 
 function tokenGetter(target: HostingTarget, interactive: boolean): () => Promise<string> {
 	return async () => {
+		const fromAccount = await accountToken(target.kind, target.host);
+		if (fromAccount) {
+			return fromAccount;
+		}
 		if (target.kind === 'github' && target.host === 'github.com') {
 			const session = await vscode.authentication.getSession('github', ['repo', 'read:user'], interactive ? { createIfNone: true } : { silent: true });
 			if (!session) {
@@ -61,10 +126,6 @@ function tokenGetter(target: HostingTarget, interactive: boolean): () => Promise
 				}
 			}
 		}
-		const stored = await services().context.secrets.get(tokenKey(target));
-		if (stored) {
-			return stored;
-		}
 		if (!interactive) {
 			throw new Error(vscode.l10n.t('No access token for {0}.', target.host));
 		}
@@ -79,11 +140,10 @@ export function hostingToken(target: HostingTarget, interactive = true): Promise
 
 /** JetBrains' "Get from Version Control" → GitLab: the projects of the user on a GitLab instance. */
 export async function pickGitLabProject(): Promise<string | undefined> {
-	const host = await vscode.window.showInputBox({ title: vscode.l10n.t('Clone from GitLab'), prompt: vscode.l10n.t('GitLab server'), value: 'gitlab.com', ignoreFocusOut: true });
-	if (!host?.trim()) {
+	const server = await pickGitLabServer(vscode.l10n.t('Clone from GitLab'));
+	if (!server) {
 		return undefined;
 	}
-	const server = host.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
 	const target: HostingTarget = { kind: 'gitlab', host: server, path: '', remote: '', webUrl: `https://${server}`, apiUrl: `https://${server}/api/v4` };
 	const token = await hostingToken(target);
 	const projects = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Loading your GitLab projects...') }, async () => {
@@ -100,8 +160,23 @@ export async function pickGitLabProject(): Promise<string | undefined> {
 	if (!pick) {
 		return undefined;
 	}
+	if (config('gitlab.cloneUsingSsh', false)) {
+		return pick.project.ssh_url_to_repo;
+	}
 	const protocol = await vscode.window.showQuickPick([{ label: 'HTTPS', url: pick.project.http_url_to_repo }, { label: 'SSH', url: pick.project.ssh_url_to_repo }], { placeHolder: vscode.l10n.t('Clone with') });
 	return protocol?.url;
+}
+
+/** The GitLab server to work with: gitlab.com, the servers of `changeline.gitlab.hosts` and of the accounts, or another one. */
+export async function pickGitLabServer(title: string): Promise<string | undefined> {
+	const known = [...new Set(['gitlab.com', ...config<string[]>('gitlab.hosts', []), ...accounts().filter((a) => a.kind === 'gitlab').map((a) => a.host)])];
+	const other = vscode.l10n.t('Other Server...');
+	const pick = known.length === 1 ? known[0] : await vscode.window.showQuickPick([...known, other], { title, placeHolder: vscode.l10n.t('GitLab server') });
+	if (pick !== other) {
+		return pick;
+	}
+	const host = await vscode.window.showInputBox({ title, prompt: vscode.l10n.t('GitLab server'), value: 'gitlab.example.com', ignoreFocusOut: true });
+	return host?.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '') || undefined;
 }
 
 /** Pull request service of a repository, or undefined when its remote is not GitHub/GitLab. */
@@ -158,12 +233,25 @@ export async function shareOnGitLab(repo: Repository | undefined): Promise<void>
 	}
 	const remotes = await repo.getRemotes();
 	const name = repo.root.split(/[\\/]/).pop() ?? 'project';
+	const server = await pickGitLabServer(vscode.l10n.t('Share Project on GitLab'));
+	if (!server) {
+		return;
+	}
+	const target: HostingTarget = { kind: 'gitlab', host: server, path: '', remote: '', webUrl: `https://${server}`, apiUrl: `https://${server}/api/v4` };
+	const token = await hostingToken(target).catch(() => undefined);
+	if (!token) {
+		return;
+	}
+	const namespaces = await fetch(`${target.apiUrl}/namespaces?per_page=100`, { headers: { 'PRIVATE-TOKEN': token } })
+		.then(async (res) => (res.ok ? ((await res.json()) as { id: number; full_path: string; kind: string }[]) : []))
+		.catch(() => []);
 	const result = await (await import('../webviews/dialogPanel')).showDialog({
 		title: vscode.l10n.t('Share Project on GitLab'),
+		description: server,
 		fields: [
-			{ id: 'server', type: 'text', label: vscode.l10n.t('Server:'), value: 'gitlab.com', required: true },
 			{ id: 'name', type: 'text', label: vscode.l10n.t('Project name:'), value: name, required: true, focus: true },
-			{ id: 'namespace', type: 'text', label: vscode.l10n.t('Namespace:'), placeholder: vscode.l10n.t('empty = your account') },
+			{ id: 'namespace', type: 'combo', label: vscode.l10n.t('Namespace:'), value: namespaces.find((n) => n.kind === 'user')?.full_path ?? '', options: namespaces.map((n) => ({ value: n.full_path, label: n.full_path })) },
+			{ id: 'ssh', type: 'checkbox', label: vscode.l10n.t('Clone and push using SSH'), value: config('gitlab.cloneUsingSsh', false) },
 			{
 				id: 'visibility',
 				type: 'radio',
@@ -185,15 +273,16 @@ export async function shareOnGitLab(repo: Repository | undefined): Promise<void>
 		return;
 	}
 	const v = result.values;
-	const server = String(v.server).trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
-	const target: HostingTarget = { kind: 'gitlab', host: server, path: '', remote: '', webUrl: `https://${server}`, apiUrl: `https://${server}/api/v4` };
+	const { initialCommit } = await import('./githubAccount');
+	if (!(await initialCommit(repo))) {
+		return;
+	}
 	try {
 		const created = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Sharing project on GitLab...') }, async () => {
-			const token = await hostingToken(target);
 			const headers = { 'PRIVATE-TOKEN': token, 'Content-Type': 'application/json' };
-			let namespaceId: number | undefined;
 			const ns = String(v.namespace ?? '').trim();
-			if (ns) {
+			let namespaceId = namespaces.find((n) => n.full_path === ns)?.id;
+			if (ns && namespaceId === undefined) {
 				const res = await fetch(`${target.apiUrl}/namespaces/${encodeURIComponent(ns)}`, { headers });
 				namespaceId = res.ok ? ((await res.json()) as { id: number }).id : undefined;
 			}
@@ -201,8 +290,8 @@ export async function shareOnGitLab(repo: Repository | undefined): Promise<void>
 			if (!res.ok) {
 				throw new Error(vscode.l10n.t('GitLab answered {0}', `${res.status} ${await res.text()}`));
 			}
-			const p = (await res.json()) as { http_url_to_repo: string; web_url: string; path_with_namespace: string };
-			await repo!.addRemote(String(v.remote).trim(), p.http_url_to_repo);
+			const p = (await res.json()) as { http_url_to_repo: string; ssh_url_to_repo: string; web_url: string; path_with_namespace: string };
+			await repo!.addRemote(String(v.remote).trim(), v.ssh === true ? p.ssh_url_to_repo : p.http_url_to_repo);
 			if (repo!.state.head && repo!.state.branch) {
 				await repo!.push({ remote: String(v.remote).trim(), source: 'HEAD', remoteBranch: repo!.state.branch, setUpstream: true });
 			}

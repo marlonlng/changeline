@@ -145,6 +145,13 @@ export class GitHubProvider implements HostingProvider {
 		await this.call(`${this.base}/${kind}/${comment.id.replace(/^c/, '')}`, 'DELETE');
 	}
 
+	/** The repository this one is a fork of (GitHub "Sync Fork"), with its clone URLs and default branch. */
+	async forkParent(): Promise<{ cloneUrl: string; sshUrl: string; defaultBranch: string; fullName: string } | undefined> {
+		const r = await this.call<any>(this.base);
+		const p = r?.parent;
+		return p ? { cloneUrl: String(p.clone_url), sshUrl: String(p.ssh_url), defaultBranch: String(p.default_branch ?? 'main'), fullName: String(p.full_name) } : undefined;
+	}
+
 	async protectedBranches(): Promise<string[]> {
 		return (await this.call<any[]>(`${this.base}/branches?protected=true&per_page=100`)).map((b) => String(b.name));
 	}

@@ -24,7 +24,12 @@ before(async () => {
 		req.on('data', (d) => (raw += d));
 		req.on('end', () => {
 			const url = new URL(req.url!, 'http://x');
-			const body = raw ? JSON.parse(raw) : undefined;
+			let body: any;
+			try {
+				body = raw ? JSON.parse(raw) : undefined;
+			} catch {
+				body = raw;
+			}
 			calls.push({ method: req.method!, path: url.pathname + url.search, headers: req.headers, body });
 			const key = `${req.method} ${url.pathname}`;
 			const handler = routes[key];
@@ -375,4 +380,21 @@ test('GitHub and GitLab: edit and delete own comments', async () => {
 	assert.deepEqual([calls.at(-1)!.method, calls.at(-1)!.body], ['PUT', { body: 'note edited' }]);
 	await gl.deleteComment(3, { id: '41', kind: 'comment', createdAt: '' });
 	assert.equal(calls.at(-1)!.method, 'DELETE');
+});
+
+test('GitLab uploads and snippets, GitHub fork parent', async () => {
+	const gl = new GitLabProvider(base, 'https://gitlab.com/group/project', 'group/project', async () => 'gltok', fetcher);
+	routes['POST /projects/group%2Fproject/uploads'] = () => ({ markdown: '![shot](/uploads/abc/shot.png)' });
+	assert.equal(await gl.uploadFile('shot.png', new Uint8Array([1, 2, 3])), '![shot](/uploads/abc/shot.png)');
+	assert.equal(calls.at(-1)!.headers['private-token'], 'gltok');
+	assert.match(String(calls.at(-1)!.body), /filename="shot\.png"/);
+	routes['POST /snippets'] = () => ({ web_url: 'https://gitlab.com/-/snippets/7' });
+	routes['POST /projects/group%2Fproject/snippets'] = () => ({ web_url: 'https://gitlab.com/group/project/-/snippets/8' });
+	assert.equal(await gl.createSnippet({ title: 'T', description: 'D', visibility: 'internal', files: [{ name: 'a.ts', content: 'x' }], inProject: false }), 'https://gitlab.com/-/snippets/7');
+	assert.deepEqual(calls.at(-1)!.body, { title: 'T', description: 'D', visibility: 'internal', files: [{ file_path: 'a.ts', content: 'x' }] });
+	assert.equal(await gl.createSnippet({ title: 'T', description: '', visibility: 'private', files: [{ name: 'b.ts', content: 'y' }], inProject: true }), 'https://gitlab.com/group/project/-/snippets/8');
+
+	const gh = new GitHubProvider(base, 'https://github.com/me/fork', 'me', 'fork', async () => 'tok', fetcher);
+	routes['GET /repos/me/fork'] = () => ({ full_name: 'me/fork', parent: { full_name: 'acme/site', clone_url: 'https://github.com/acme/site.git', ssh_url: 'git@github.com:acme/site.git', default_branch: 'develop' } });
+	assert.deepEqual(await gh.forkParent(), { cloneUrl: 'https://github.com/acme/site.git', sshUrl: 'git@github.com:acme/site.git', defaultBranch: 'develop', fullName: 'acme/site' });
 });

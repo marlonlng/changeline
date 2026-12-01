@@ -36,6 +36,18 @@ async function compareWithClipboard(arg?: unknown): Promise<void> {
 async function syncFork(repo: Repository): Promise<void> {
 	const remotes = await repo.getRemotes();
 	let upstream = remotes.find((r) => r.name === 'upstream')?.name;
+	let parentBranch: string | undefined;
+	if (!upstream) {
+		const { hostingFor } = await import('../hosting/service');
+		const hosting = await hostingFor(repo).catch(() => undefined);
+		const parent = hosting?.target.kind === 'github' ? await (hosting.provider as import('../hosting/github').GitHubProvider).forkParent().catch(() => undefined) : undefined;
+		if (parent) {
+			await repo.addRemote('upstream', config('github.cloneUsingSsh', false) ? parent.sshUrl : parent.cloneUrl);
+			upstream = 'upstream';
+			parentBranch = parent.defaultBranch;
+			void vscode.window.showInformationMessage(vscode.l10n.t('Added the remote "upstream" for {0}, the repository this one is a fork of.', parent.fullName));
+		}
+	}
 	if (!upstream) {
 		const url = await vscode.window.showInputBox({ title: vscode.l10n.t('Sync Fork'), prompt: vscode.l10n.t('URL of the original (upstream) repository; it is added as remote "upstream"'), ignoreFocusOut: true });
 		if (!url) {
@@ -47,7 +59,7 @@ async function syncFork(repo: Repository): Promise<void> {
 	await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Fetching upstream...') }, () => repo.fetch(upstream));
 	const head = (await repo.run(['symbolic-ref', '--quiet', '--short', `refs/remotes/${upstream}/HEAD`], { acceptExitCodes: [1, 128] })).stdout.trim();
 	const refs = await repo.getRefs();
-	const base = head || ['main', 'master'].map((b) => `${upstream}/${b}`).find((b) => refs.some((r) => r.shortName === b));
+	const base = (parentBranch && `${upstream}/${parentBranch}`) || head || ['main', 'master'].map((b) => `${upstream}/${b}`).find((b) => refs.some((r) => r.shortName === b));
 	if (!base) {
 		void vscode.window.showWarningMessage(vscode.l10n.t('Cannot find the default branch of {0}.', upstream));
 		return;

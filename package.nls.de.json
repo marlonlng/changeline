@@ -415,5 +415,11 @@
 	"command.pr.cancelEditComment": "Abbrechen",
 	"command.pr.deleteComment": "Kommentar löschen",
 	"command.pr.toggleReviewMode": "Review-Modus",
-	"config.pullRequests.reviewMode": "Den Review-Modus einschalten, wenn der Branch eines Pull- oder Merge-Requests ausgecheckt ist: Der Editor markiert die Änderungen gegenüber der Basis des Requests."
+	"config.pullRequests.reviewMode": "Den Review-Modus einschalten, wenn der Branch eines Pull- oder Merge-Requests ausgecheckt ist: Der Editor markiert die Änderungen gegenüber der Basis des Requests.",
+	"command.accounts": "GitHub- und GitLab-Konten verwalten...",
+	"command.gitlab.createSnippet": "Snippet erstellen...",
+	"config.github.cloneUsingSsh": "GitHub-Repositories über SSH statt HTTPS klonen und Projekte über SSH auf GitHub teilen (*Clone git repositories using ssh*).",
+	"config.gitlab.cloneUsingSsh": "GitLab-Projekte über SSH statt HTTPS klonen und Projekte über SSH auf GitLab teilen (*Clone using SSH*).",
+	"config.pullRequests.markViewedOnOpen": "Eine Datei eines Pull- oder Merge-Requests als angesehen markieren, wenn ihr Diff geöffnet wird (*Automatically mark opened files as viewed*).",
+	"config.pullRequests.unreadMarkers": "Pull- und Merge-Requests markieren, die sich seit dem letzten Öffnen geändert haben (*Enable unread markers on pull requests*)."
 }

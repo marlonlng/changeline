@@ -49,6 +49,8 @@ cmd('changeline.hosting.signOut', 'Forget GitLab / GitHub Enterprise Token')
 cmd('changeline.github.share', 'Share Project on GitHub...', 'github')
 cmd('changeline.gitlab.share', 'Share Project on GitLab...', 'repo')
 cmd('changeline.github.createGist', 'Create Gist...', 'github')
+cmd('changeline.gitlab.createSnippet', 'Create Snippet...', 'gitlab')
+cmd('changeline.accounts', 'Manage GitHub and GitLab Accounts...', 'account')
 cmd('changeline.github.syncFork', 'Sync Fork', 'repo-forked')
 cmd('changeline.compareWithClipboard', 'Compare with Clipboard', 'clippy')
 cmd('changeline.showLogInNewTab', 'Show Git Log in New Tab', 'add')
@@ -475,6 +477,7 @@ GIT_FILE_ITEMS = [
     ('changeline.addToGitignore', '4_rollback@2', None),
     ('changeline.openInBrowser', '5_web@1', None),
     ('changeline.github.createGist', '5_web@2', None),
+    ('changeline.gitlab.createSnippet', '5_web@2', None),
     ('changeline.pullRequests.create', '5_web@3', None),
     ('changeline.branches', '6_repo@1', None),
     ('changeline.push', '6_repo@2', None),
@@ -659,6 +662,10 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.addNewFiles', setting('string', 'ask', 'What happens when a file is created in VS Code inside a repository (*When files are created*).', enum=['ask', 'silently', 'never'], enumDescriptions=['Ask whether to add it to Git', 'Add it to Git silently', 'Do not add it'])),
     ('changeline.patch.afterCreate', setting('string', 'ask', 'What happens after a patch was saved to a file (*When patch is created*).', enum=['ask', 'reveal', 'nothing'], enumDescriptions=['Ask whether to show it in the file manager', 'Show it in the file manager', 'Do nothing'])),
     ('changeline.removeDeletedFiles', setting('string', 'ask', 'With the staging area: what happens when a tracked file is deleted in VS Code (*When files are deleted*). Without it the deletion is a change of its changelist anyway.', enum=['ask', 'silently', 'never'], enumDescriptions=['Ask whether to stage the deletion', 'Stage the deletion silently', 'Do nothing'])),
+    ('changeline.github.cloneUsingSsh', setting('boolean', False, 'Clone GitHub repositories and share projects on GitHub using SSH instead of HTTPS (*Clone git repositories using ssh*).')),
+    ('changeline.gitlab.cloneUsingSsh', setting('boolean', False, 'Clone GitLab projects and share projects on GitLab using SSH instead of HTTPS (*Clone using SSH*).')),
+    ('changeline.pullRequests.markViewedOnOpen', setting('boolean', False, 'Mark a file of a pull or merge request as viewed when its diff is opened (*Automatically mark opened files as viewed*).')),
+    ('changeline.pullRequests.unreadMarkers', setting('boolean', True, 'Mark pull and merge requests with updates since you last opened them (*Enable unread markers on pull requests*).')),
     ('changeline.pullRequests.reviewMode', setting('boolean', True, 'Turn on Review Mode when the branch of a pull or merge request is checked out: the editor marks the changes against the base of the request.')),
     ('changeline.addNewFilesFromOutside', setting('boolean', False, 'With `changeline.addNewFiles` set to silently: also add files created outside VS Code, e.g. by build tools or the terminal (*Including files created outside the IDE*).')),
     ('changeline.patch.detectInClipboard', setting('boolean', False, 'Offer to apply a patch found in the clipboard when the window gets focus (*Analyze and apply patch from clipboard on the fly*).')),

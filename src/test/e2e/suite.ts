@@ -2407,6 +2407,107 @@ test('Review Mode marks the changes against the base of the checked out request'
 	}
 });
 
+test('accounts, gist of several files, GitLab snippet and Share Project with an initial commit (network stubbed)', async () => {
+	const s = api._test.services();
+	const ctx = s.context;
+	const os = await import('os');
+	const g = globalThis as any;
+	const realFetch = g.fetch;
+	const requests: { url: string; method: string; body?: any }[] = [];
+	const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-share-'));
+	const host = path.join(ws, 'sharehost');
+	g.fetch = async (url: string, init?: { method?: string; body?: string }) => {
+		const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+		requests.push({ url: String(url), method: init?.method ?? 'GET', body });
+		const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
+		if (String(url).endsWith('/gists')) {
+			return json({ html_url: 'https://gist.github.com/me/1' }, 201);
+		}
+		if (String(url).endsWith('/api/v4/snippets')) {
+			return json({ web_url: 'https://gitlab.com/-/snippets/9' }, 201);
+		}
+		if (String(url).endsWith('/user/orgs?per_page=100')) {
+			return json([{ login: 'acme' }]);
+		}
+		if (String(url).endsWith('/user/repos')) {
+			return json({ full_name: 'me/sharehost', html_url: 'https://github.com/me/sharehost', clone_url: bare, ssh_url: bare }, 201);
+		}
+		return json({ message: 'not stubbed' }, 404);
+	};
+	const accounts = [
+		{ kind: 'github', host: 'github.com', login: 'first' },
+		{ kind: 'github', host: 'github.com', login: 'second' },
+	];
+	await ctx.globalState.update('changeline.accounts', accounts);
+	await ctx.secrets.store('changeline.token.github.github.com.first', 'tok-first');
+	await ctx.secrets.store('changeline.token.github.github.com.second', 'tok-second');
+	await ctx.secrets.store('changeline.token.gitlab.gitlab.com', 'gl-token');
+	const restore = stubWindow({ info: () => undefined, warning: () => undefined });
+	try {
+		const h = api._test.hosting;
+		h.forgetHosting();
+		assert.equal(await h.accountToken('github', 'github.com'), 'tok-first', 'the first account is the default');
+		await h.setDefaultAccount(accounts[1] as any);
+		assert.equal(await h.accountToken('github', 'github.com'), 'tok-second', 'Set as Default for this project');
+		await h.removeAccount(accounts[1] as any);
+		assert.equal(await h.accountToken('github', 'github.com'), 'tok-first', 'removed account');
+		assert.equal(await h.accountToken('gitlab', 'gitlab.com'), 'gl-token', 'a token stored before accounts still works');
+
+		fs.mkdirSync(path.join(ws, 'gistdir', 'sub'), { recursive: true });
+		fs.writeFileSync(path.join(ws, 'gistdir', 'one.txt'), 'one\n');
+		fs.writeFileSync(path.join(ws, 'gistdir', 'sub', 'two.txt'), 'two\n');
+		api._test.setDialogResponder((spec) => (spec.title === 'Create Gist' ? { button: 'ok', values: { relative: false, description: 'two files', secret: true, open: false } } : undefined));
+		const dir = vscode.Uri.file(path.join(ws, 'gistdir'));
+		await vscode.commands.executeCommand('changeline.github.createGist', dir, [dir]);
+		const gist = requests.find((r) => r.url.endsWith('/gists'))!;
+		assert.ok(gist, 'gist created');
+		assert.deepEqual(Object.keys(gist.body.files).sort(), ['one.txt', 'two.txt'], 'the files of the folder');
+		assert.equal(gist.body.public, false);
+
+		api._test.setDialogResponder((spec) => (spec.title === 'Create Snippet' ? { button: 'ok', values: { title: 'Two', description: '', visibility: 'internal', paths: 'relative', copy: true, open: false } } : undefined));
+		await vscode.commands.executeCommand('changeline.gitlab.createSnippet', dir, [dir]);
+		const snippet = requests.find((r) => r.url.endsWith('/api/v4/snippets'))!;
+		assert.ok(snippet, 'personal snippet created');
+		assert.deepEqual(snippet.body.files.map((f: { file_path: string }) => f.file_path).sort(), ['gistdir_one.txt', 'gistdir_sub_two.txt'], 'relative paths as names');
+		assert.equal(await vscode.env.clipboard.readText(), 'https://gitlab.com/-/snippets/9');
+
+
+		await api._test.services().git.exec(bare, ['init', '-q', '--bare']);
+		fs.mkdirSync(host, { recursive: true });
+		await api._test.services().git.exec(host, ['init', '-q', '-b', 'main']);
+		fs.writeFileSync(path.join(host, 'readme.md'), '# share\n');
+		await s.repos.scan();
+		const shareRepo = await waitFor(() => s.repos.repositories.find((r) => fs.realpathSync(r.root) === fs.realpathSync(host)), 'new repository found');
+		await vscode.window.showTextDocument(vscode.Uri.file(path.join(host, 'readme.md')));
+		api._test.setDialogResponder((spec): DialogResult | undefined =>
+			spec.title === 'Share Project on GitHub'
+				? { button: 'ok', values: { name: 'sharehost', private: true, remote: 'origin', org: '', ssh: false, description: '' } }
+				: spec.title === 'Add Files for Initial Commit'
+					? { button: 'ok', values: { files: ['readme.md'], message: 'Initial commit' } }
+					: undefined,
+		);
+		await vscode.commands.executeCommand('changeline.github.share');
+		await waitFor(async () => (await api._test.services().git.exec(bare, ['log', '-1', '--format=%s', 'main']).catch(() => ({ stdout: '' }))).stdout.trim() === 'Initial commit', 'the initial commit was pushed to the new repository');
+		const repoCall = requests.find((r) => r.url.endsWith('/user/repos'))!;
+		assert.equal(repoCall.body.name, 'sharehost');
+		assert.ok((await shareRepo.getRemotes()).some((r) => r.name === 'origin'), 'remote added');
+	} finally {
+		restore();
+		g.fetch = realFetch;
+		api._test.setDialogResponder(undefined);
+		await ctx.globalState.update('changeline.accounts', undefined);
+		for (const key of ['changeline.token.github.github.com.first', 'changeline.token.github.github.com.second', 'changeline.token.gitlab.gitlab.com']) {
+			await ctx.secrets.delete(key);
+		}
+		api._test.hosting.forgetHosting();
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		fs.rmSync(path.join(ws, 'gistdir'), { recursive: true, force: true });
+		fs.rmSync(host, { recursive: true, force: true });
+		await s.repos.scan();
+		fs.rmSync(bare, { recursive: true, force: true });
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

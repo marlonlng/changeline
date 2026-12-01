@@ -367,6 +367,18 @@
 				"icon": "$(github)"
 			},
 			{
+				"command": "changeline.gitlab.createSnippet",
+				"title": "%command.gitlab.createSnippet%",
+				"category": "Changeline",
+				"icon": "$(gitlab)"
+			},
+			{
+				"command": "changeline.accounts",
+				"title": "%command.accounts%",
+				"category": "Changeline",
+				"icon": "$(account)"
+			},
+			{
 				"command": "changeline.github.syncFork",
 				"title": "%command.github.syncFork%",
 				"category": "Changeline",
@@ -3004,6 +3016,10 @@
 					"group": "5_web@2"
 				},
 				{
+					"command": "changeline.gitlab.createSnippet",
+					"group": "5_web@2"
+				},
+				{
 					"command": "changeline.pullRequests.create",
 					"group": "5_web@3"
 				},
@@ -3079,6 +3095,10 @@
 				},
 				{
 					"command": "changeline.github.createGist",
+					"group": "5_web@2"
+				},
+				{
+					"command": "changeline.gitlab.createSnippet",
 					"group": "5_web@2"
 				},
 				{
@@ -4020,6 +4040,26 @@
 						"%config.removeDeletedFiles.silently%",
 						"%config.removeDeletedFiles.never%"
 					]
+				},
+				"changeline.github.cloneUsingSsh": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.github.cloneUsingSsh%"
+				},
+				"changeline.gitlab.cloneUsingSsh": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.gitlab.cloneUsingSsh%"
+				},
+				"changeline.pullRequests.markViewedOnOpen": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.pullRequests.markViewedOnOpen%"
+				},
+				"changeline.pullRequests.unreadMarkers": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.pullRequests.unreadMarkers%"
 				},
 				"changeline.pullRequests.reviewMode": {
 					"type": "boolean",

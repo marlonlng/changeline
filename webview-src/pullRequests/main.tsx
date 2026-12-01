@@ -230,6 +230,21 @@ function App() {
 		return () => offs.forEach((o) => o());
 	}, []);
 
+	/** GitLab attachments: files dropped or pasted into the comment are uploaded and linked as Markdown. */
+	const uploadFiles = async (files: File[]) => {
+		for (const file of files) {
+			const bytes = new Uint8Array(await file.arrayBuffer());
+			let binary = '';
+			for (let i = 0; i < bytes.length; i += 0x8000) {
+				binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+			}
+			const md = await call<string | undefined>('upload', { number: selected, name: file.name, data: btoa(binary) }).catch((e) => (setError(String((e as Error).message)), undefined));
+			if (md) {
+				setComment((c) => `${c}${c && !c.endsWith('\n') ? '\n' : ''}${md}`);
+			}
+		}
+	};
+
 	const act = async (method: string, params: unknown, reload = true) => {
 		setBusy(true);
 		try {
@@ -697,7 +712,27 @@ function App() {
 													</button>
 												</div>
 											)}
-											<textarea placeholder={details.pending > 0 ? t('Review summary (optional)') : t('Leave a comment')} rows={4} value={comment} onInput={onComposerInput} />
+											<textarea
+												placeholder={details.pending > 0 ? t('Review summary (optional)') : t('Leave a comment')}
+												rows={4}
+												value={comment}
+												onInput={onComposerInput}
+												onDragOver={(e) => init.hosting?.kind === 'gitlab' && e.dataTransfer?.types.includes('Files') && e.preventDefault()}
+												onDrop={(e) => {
+													const files = [...(e.dataTransfer?.files ?? [])];
+													if (init.hosting?.kind === 'gitlab' && files.length) {
+														e.preventDefault();
+														void uploadFiles(files);
+													}
+												}}
+												onPaste={(e) => {
+													const files = [...(e.clipboardData?.files ?? [])];
+													if (init.hosting?.kind === 'gitlab' && files.length) {
+														e.preventDefault();
+														void uploadFiles(files);
+													}
+												}}
+											/>
 											{mention && users && users.some((u) => u.toLowerCase().startsWith(mention.word)) && (
 												<div class="mentions">
 													{users
@@ -711,6 +746,15 @@ function App() {
 												</div>
 											)}
 											<div class="composer-buttons">
+												{init.hosting?.kind === 'gitlab' && (
+													<IconButton
+														icon="cloud-upload"
+														title={t('Upload File')}
+														onClick={() =>
+															void call<string | undefined>('upload', { number: details.number }).then((md) => md && setComment((c) => `${c}${c && !c.endsWith('\n') ? '\n' : ''}${md}`))
+														}
+													/>
+												)}
 												{details.pending > 0 ? (
 													<button class="jg-btn" disabled={busy} onClick={() => act('submitReview', { number: details.number, verdict: 'comment', body: comment }).then(() => setComment(''))}>
 														{t('Submit Review')}
