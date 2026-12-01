@@ -148,6 +148,9 @@ export function FileTree(props: {
 	checkTitle?: string;
 	/** Expand All / Collapse All: a new `n` applies `all` (true collapses every folder). */
 	collapseAll?: { all: boolean; n: number };
+	/** A counter shown after the file name, e.g. the review comments of the file. */
+	badge?: (file: FileItem) => string | undefined;
+	badgeTitle?: string;
 }) {
 	const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 	useEffect(() => {
@@ -253,6 +256,11 @@ export function FileTree(props: {
 								<span class={`name st-${row.file!.status}`}>{row.label}</span>
 								{row.file!.origPath && <span class="detail">← {row.file!.origPath}</span>}
 								{row.detail && <span class="detail">{row.detail}</span>}
+								{props.badge?.(row.file!) && (
+									<span class="file-badge" title={props.badgeTitle}>
+										<Icon name="comment" /> {props.badge(row.file!)}
+									</span>
+								)}
 							</>
 						)}
 					</div>

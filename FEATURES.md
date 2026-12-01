@@ -111,12 +111,12 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 
 | JetBrains | Changeline | Evidence |
 | --- | --- | --- |
-| Pull / merge request list (filters: state, search, mine, author, label, assignee, reviewer, assigned to me, review requested, review state; sort; marks for unseen updates; Load More; context menu with Open in Browser, Copy URL, Checkout, Open in Worktree, Show Branch in Git Log) and details (description, reviewers, checks, timeline with reactions, commits, files) | Panel *Pull Requests* | M, L, E, V, S 10, H |
-| Checkout, Open in Worktree, merge (merge / squash / rebase) with Delete Branch afterwards, close / reopen | PR details, list | M |
+| Pull / merge request list (filters: state, search, mine, author, label, assignee, reviewer, assigned to me, review requested, review state; sort by recently / least recently updated, newest, oldest, most / least commented; marks for unseen updates; Load More; context menu with Open in Browser, Copy URL, Checkout, Open in Worktree, Show Branch in Git Log) and details (description, reviewers, checks, timeline with reactions, commits, files) | Panel *Pull Requests* | M, L, E, V, S 10, H |
+| Checkout, Open in Worktree, merge (merge / squash / rebase) with Delete Branch afterwards (also later on a merged request, with Restore), close / reopen | PR details, list | M |
 | Review: approve, Revoke Approval, request changes, comment (with @-mention completion), edit and delete own comments (timeline and editor threads), reactions; pending review with Start Review / Add Review Comment, Submit Review, Discard | PR details, diff viewer | M, E (pending review and submit, edit / delete in the editor), V (comment, approve, edit / delete) |
 | Review comments in the diff, line comments (one line or a range: shift-click a line number; a selection in the editor) and replies, previous / next comment, Resolve / Unresolve threads (resolved threads collapsed), Apply Suggestion | Diff viewer of PR files, editor | M, E, H |
 | Edit title, description, reviewers, assignees and labels; Ready for Review | PR details | M, V |
-| Viewed checkbox per changed file | Files tab | M, V |
+| Viewed checkbox per changed file, review comment counter per file, Changes from all commits or one commit (with previous / next commit) | Files tab | M, V, E (files of one commit) |
 | Review comments in the editor while the branch of the request is checked out: reply, Add Single Comment, Start Review, Resolve; Review Mode marks the changes against the base of the request in the gutter, with the original code on hover (toggle in the status bar and editor title, `changeline.pullRequests.reviewMode`) | Comments in the editor | E |
 | Create pull request (base branch, head repository of a fork, title, description from the pull request / merge request template, reviewers, assignees, labels, draft, GitLab squash and delete source branch, commits and files with Show Diff); offered after pushing a new branch | Command, PR toolbar, push notification | M |
 | Share Project on GitHub / GitLab, Create Gist, Sync Fork, Open in Browser (asks for the remote when there are several) | Commands | M |

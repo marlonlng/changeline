@@ -43,7 +43,7 @@ interface ListFilter {
 	review?: 'approved' | 'changes_requested' | 'review_required';
 }
 
-type SortOrder = 'updated' | 'newest' | 'oldest' | 'comments';
+type SortOrder = 'updated' | 'newest' | 'oldest' | 'comments' | 'leastComments' | 'leastUpdated';
 
 interface TimelineItem {
 	id: string;
@@ -64,6 +64,7 @@ const EMOJI: Record<string, string> = { '+1': '👍', '-1': '👎', laugh: '😄
 
 interface Details extends PullRequest {
 	body: string;
+	headRepoUrl?: string;
 	mergeable?: boolean;
 	reviewers: { user: PrUser; state: string }[];
 	assignees: PrUser[];
@@ -172,6 +173,8 @@ function App() {
 	const [busy, setBusy] = useState(false);
 	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
 	const [selFiles, setSelFiles] = useState<string[]>([]);
+	const [filesCommit, setFilesCommit] = useState<string | undefined>(undefined);
+	const [commitFiles, setCommitFiles] = useState<{ path: string; origPath?: string; status: string }[] | undefined>(undefined);
 	const [editing, setEditing] = useState<{ field: 'title' | 'body'; value: string } | null>(null);
 	const [listWidth, onSplit] = useSplitter('prs', 380, { min: 240, max: 800 });
 
@@ -270,7 +273,17 @@ function App() {
 				(!f.review || p.reviewDecision === f.review),
 		)
 		.sort((a, b) =>
-			sort === 'newest' ? b.createdAt.localeCompare(a.createdAt) : sort === 'oldest' ? a.createdAt.localeCompare(b.createdAt) : sort === 'comments' ? (b.commentsCount ?? 0) - (a.commentsCount ?? 0) : b.updatedAt.localeCompare(a.updatedAt),
+			sort === 'newest'
+				? b.createdAt.localeCompare(a.createdAt)
+				: sort === 'oldest'
+					? a.createdAt.localeCompare(b.createdAt)
+					: sort === 'comments'
+						? (b.commentsCount ?? 0) - (a.commentsCount ?? 0)
+						: sort === 'leastComments'
+							? (a.commentsCount ?? 0) - (b.commentsCount ?? 0)
+							: sort === 'leastUpdated'
+								? a.updatedAt.localeCompare(b.updatedAt)
+								: b.updatedAt.localeCompare(a.updatedAt),
 		);
 	const uniq = (values: string[]) => [...new Set(values)].sort((a, b) => a.localeCompare(b));
 	const filterCount = Object.values(f).filter(Boolean).length;
@@ -505,6 +518,11 @@ function App() {
 											{t('Reopen')}
 										</button>
 									) : null}
+									{details.state === 'merged' && !details.headRepoUrl && (
+										<button class="jg-btn" disabled={busy} title={t('Delete the source branch {0} on the remote and locally', details.headRef)} onClick={() => act('deleteBranch', { number: details.number })}>
+											<Icon name="trash" /> {t('Delete Branch')}
+										</button>
+									)}
 									<IconButton icon="refresh" title={t('Refresh')} onClick={() => loadDetails(details.number)} />
 								</div>
 								<div class="tabs">
@@ -734,15 +752,55 @@ function App() {
 								)}
 								{tab === 'files' && (
 									<div class="files">
+										<div class="changes-from">
+											<span class="jg-muted">{t('Changes from')}</span>
+											<select
+												title={t('Changes from')}
+												value={filesCommit ?? ''}
+												onChange={(e) => {
+													const sha = (e.target as HTMLSelectElement).value || undefined;
+													setFilesCommit(sha);
+													setCommitFiles(undefined);
+													if (sha) {
+														void call<{ path: string; origPath?: string; status: string }[]>('commitFiles', { number: details.number, sha }).then(setCommitFiles);
+													}
+												}}
+											>
+												<option value="">{t('All commits')}</option>
+												{details.commits.map((c) => (
+													<option value={c.sha}>
+														{c.sha.slice(0, 8)} {c.message.split('\n')[0]}
+													</option>
+												))}
+											</select>
+											{(['up', 'down'] as const).map((dir) => {
+												const i = filesCommit ? details.commits.findIndex((c) => c.sha === filesCommit) : dir === 'up' ? details.commits.length : -1;
+												const next = details.commits[dir === 'up' ? i - 1 : i + 1];
+												return (
+													<IconButton
+														icon={dir === 'up' ? 'arrow-up' : 'arrow-down'}
+														title={dir === 'up' ? t('Previous Commit') : t('Next Commit')}
+														disabled={!next}
+														onClick={() => {
+															setFilesCommit(next.sha);
+															setCommitFiles(undefined);
+															void call<{ path: string; origPath?: string; status: string }[]>('commitFiles', { number: details.number, sha: next.sha }).then(setCommitFiles);
+														}}
+													/>
+												);
+											})}
+										</div>
 										<FileTree
-											files={details.files.map((f) => ({ path: f.path, origPath: f.origPath, status: f.status }))}
+											files={filesCommit ? commitFiles ?? [] : details.files.map((f) => ({ path: f.path, origPath: f.origPath, status: f.status }))}
 											groupByDir={true}
 											selected={selFiles}
 											onSelect={setSelFiles}
-											onOpen={(f) => call('openFile', { number: details.number, path: f.path })}
-											checked={(f) => details.files.find((x) => x.path === f.path)?.viewed ?? false}
+											onOpen={(f) => (filesCommit ? call('openCommitFile', { number: details.number, sha: filesCommit, path: f.path }) : call('openFile', { number: details.number, path: f.path }))}
+											checked={filesCommit ? undefined : (f) => details.files.find((x) => x.path === f.path)?.viewed ?? false}
 											checkTitle={t('Viewed')}
 											onCheck={(f, viewed) => act('setViewed', { number: details.number, path: f.path, viewed })}
+											badge={(f) => (reviewComments(f.path) ? String(reviewComments(f.path)) : undefined)}
+											badgeTitle={t('Review comments')}
 										/>
 										<div class="jg-muted viewed-count">{t('{0} of {1} files viewed', details.files.filter((f) => f.viewed).length, details.files.length)}</div>
 										<div class="file-stats jg-muted">
@@ -783,6 +841,8 @@ function App() {
 											['newest', t('Newest')],
 											['oldest', t('Oldest')],
 											['comments', t('Most commented')],
+											['leastComments', t('Least commented')],
+											['leastUpdated', t('Least recently updated')],
 										] as const
 									).map(([value, label]) => ({ label: `${sort === value ? '✓ ' : '   '}${label}`, onClick: () => setSort(value) }))
 								: [

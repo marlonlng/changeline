@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { checkoutRef, checkoutRemoteBranch } from '../commands/branches';
-import { DiffTarget, openDiff, ReviewComment, revisionTarget } from '../diff';
+import { commitFileTarget, DiffTarget, openDiff, ReviewComment, revisionTarget } from '../diff';
 import type { Repository } from '../git/repository';
 import { fetchPullRequest, forgetHosting, Hosting, hostingFor, setToken } from '../hosting/service';
 import type { LineCommentParams, PrDetails, PrState, PrTimelineItem, ReviewVerdict } from '../hosting/types';
@@ -273,6 +273,32 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 				await h.provider.review(p.number, p.verdict, p.body);
 			},
 			openFile: (p: { number: number; path: string }) => this.openFiles(p.number, p.path),
+			commitFiles: (p: { number: number; sha: string }) => this.commitFiles(p.number, p.sha),
+			openCommitFile: async (p: { number: number; sha: string; path: string }) => {
+				const repo = this.repo!;
+				const c = await repo.getCommit(p.sha);
+				const files = await repo.getCommitFiles(c.hash, c.parents);
+				await openDiff({ targets: files.map((f) => commitFileTarget(repo, c, f)), index: Math.max(0, files.findIndex((f) => f.path === p.path)) });
+			},
+			deleteBranch: async (p: { number: number }) => {
+				const h = await this.hosting();
+				const d = this.details.get(p.number) ?? (await this.loadDetails(p.number));
+				const repo = this.repo!;
+				if (!(await vscode.window.showWarningMessage(vscode.l10n.t('Delete the branch {0} on {1} and locally?', d.headRef, h.target.remote), { modal: true }, vscode.l10n.t('Delete Branch')))) {
+					return;
+				}
+				await repo.run(['push', h.target.remote, '--delete', d.headRef], { log: true }).catch(() => undefined);
+				const local = repo.refs.find((r) => r.type === 'head' && (r.shortName === d.headRef || r.upstream === `${h.target.remote}/${d.headRef}`));
+				if (local && !local.current) {
+					await repo.deleteBranch(local.shortName, true);
+				}
+				await repo.fetch(h.target.remote, { prune: true }).catch(() => undefined);
+				const restore = vscode.l10n.t('Restore');
+				if (local && !local.current && (await vscode.window.showInformationMessage(vscode.l10n.t('Deleted branch {0}.', d.headRef), restore)) === restore) {
+					await repo.run(['branch', local.shortName, d.headSha], { log: true });
+					await repo.run(['push', h.target.remote, `${d.headSha}:refs/heads/${d.headRef}`], { log: true });
+				}
+			},
 			openCommit: (p: { number: number; sha: string }) => this.openCommit(p.number, p.sha),
 			create: () => vscode.commands.executeCommand('changeline.pullRequests.create', this.repo),
 			setToken: async () => {
@@ -346,6 +372,16 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 	}
 
 	/** Diff of all files of a request, with review comments shown and addable in the diff viewer. */
+	/** The files one commit of a request changes, for "Changes from" in the Files tab (fetches the request when needed). */
+	async commitFiles(n: number, sha: string): Promise<FileChange[]> {
+		const repo = this.repo!;
+		if (!(await repo.revParse(sha))) {
+			await fetchPullRequest(repo, await this.hosting(), n);
+		}
+		const c = await repo.getCommit(sha);
+		return repo.getCommitFiles(c.hash, c.parents);
+	}
+
 	private async openFiles(n: number, path: string): Promise<void> {
 		const { targets, files } = await this.reviewTargets(n);
 		const index = Math.max(0, files.findIndex((f) => f.path === path));

@@ -383,6 +383,7 @@ test('merge requests: list, fetch the head and add a review line comment (GitLab
 		assert.deepEqual(list.map((m) => m.title), ['Shout three']);
 		const { targets } = await api._test.pullRequests.reviewTargets(1);
 		assert.equal(targets.length, 1);
+		assert.deepEqual((await api._test.pullRequests.commitFiles(1, head)).map((f) => f.path), ['a.txt'], 'files of one commit of the request');
 		const t = targets[0];
 		assert.equal(t.review?.comments.length, 1);
 		assert.equal(t.review?.comments[0].line, 3);

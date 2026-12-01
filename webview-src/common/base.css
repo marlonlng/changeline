@@ -564,3 +564,13 @@ body.vscode-high-contrast-light {
 ::-webkit-scrollbar-corner {
 	background: transparent;
 }
+
+.jg-file-tree .file-badge {
+	margin-left: auto;
+	padding: 0 6px;
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	color: var(--vscode-descriptionForeground);
+	font-size: 0.9em;
+}

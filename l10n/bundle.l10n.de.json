@@ -1419,5 +1419,14 @@
 	"Review Mode is on for {0}: changes against the base of the request are marked. Click to turn it off.": "Review-Modus ist für {0} an: Änderungen gegenüber der Basis des Requests sind markiert. Klicken zum Ausschalten.",
 	"Review Mode is off. Click to mark the changes of {0}.": "Review-Modus ist aus. Klicken, um die Änderungen von {0} zu markieren.",
 	"Before the request": "Vor dem Request",
-	"Added by the request": "Durch den Request hinzugefügt"
+	"Added by the request": "Durch den Request hinzugefügt",
+	"Delete the branch {0} on {1} and locally?": "Den Branch {0} auf {1} und lokal löschen?",
+	"Delete the source branch {0} on the remote and locally": "Den Quell-Branch {0} auf dem Remote und lokal löschen",
+	"Changes from": "Änderungen aus",
+	"All commits": "Alle Commits",
+	"Previous Commit": "Vorheriger Commit",
+	"Next Commit": "Nächster Commit",
+	"Review comments": "Review-Kommentare",
+	"Least commented": "Am wenigsten kommentiert",
+	"Least recently updated": "Am längsten nicht aktualisiert"
 }

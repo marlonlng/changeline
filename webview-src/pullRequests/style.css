@@ -457,3 +457,15 @@ body {
 	gap: 6px;
 	margin-top: 4px;
 }
+
+.changes-from {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 8px;
+}
+
+.changes-from select {
+	min-width: 0;
+	flex: 1;
+}

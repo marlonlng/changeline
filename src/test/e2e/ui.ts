@@ -1131,7 +1131,7 @@ test('pull requests panel (GitLab API mock): list, state and text filters, detai
 		source_branch: `feature/${iid}`, target_branch: 'main', sha: 'abc', labels: ['backend'], description: 'Refuses logins after **five failures**.',
 		diff_refs: { base_sha: 'b', start_sha: 'b', head_sha: 'abc' }, reviewers: [{ username: 'anna' }], merge_status: 'can_be_merged', head_pipeline: { status: 'success' },
 	});
-	const all = [mr(12, 'Add rate limiting', 'opened', 'marlon'), mr(11, 'Translate templates', 'opened', 'lea'), mr(9, 'Fix rounding', 'merged', 'jonas')];
+	const all = [mr(12, 'Add rate limiting', 'opened', 'marlon'), { ...mr(11, 'Translate templates', 'opened', 'lea'), updated_at: '2026-10-20T09:00:00Z' }, mr(9, 'Fix rounding', 'merged', 'jonas')];
 	const posted: { path: string; body: any; method?: string }[] = [];
 	const server = http.createServer((req, res) => {
 		let raw = '';
@@ -1192,6 +1192,11 @@ test('pull requests panel (GitLab API mock): list, state and text filters, detai
 		await v.click('button[title="Only my pull requests"]');
 		await v.waitFor(`document.querySelectorAll('.pr-item').length === 1 && document.querySelector('.pr-item').textContent.includes('marlon')`, 'only mine');
 		await v.click('button[title="Only my pull requests"]');
+		await v.click('button[title="Sort"]');
+		await v.clickText('.jg-menu .item', 'Least recently updated');
+		await v.waitFor(`[...document.querySelectorAll('.pr-item .pr-title')].map((e) => e.textContent.trim()).join('|') === '!11 Translate templates|!12 Add rate limiting'`, 'least recently updated first');
+		await v.click('button[title="Sort"]');
+		await v.clickText('.jg-menu .item', 'Recently updated');
 
 		await v.clickText('.pr-item', 'Add rate limiting');
 		await v.waitFor(`!!document.querySelector('.pr-details .overview strong')`, 'markdown description');
