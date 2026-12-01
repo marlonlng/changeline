@@ -433,3 +433,27 @@ body {
 	overflow: auto;
 	background: var(--vscode-editorWidget-background);
 }
+
+.own-actions {
+	margin-left: auto;
+	display: inline-flex;
+	gap: 4px;
+}
+
+.comment-editor textarea {
+	width: 100%;
+	box-sizing: border-box;
+	resize: vertical;
+	font: inherit;
+	color: var(--vscode-input-foreground);
+	background: var(--vscode-input-background);
+	border: 1px solid var(--vscode-input-border, transparent);
+	padding: 4px 6px;
+}
+
+.comment-editor .composer-buttons {
+	display: flex;
+	justify-content: flex-end;
+	gap: 6px;
+	margin-top: 4px;
+}

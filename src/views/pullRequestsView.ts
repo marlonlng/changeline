@@ -66,11 +66,15 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 		const repo = this.repo;
 		const branch = repo?.state.branch ?? '';
 		if (repo && merged.state === 'open' && (branch === merged.headRef || branch.startsWith(`pr/${n}-`))) {
+			if (!this.me) {
+				this.me = await h.provider.currentUser().then((u) => u.login, () => '');
+			}
 			this.editorComments.show({
 				n,
 				repo,
 				details: merged,
 				provider: h.provider,
+				me: this.me || undefined,
 				pending: () => this.pending(n),
 				addPending: (c) => this.setPending(n, [...this.pending(n), c]),
 				reload: async () => {
@@ -225,6 +229,22 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 				const item = (this.details.get(p.number) ?? (await this.loadDetails(p.number))).timeline.find((x) => x.id === p.id);
 				if (item) {
 					await h.provider.react(p.number, item, p.reaction);
+				}
+			},
+			editComment: async (p: { number: number; id: string; body: string }) => {
+				const h = await this.hosting();
+				const item = (this.details.get(p.number) ?? (await this.loadDetails(p.number))).timeline.find((x) => x.id === p.id);
+				if (item) {
+					await h.provider.editComment(p.number, item, p.body);
+					this.details.delete(p.number);
+				}
+			},
+			deleteComment: async (p: { number: number; id: string }) => {
+				const h = await this.hosting();
+				const item = (this.details.get(p.number) ?? (await this.loadDetails(p.number))).timeline.find((x) => x.id === p.id);
+				if (item && (await vscode.window.showWarningMessage(vscode.l10n.t('Delete this comment?'), { modal: true }, vscode.l10n.t('Delete'))) === vscode.l10n.t('Delete')) {
+					await h.provider.deleteComment(p.number, item);
+					this.details.delete(p.number);
 				}
 			},
 			mentionCandidates: async () => {

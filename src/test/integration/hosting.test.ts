@@ -352,3 +352,27 @@ test('GitHub account calls: create repository, gist and list repositories', asyn
 	assert.equal(list[0].fullName, 'me/site');
 	assert.match(calls.at(-1)!.path, /affiliation=owner/);
 });
+
+test('GitHub and GitLab: edit and delete own comments', async () => {
+	const gh = new GitHubProvider(base, 'https://github.com/acme/site', 'acme', 'site', async () => 'tok', fetcher);
+	routes['PATCH /repos/acme/site/issues/comments/5'] = () => ({});
+	routes['PATCH /repos/acme/site/pulls/comments/77'] = () => ({});
+	routes['PUT /repos/acme/site/pulls/21/reviews/9'] = () => ({});
+	routes['DELETE /repos/acme/site/pulls/comments/77'] = () => ({});
+	await gh.editComment(21, { id: 'c5', kind: 'comment', createdAt: '' }, 'edited');
+	assert.deepEqual([calls.at(-1)!.method, calls.at(-1)!.path, calls.at(-1)!.body], ['PATCH', '/repos/acme/site/issues/comments/5', { body: 'edited' }]);
+	await gh.editComment(21, { id: '77', kind: 'reviewComment', createdAt: '' }, 'line edited');
+	assert.equal(calls.at(-1)!.path, '/repos/acme/site/pulls/comments/77');
+	await gh.editComment(21, { id: 'r9', kind: 'review', createdAt: '' }, 'review text');
+	assert.deepEqual([calls.at(-1)!.method, calls.at(-1)!.path], ['PUT', '/repos/acme/site/pulls/21/reviews/9']);
+	await gh.deleteComment(21, { id: '77', kind: 'reviewComment', createdAt: '' });
+	assert.deepEqual([calls.at(-1)!.method, calls.at(-1)!.path], ['DELETE', '/repos/acme/site/pulls/comments/77']);
+
+	const gl = new GitLabProvider(base, 'https://gitlab.com/group/project', 'group/project', async () => 'gltok', fetcher);
+	routes['PUT /projects/group%2Fproject/merge_requests/3/notes/41'] = () => ({});
+	routes['DELETE /projects/group%2Fproject/merge_requests/3/notes/41'] = () => ({});
+	await gl.editComment(3, { id: '41', kind: 'comment', createdAt: '' }, 'note edited');
+	assert.deepEqual([calls.at(-1)!.method, calls.at(-1)!.body], ['PUT', { body: 'note edited' }]);
+	await gl.deleteComment(3, { id: '41', kind: 'comment', createdAt: '' });
+	assert.equal(calls.at(-1)!.method, 'DELETE');
+});

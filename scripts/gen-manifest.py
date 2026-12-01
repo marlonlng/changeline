@@ -245,6 +245,10 @@ cmd('changeline.annotate.options', 'Annotation Options...', 'settings-gear')
 cmd('changeline.pr.addComment', 'Add Single Comment')
 cmd('changeline.pr.startReview', 'Start Review')
 cmd('changeline.pr.resolveThread', 'Resolve', 'check')
+cmd('changeline.pr.editComment', 'Edit Comment', 'edit')
+cmd('changeline.pr.saveComment', 'Save', 'check')
+cmd('changeline.pr.cancelEditComment', 'Cancel', 'close')
+cmd('changeline.pr.deleteComment', 'Delete Comment', 'trash')
 cmd('changeline.pr.unresolveThread', 'Unresolve', 'discard')
 cmd('changeline.lineStatus.rollback', 'Rollback Lines', 'discard')
 cmd('changeline.lineStatus.showDiff', 'Show Diff', 'diff')
@@ -515,6 +519,14 @@ PR = "commentController == changeline.pr"
 menus['comments/commentThread/context'] = [
     O(command='changeline.pr.startReview', when=f'{PR} && commentThreadIsEmpty', group='inline@1'),
     O(command='changeline.pr.addComment', when=PR, group='inline@2'),
+]
+menus['comments/comment/title'] = [
+    O(command='changeline.pr.editComment', when=f"{PR} && comment == changeline-own", group='inline@1'),
+    O(command='changeline.pr.deleteComment', when=f"{PR} && comment == changeline-own", group='inline@2'),
+]
+menus['comments/comment/context'] = [
+    O(command='changeline.pr.cancelEditComment', when=PR, group='inline@1'),
+    O(command='changeline.pr.saveComment', when=PR, group='inline@2'),
 ]
 menus['comments/commentThread/title'] = [
     O(command='changeline.pr.resolveThread', when=f"{PR} && commentThread == changeline-unresolved", group='inline@1'),

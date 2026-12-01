@@ -112,6 +112,14 @@ export class GitLabProvider implements HostingProvider {
 		await this.call(`${this.base}/merge_requests/${n}/notes/${comment.id}/award_emoji`, 'POST', { name });
 	}
 
+	async editComment(n: number, comment: PrTimelineItem, body: string): Promise<void> {
+		await this.call(`${this.base}/merge_requests/${n}/notes/${comment.id}`, 'PUT', { body });
+	}
+
+	async deleteComment(n: number, comment: PrTimelineItem): Promise<void> {
+		await this.call(`${this.base}/merge_requests/${n}/notes/${comment.id}`, 'DELETE');
+	}
+
 	async protectedBranches(): Promise<string[]> {
 		return (await this.call<any[]>(`${this.base}/protected_branches?per_page=100`)).map((b) => String(b.name));
 	}

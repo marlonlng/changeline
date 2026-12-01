@@ -1414,6 +1414,30 @@
 				"icon": "$(check)"
 			},
 			{
+				"command": "changeline.pr.editComment",
+				"title": "%command.pr.editComment%",
+				"category": "Changeline",
+				"icon": "$(edit)"
+			},
+			{
+				"command": "changeline.pr.saveComment",
+				"title": "%command.pr.saveComment%",
+				"category": "Changeline",
+				"icon": "$(check)"
+			},
+			{
+				"command": "changeline.pr.cancelEditComment",
+				"title": "%command.pr.cancelEditComment%",
+				"category": "Changeline",
+				"icon": "$(close)"
+			},
+			{
+				"command": "changeline.pr.deleteComment",
+				"title": "%command.pr.deleteComment%",
+				"category": "Changeline",
+				"icon": "$(trash)"
+			},
+			{
 				"command": "changeline.pr.unresolveThread",
 				"title": "%command.pr.unresolveThread%",
 				"category": "Changeline",
@@ -2004,6 +2028,22 @@
 				},
 				{
 					"command": "changeline.pr.resolveThread",
+					"when": "false"
+				},
+				{
+					"command": "changeline.pr.editComment",
+					"when": "false"
+				},
+				{
+					"command": "changeline.pr.saveComment",
+					"when": "false"
+				},
+				{
+					"command": "changeline.pr.cancelEditComment",
+					"when": "false"
+				},
+				{
+					"command": "changeline.pr.deleteComment",
 					"when": "false"
 				},
 				{
@@ -3194,6 +3234,30 @@
 				},
 				{
 					"command": "changeline.pr.addComment",
+					"when": "commentController == changeline.pr",
+					"group": "inline@2"
+				}
+			],
+			"comments/comment/title": [
+				{
+					"command": "changeline.pr.editComment",
+					"when": "commentController == changeline.pr && comment == changeline-own",
+					"group": "inline@1"
+				},
+				{
+					"command": "changeline.pr.deleteComment",
+					"when": "commentController == changeline.pr && comment == changeline-own",
+					"group": "inline@2"
+				}
+			],
+			"comments/comment/context": [
+				{
+					"command": "changeline.pr.cancelEditComment",
+					"when": "commentController == changeline.pr",
+					"group": "inline@1"
+				},
+				{
+					"command": "changeline.pr.saveComment",
 					"when": "commentController == changeline.pr",
 					"group": "inline@2"
 				}

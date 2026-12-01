@@ -10,6 +10,14 @@ export interface PrEditorReview {
 	pending: () => LineCommentParams[];
 	addPending: (c: LineCommentParams) => Promise<void>;
 	reload: () => Promise<void>;
+	/** Login of the signed in user: own comments can be edited and deleted. */
+	me?: string;
+}
+
+/** A review comment shown in the editor, with the timeline item it stands for. */
+export interface PrEditorComment extends vscode.Comment {
+	item?: PrTimelineItem;
+	thread?: vscode.CommentThread;
 }
 
 /**
@@ -39,7 +47,8 @@ export class PrEditorComments implements vscode.Disposable {
 		}
 		for (const [id, items] of byThread) {
 			const first = items[0];
-			const thread = controller.createCommentThread(this.uri(first.path!), this.lineRange(first.line!), items.map((c) => this.comment(c.author?.login ?? '', c.body ?? '', c.createdAt)));
+			const thread = controller.createCommentThread(this.uri(first.path!), this.lineRange(first.line!), []);
+			thread.comments = items.map((c) => ({ ...this.comment(c.author?.login ?? '', c.body ?? '', c.createdAt), item: c, thread, contextValue: review.me && c.author?.login === review.me ? 'changeline-own' : undefined }));
 			thread.canReply = true;
 			thread.contextValue = first.resolved ? 'changeline-resolved' : first.resolved === false ? 'changeline-unresolved' : 'changeline-thread';
 			if (first.resolved !== undefined) {
@@ -82,6 +91,38 @@ export class PrEditorComments implements vscode.Disposable {
 			reply.thread.dispose();
 		}
 		await r.reload();
+	}
+
+	/** Edit of an own comment in the editor: switches it to editing mode, Save posts the new text. */
+	startEdit(comment: PrEditorComment): void {
+		const thread = comment.thread;
+		if (thread) {
+			thread.comments = thread.comments.map((c) => ((c as PrEditorComment).item?.id === comment.item?.id ? { ...c, mode: vscode.CommentMode.Editing } : c));
+		}
+	}
+
+	cancelEdit(comment: PrEditorComment): void {
+		const thread = comment.thread;
+		if (thread) {
+			thread.comments = thread.comments.map((c) => ((c as PrEditorComment).item?.id === comment.item?.id ? { ...c, body: new vscode.MarkdownString(comment.item?.body ?? ''), mode: vscode.CommentMode.Preview } : c));
+		}
+	}
+
+	async saveEdit(comment: PrEditorComment): Promise<void> {
+		const r = this.review;
+		const text = typeof comment.body === 'string' ? comment.body : comment.body.value;
+		if (r && comment.item && text.trim()) {
+			await r.provider.editComment(r.n, comment.item, text);
+			await r.reload();
+		}
+	}
+
+	async delete(comment: PrEditorComment): Promise<void> {
+		const r = this.review;
+		if (r && comment.item && (await vscode.window.showWarningMessage(vscode.l10n.t('Delete this comment?'), { modal: true }, vscode.l10n.t('Delete'))) === vscode.l10n.t('Delete')) {
+			await r.provider.deleteComment(r.n, comment.item);
+			await r.reload();
+		}
 	}
 
 	async resolve(thread: vscode.CommentThread, resolved: boolean): Promise<void> {

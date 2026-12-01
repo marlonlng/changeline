@@ -1411,5 +1411,8 @@
 	"Choose the remote": "Remote auswählen",
 	"A remote with this name already exists.": "Es gibt bereits ein Remote mit diesem Namen.",
 	"Remote URL test failed: {0} cannot be reached. Define the remote anyway?": "Test der Remote-URL fehlgeschlagen: {0} ist nicht erreichbar. Remote trotzdem definieren?",
-	"Define Anyway": "Trotzdem definieren"
+	"Define Anyway": "Trotzdem definieren",
+	"Delete this comment?": "Diesen Kommentar löschen?",
+	"Edit Comment": "Kommentar bearbeiten",
+	"Delete Comment": "Kommentar löschen"
 }

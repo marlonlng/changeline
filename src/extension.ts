@@ -39,6 +39,7 @@ import { createPullRequest, PullRequestsView } from './views/pullRequestsView';
 import { ScmIntegration } from './views/scmProvider';
 import { BranchWorkspace } from './branchWorkspace';
 import { RevisionTreeView } from './views/revisionTreeView';
+import type { PrEditorComment } from './views/prEditorComments';
 import { WorktreesView } from './views/worktreesView';
 import { ShelfView } from './views/shelfView';
 import { StashView } from './views/stashView';
@@ -207,6 +208,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	ctx.register('changeline.pr.addComment', (reply: vscode.CommentReply) => pullRequests.editorComments.submit(reply, 'single'));
 	ctx.register('changeline.pr.startReview', (reply: vscode.CommentReply) => pullRequests.editorComments.submit(reply, 'review'));
 	ctx.register('changeline.pr.resolveThread', (thread: vscode.CommentThread) => pullRequests.editorComments.resolve(thread, true));
+	ctx.register('changeline.pr.editComment', (comment: PrEditorComment) => pullRequests.editorComments.startEdit(comment));
+	ctx.register('changeline.pr.saveComment', (comment: PrEditorComment) => pullRequests.editorComments.saveEdit(comment));
+	ctx.register('changeline.pr.cancelEditComment', (comment: PrEditorComment) => pullRequests.editorComments.cancelEdit(comment));
+	ctx.register('changeline.pr.deleteComment', (comment: PrEditorComment) => pullRequests.editorComments.delete(comment));
 	ctx.register('changeline.pr.unresolveThread', (thread: vscode.CommentThread) => pullRequests.editorComments.resolve(thread, false));
 	ctx.register('changeline.hosting.signOut', async () => {
 		const { resolveRepo } = await import('./commands/common');

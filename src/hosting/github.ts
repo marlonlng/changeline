@@ -131,6 +131,20 @@ export class GitHubProvider implements HostingProvider {
 		await this.call(`${this.base}/${kind}/${comment.id.replace(/^c/, '')}/reactions`, 'POST', { content: reaction });
 	}
 
+	async editComment(n: number, comment: PrTimelineItem, body: string): Promise<void> {
+		if (comment.kind === 'review') {
+			await this.call(`${this.base}/pulls/${n}/reviews/${comment.id.replace(/^r/, '')}`, 'PUT', { body });
+			return;
+		}
+		const kind = comment.kind === 'reviewComment' ? 'pulls/comments' : 'issues/comments';
+		await this.call(`${this.base}/${kind}/${comment.id.replace(/^c/, '')}`, 'PATCH', { body });
+	}
+
+	async deleteComment(_n: number, comment: PrTimelineItem): Promise<void> {
+		const kind = comment.kind === 'reviewComment' ? 'pulls/comments' : 'issues/comments';
+		await this.call(`${this.base}/${kind}/${comment.id.replace(/^c/, '')}`, 'DELETE');
+	}
+
 	async protectedBranches(): Promise<string[]> {
 		return (await this.call<any[]>(`${this.base}/branches?protected=true&per_page=100`)).map((b) => String(b.name));
 	}

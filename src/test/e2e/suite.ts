@@ -1035,8 +1035,10 @@ test('review comments in the editor: threads, review comment, reply, resolve', a
 	const provider = {
 		lineComment: async (_n: number, p: { body: string; inReplyTo?: string }) => void calls.push(`comment:${p.body}:${p.inReplyTo ?? ''}`),
 		resolveThread: async (_n: number, thread: string, resolved: boolean) => void calls.push(`resolve:${thread}:${resolved}`),
+		editComment: async (_n: number, c: { id: string }, body: string) => void calls.push(`edit:${c.id}:${body}`),
+		deleteComment: async (_n: number, c: { id: string }) => void calls.push(`delete:${c.id}`),
 	} as any;
-	const review = { n: 5, repo, details, provider, pending: () => pending as any, addPending: async (c: any) => void (pending = [...pending, c]), reload: async () => editor.show(review) };
+	const review = { n: 5, repo, details, provider, me: 'max', pending: () => pending as any, addPending: async (c: any) => void (pending = [...pending, c]), reload: async () => editor.show(review) };
 	try {
 		editor.show(review);
 		const threads = (editor as any).threads as vscode.CommentThread[];
@@ -1051,6 +1053,21 @@ test('review comments in the editor: threads, review comment, reply, resolve', a
 		assert.equal(((editor as any).threads as vscode.CommentThread[]).filter((t) => t.contextValue === 'changeline-pending').length, 1);
 		await editor.resolve(((editor as any).threads as vscode.CommentThread[])[0], true);
 		assert.equal(calls.at(-1), 'resolve:t1:true');
+
+		const thread = ((editor as any).threads as vscode.CommentThread[])[0];
+		assert.deepEqual(thread.comments.map((c) => c.contextValue), [undefined, 'changeline-own'], 'own comments can be edited and deleted');
+		const own = thread.comments[1] as any;
+		editor.startEdit(own);
+		assert.equal(thread.comments[1].mode, vscode.CommentMode.Editing);
+		await editor.saveEdit({ ...thread.comments[1], body: 'Answer, edited' } as any);
+		assert.equal(calls.at(-1), 'edit:2:Answer, edited');
+		const restore = stubWindow({ warning: (_m, items) => items.find((i) => i === 'Delete') });
+		try {
+			await editor.delete(((editor as any).threads as vscode.CommentThread[])[0].comments[1] as any);
+		} finally {
+			restore();
+		}
+		assert.equal(calls.at(-1), 'delete:2');
 	} finally {
 		editor.dispose();
 	}

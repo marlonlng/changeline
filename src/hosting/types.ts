@@ -126,6 +126,10 @@ export interface HostingProvider {
 	revokeApproval(n: number): Promise<void>;
 	/** Adds a reaction (emoji name like "+1", "heart") to a comment of the timeline. */
 	react(n: number, comment: PrTimelineItem, reaction: string): Promise<void>;
+	/** Changes the text of an own comment (timeline comment, review comment or the text of a review). */
+	editComment(n: number, comment: PrTimelineItem, body: string): Promise<void>;
+	/** Deletes an own comment or review comment. */
+	deleteComment(n: number, comment: PrTimelineItem): Promise<void>;
 	/** CI status of a commit (GitHub checks and statuses, GitLab pipelines), shown in the commit details of the log. */
 	commitChecks(sha: string): Promise<{ state: 'success' | 'failure' | 'pending' | 'none'; total?: number; url?: string }>;
 	list(state: PrState | 'all', page?: number): Promise<PullRequest[]>;

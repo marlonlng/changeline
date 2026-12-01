@@ -409,5 +409,9 @@
 	"command.worktree.refresh": "Aktualisieren",
 	"view.worktrees": "Worktrees",
 	"view.worktrees.contextualTitle": "Git",
-	"config.update.showUpdateInfo": "Die Commits eines Update Project sofort öffnen, statt sie in einer Benachrichtigung anzubieten (*Automatically open the 'Update info' tab*)."
+	"config.update.showUpdateInfo": "Die Commits eines Update Project sofort öffnen, statt sie in einer Benachrichtigung anzubieten (*Automatically open the 'Update info' tab*).",
+	"command.pr.editComment": "Kommentar bearbeiten",
+	"command.pr.saveComment": "Speichern",
+	"command.pr.cancelEditComment": "Abbrechen",
+	"command.pr.deleteComment": "Kommentar löschen"
 }

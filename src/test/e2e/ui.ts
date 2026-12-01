@@ -1132,7 +1132,7 @@ test('pull requests panel (GitLab API mock): list, state and text filters, detai
 		diff_refs: { base_sha: 'b', start_sha: 'b', head_sha: 'abc' }, reviewers: [{ username: 'anna' }], merge_status: 'can_be_merged', head_pipeline: { status: 'success' },
 	});
 	const all = [mr(12, 'Add rate limiting', 'opened', 'marlon'), mr(11, 'Translate templates', 'opened', 'lea'), mr(9, 'Fix rounding', 'merged', 'jonas')];
-	const posted: { path: string; body: any }[] = [];
+	const posted: { path: string; body: any; method?: string }[] = [];
 	const server = http.createServer((req, res) => {
 		let raw = '';
 		req.on('data', (d) => (raw += d));
@@ -1143,8 +1143,8 @@ test('pull requests panel (GitLab API mock): list, state and text filters, detai
 				res.writeHead(200, { 'Content-Type': 'application/json' });
 				res.end(JSON.stringify(o));
 			};
-			if (req.method === 'POST') {
-				posted.push({ path: p, body: raw ? JSON.parse(raw) : undefined });
+			if (req.method !== 'GET') {
+				posted.push({ path: p, body: raw ? JSON.parse(raw) : undefined, method: req.method });
 				return json({});
 			}
 			const state = url.searchParams.get('state');
@@ -1153,7 +1153,10 @@ test('pull requests panel (GitLab API mock): list, state and text filters, detai
 				'/merge_requests/12': all[0],
 				'/merge_requests/12/commits': [{ id: 'abc1234', message: 'Add RateLimiter service', author_name: 'Marlon', created_at: '2026-10-19T09:00:00Z' }],
 				'/merge_requests/12/changes': { changes: [{ new_path: 'Classes/RateLimiter.php', old_path: 'Classes/RateLimiter.php', new_file: true, diff: '+<?php\n' }] },
-				'/merge_requests/12/notes': [{ id: 1, author: { username: 'anna' }, created_at: '2026-10-20T10:00:00Z', body: 'Could the limit be configurable?' }],
+				'/merge_requests/12/notes': [
+					{ id: 1, author: { username: 'anna' }, created_at: '2026-10-20T10:00:00Z', body: 'Could the limit be configurable?' },
+					{ id: 2, author: { username: 'marlon' }, created_at: '2026-10-20T11:00:00Z', body: 'My own note' },
+				],
 				'/merge_requests/12/approvals': { approved_by: [{ user: { username: 'anna' } }] },
 				'/merge_requests/12/discussions': [],
 				'/user': { username: 'marlon' },
@@ -1212,6 +1215,29 @@ test('pull requests panel (GitLab API mock): list, state and text filters, detai
 		await v.waitFor(`[...document.querySelectorAll('.composer-buttons .jg-btn')].some((b) => b.textContent.includes('Approve') && !b.disabled)`, 'approve enabled after the comment');
 		await v.clickText('.composer-buttons .jg-btn', 'Approve');
 		await waitFor(() => posted.some((x) => x.path === '/merge_requests/12/approve'), 'approved');
+
+		await v.waitFor(`document.querySelectorAll('.own-actions button[title="Edit Comment"]').length === 1`, 'only the own comment can be edited');
+		await v.click('.own-actions button[title="Edit Comment"]');
+		await v.waitFor(`document.querySelector('.comment-editor textarea')?.value === 'My own note'`, 'comment in the editor');
+		await v.type('.comment-editor textarea', 'My own note, edited');
+		await v.waitFor(`document.querySelector('.comment-editor .jg-btn.primary')?.disabled === false`, 'Save enabled');
+		await v.clickText('.comment-editor .jg-btn.primary', 'Save');
+		try {
+			await waitFor(() => posted.some((x) => x.method === 'PUT' && x.path === '/merge_requests/12/notes/2' && x.body?.body === 'My own note, edited'), 'comment edited on the server');
+		} catch (e) {
+			const state = await v.eval(`JSON.stringify({ err: document.querySelector('.jg-error, .error')?.textContent, editor: !!document.querySelector('.comment-editor'), val: document.querySelector('.comment-editor textarea')?.value, btn: document.querySelector('.comment-editor .jg-btn.primary')?.disabled })`);
+			throw new Error(`${(e as Error).message} ${state} ${JSON.stringify(posted.slice(-3))}`);
+		}
+		const stub = vscode.window as any;
+		const warn = stub.showWarningMessage;
+		stub.showWarningMessage = async (_m: string, _o: unknown, ...items: string[]) => items.find((i) => i === 'Delete');
+		try {
+			await v.waitFor(`!!document.querySelector('.own-actions button[title="Delete Comment"]') && !document.querySelector('.comment-editor')`, 'delete button back');
+			await v.click('.own-actions button[title="Delete Comment"]');
+			await waitFor(() => posted.some((x) => x.method === 'DELETE' && x.path === '/merge_requests/12/notes/2'), 'comment deleted on the server');
+		} finally {
+			stub.showWarningMessage = warn;
+		}
 
 		await vscode.commands.executeCommand('changeline.showLogInNewTab', { repo: repo().root, branches: ['main'] });
 		const log = await webview('Log: main');

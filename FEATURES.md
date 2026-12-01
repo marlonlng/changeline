@@ -113,7 +113,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | --- | --- | --- |
 | Pull / merge request list (filters: state, search, mine, author, label, assignee, reviewer, assigned to me, review requested, review state; sort; marks for unseen updates; Load More; context menu with Open in Browser, Copy URL, Checkout, Open in Worktree, Show Branch in Git Log) and details (description, reviewers, checks, timeline with reactions, commits, files) | Panel *Pull Requests* | M, L, E, V, S 10, H |
 | Checkout, Open in Worktree, merge (merge / squash / rebase) with Delete Branch afterwards, close / reopen | PR details, list | M |
-| Review: approve, Revoke Approval, request changes, comment (with @-mention completion), reactions; pending review with Start Review / Add Review Comment, Submit Review, Discard | PR details, diff viewer | M, E (pending review and submit), V (comment, approve) |
+| Review: approve, Revoke Approval, request changes, comment (with @-mention completion), edit and delete own comments (timeline and editor threads), reactions; pending review with Start Review / Add Review Comment, Submit Review, Discard | PR details, diff viewer | M, E (pending review and submit, edit / delete in the editor), V (comment, approve, edit / delete) |
 | Review comments in the diff, line comments (one line or a range: shift-click a line number; a selection in the editor) and replies, previous / next comment, Resolve / Unresolve threads (resolved threads collapsed), Apply Suggestion | Diff viewer of PR files, editor | M, E, H |
 | Edit title, description, reviewers, assignees and labels; Ready for Review | PR details | M, V |
 | Viewed checkbox per changed file | Files tab | M, V |

@@ -161,6 +161,7 @@ function App() {
 		}
 	};
 	const [me, setMe] = useState<string | undefined>();
+	const [editingComment, setEditingComment] = useState<{ id: string; text: string } | null>(null);
 	const [list, setList] = useState<PullRequest[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | undefined>();
@@ -604,8 +605,48 @@ function App() {
 																{t('Show in diff')}
 															</a>
 														)}
+														{me && timelineItem.author?.login === me && (timelineItem.kind === 'comment' || timelineItem.kind === 'reviewComment' || (timelineItem.kind === 'review' && !!timelineItem.body)) && editingComment?.id !== timelineItem.id && (
+															<span class="own-actions">
+																<button class="jg-link" title={t('Edit Comment')} onClick={() => setEditingComment({ id: timelineItem.id, text: timelineItem.body ?? '' })}>
+																	<Icon name="edit" />
+																</button>
+																{timelineItem.kind !== 'review' && (
+																	<button class="jg-link" title={t('Delete Comment')} onClick={() => act('deleteComment', { number: details.number, id: timelineItem.id })}>
+																		<Icon name="trash" />
+																	</button>
+																)}
+															</span>
+														)}
 													</div>
-													{timelineItem.kind === 'commit' ? <div class="tl-commit">{(timelineItem.body ?? '').split('\n')[0]}</div> : timelineItem.body ? <Markdown text={timelineItem.body} /> : null}
+													{editingComment?.id === timelineItem.id ? (
+														<div class="comment-editor">
+															<textarea
+																rows={4}
+																value={editingComment.text}
+																onInput={(e) => setEditingComment({ id: timelineItem.id, text: (e.target as HTMLTextAreaElement).value })}
+																onKeyDown={(e) => {
+																	if (e.key === 'Escape') {
+																		setEditingComment(null);
+																	} else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && editingComment.text.trim()) {
+																		e.preventDefault();
+																		void act('editComment', { number: details.number, id: timelineItem.id, body: editingComment.text }).then(() => setEditingComment(null));
+																	}
+																}}
+															/>
+															<div class="composer-buttons">
+																<button class="jg-btn" onClick={() => setEditingComment(null)}>
+																	{t('Cancel')}
+																</button>
+																<button class="jg-btn primary" disabled={busy || !editingComment.text.trim()} onClick={() => act('editComment', { number: details.number, id: timelineItem.id, body: editingComment.text }).then(() => setEditingComment(null))}>
+																	{t('Save')}
+																</button>
+															</div>
+														</div>
+													) : timelineItem.kind === 'commit' ? (
+														<div class="tl-commit">{(timelineItem.body ?? '').split('\n')[0]}</div>
+													) : timelineItem.body ? (
+														<Markdown text={timelineItem.body} />
+													) : null}
 													{timelineItem.diffHunk && <pre class="hunk">{timelineItem.diffHunk.split('\n').slice(-4).join('\n')}</pre>}
 													{(timelineItem.kind === 'comment' || timelineItem.kind === 'reviewComment') && (
 														<div class="reactions">
