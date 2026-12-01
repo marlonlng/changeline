@@ -187,7 +187,7 @@ export class PushPanel extends WebviewPanelBase {
 	}
 }
 
-function matchBranch(pattern: string, name: string): boolean {
+export function matchBranch(pattern: string, name: string): boolean {
 	const re = new RegExp('^' + pattern.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
 	return re.test(name);
 }

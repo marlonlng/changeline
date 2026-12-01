@@ -224,7 +224,7 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		const sel = await selectedCommits(arg);
 		if (sel) {
 			const patch = await sel.repo.formatPatch([...sel.commits].reverse().map((c) => c.hash));
-			await savePatch(patch, sel.commits.length === 1 ? `${shortHash(sel.commits[0].hash)}.patch` : 'commits.patch');
+			await savePatch(patch, sel.commits.length === 1 ? `${shortHash(sel.commits[0].hash)}.patch` : 'commits.patch', sel.repo.root);
 		}
 	});
 	ctx.register('changeline.log.cherryPick', async (arg?: LogArg) => {

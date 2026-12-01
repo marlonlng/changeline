@@ -31,10 +31,15 @@ export function statusColor(status: ChangeStatus): vscode.ThemeColor | undefined
 	}
 }
 
+function badgeOf(status: ChangeStatus): string {
+	return status === '!' ? 'I' : status === '?' ? 'U' : status === 'U' ? '!' : status;
+}
+
 export class StatusDecorationProvider implements vscode.FileDecorationProvider, vscode.Disposable {
 	private readonly onDidChangeEmitter = new vscode.EventEmitter<vscode.Uri | vscode.Uri[] | undefined>();
 	readonly onDidChangeFileDecorations = this.onDidChangeEmitter.event;
 	private explorerStatus = new Map<string, { status: ChangeStatus; path: string }>();
+	private inactive = new Map<string, { path: string; list: string }>();
 	private subscriptions: vscode.Disposable[] = [];
 
 	constructor() {
@@ -42,19 +47,35 @@ export class StatusDecorationProvider implements vscode.FileDecorationProvider, 
 		this.subscriptions.push(
 			s.repos.onDidChangeState(() => this.updateExplorer()),
 			s.repos.onDidChangeRepositories(() => this.updateExplorer()),
+			s.changelists.onDidChange(() => this.updateExplorer()),
 			vscode.workspace.onDidChangeConfiguration((e) => {
-				if (e.affectsConfiguration('changeline.decorations.explorer')) {
-					this.updateExplorer();
+				if (e.affectsConfiguration('changeline.decorations') || e.affectsConfiguration('changeline.changelists')) {
+					this.updateExplorer(true);
 				}
 			}),
 		);
 		this.updateExplorer();
 	}
 
-	private updateExplorer(): void {
+	private updateExplorer(all = false): void {
 		const previous = this.explorerStatus;
 		const next = new Map<string, { status: ChangeStatus; path: string }>();
 		const put = (p: string, status: ChangeStatus) => next.set(pathKey(p), { status, path: p });
+		const previousInactive = this.inactive;
+		const inactive = new Map<string, { path: string; list: string }>();
+		const cl = services().changelists;
+		if (config('changelists.highlightInactive', false) && !config('commit.useStagingArea', false)) {
+			for (const repo of services().repos.repositories) {
+				for (const c of repo.state.changes) {
+					const abs = repo.absolutePath(c.path);
+					const list = cl.listOf(abs);
+					if (list.id !== cl.active.id) {
+						inactive.set(pathKey(abs), { path: abs, list: list.name });
+					}
+				}
+			}
+		}
+		this.inactive = inactive;
 		if (config('decorations.explorer', false)) {
 			for (const repo of services().repos.repositories) {
 				const st = repo.state;
@@ -70,6 +91,10 @@ export class StatusDecorationProvider implements vscode.FileDecorationProvider, 
 			}
 		}
 		this.explorerStatus = next;
+		if (all) {
+			this.onDidChangeEmitter.fire(undefined);
+			return;
+		}
 		const changed: vscode.Uri[] = [];
 		for (const [k, v] of next) {
 			if (previous.get(k)?.status !== v.status) {
@@ -78,6 +103,16 @@ export class StatusDecorationProvider implements vscode.FileDecorationProvider, 
 		}
 		for (const [k, v] of previous) {
 			if (!next.has(k)) {
+				changed.push(vscode.Uri.file(v.path));
+			}
+		}
+		for (const [k, v] of inactive) {
+			if (previousInactive.get(k)?.list !== v.list) {
+				changed.push(vscode.Uri.file(v.path));
+			}
+		}
+		for (const [k, v] of previousInactive) {
+			if (!inactive.has(k)) {
 				changed.push(vscode.Uri.file(v.path));
 			}
 		}
@@ -96,12 +131,20 @@ export class StatusDecorationProvider implements vscode.FileDecorationProvider, 
 			}
 		} else if (uri.scheme === 'file') {
 			status = this.explorerStatus.get(pathKey(uri.fsPath))?.status;
+			const inactive = this.inactive.get(pathKey(uri.fsPath));
+			if (inactive) {
+				return {
+					badge: status ? badgeOf(status) : undefined,
+					color: new vscode.ThemeColor('changeline.inactiveChangelistForeground'),
+					tooltip: vscode.l10n.t('Changelist: {0}', inactive.list),
+					propagate: false,
+				};
+			}
 		}
 		if (!status) {
 			return undefined;
 		}
-		const badge = status === '?' ? 'U' : status === 'U' ? '!' : status;
-		return { badge: status === '!' ? 'I' : badge, color: statusColor(status), tooltip: statusLabel(status), propagate: false };
+		return { badge: badgeOf(status), color: statusColor(status), tooltip: statusLabel(status), propagate: uri.scheme === 'file' && config('decorations.highlightDirectories', false) };
 	}
 
 	dispose(): void {

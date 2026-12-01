@@ -46,7 +46,30 @@ export class ShelfManager {
 	private readonly onDidChangeEmitter = new Emitter<void>();
 	readonly onDidChange = this.onDidChangeEmitter.event;
 
-	constructor(private readonly dir: string) {}
+	constructor(private dir: string) {}
+
+	get location(): string {
+		return this.dir;
+	}
+
+	/** JetBrains' "Change Shelves Location": uses another folder, optionally moving the existing shelves there. */
+	async relocate(dir: string, move: boolean): Promise<void> {
+		if (path.resolve(dir) === path.resolve(this.dir)) {
+			return;
+		}
+		if (move && fs.existsSync(this.dir)) {
+			await fs.promises.mkdir(dir, { recursive: true });
+			for (const entry of await fs.promises.readdir(this.dir)) {
+				const target = path.join(dir, entry);
+				if (!fs.existsSync(target)) {
+					await fs.promises.cp(path.join(this.dir, entry), target, { recursive: true });
+					await fs.promises.rm(path.join(this.dir, entry), { recursive: true, force: true });
+				}
+			}
+		}
+		this.dir = dir;
+		this.onDidChangeEmitter.fire();
+	}
 
 	private listDir(id: string): string {
 		return path.join(this.dir, id);

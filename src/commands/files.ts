@@ -1,16 +1,19 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { fromGitUri } from '../content';
 import { localChangeTarget, openDiff, revisionTarget } from '../diff';
 import { services } from '../services';
 import type { FileChange } from '../shared/types';
-import { basename, capitalize, formatDate, plural, samePath, shortHash } from '../util';
+import { basename, capitalize, config, formatDate, plural, samePath, shortHash } from '../util';
 import type { ChangesView } from '../views/changesView';
 import { ComparePanel } from '../webviews/comparePanel';
 import { ConflictsPanel } from '../webviews/conflictsPanel';
 import { showDialog } from '../webviews/dialogPanel';
-import { changedFilesUnder, rollbackDialog } from './changes';
+import type { Repository } from '../git/repository';
+import { formatPatchInfo, isPatch, patchFiles } from '../shared/patch';
+import { changedFilesUnder, ignoreInRepository, rollbackDialog } from './changes';
 import { CommandContext, confirm, handleOutcome, resolveRepo, uriOf } from './common';
 import { openInBrowser } from './history';
 
@@ -124,16 +127,7 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 		if (!f) {
 			return;
 		}
-		const gitignore = path.join(f.repo.root, '.gitignore');
-		let content = '';
-		try {
-			content = await fs.promises.readFile(gitignore, 'utf8');
-		} catch {
-		}
-		const entry = '/' + f.rel + (f.isDir ? '/' : '');
-		await fs.promises.writeFile(gitignore, content + (content && !content.endsWith('\n') ? '\n' : '') + entry + '\n', 'utf8');
-		await f.repo.refresh();
-		void vscode.window.showInformationMessage(vscode.l10n.t('Added {0} to .gitignore', entry));
+		await ignoreInRepository(f.repo, [{ rel: f.rel, isDir: f.isDir }]);
 	});
 	ctx.register('changeline.openInBrowser', async (arg?: unknown) => {
 		const f = repoFile(arg);
@@ -189,36 +183,21 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 			return;
 		}
 		const uris = await vscode.window.showOpenDialog({ filters: { Patch: ['patch', 'diff'] }, defaultUri: vscode.Uri.file(repo.root) });
-		if (!uris?.length) {
+		if (uris?.length) {
+			await applyPatchText(repo, await fs.promises.readFile(uris[0].fsPath, 'utf8'), basename(uris[0].path));
+		}
+	});
+	ctx.register('changeline.applyPatchFromClipboard', async (arg?: unknown) => {
+		const repo = await resolveRepo(arg);
+		const text = await vscode.env.clipboard.readText();
+		if (!repo) {
 			return;
 		}
-		const patchFile = uris[0].fsPath;
-		const text = await fs.promises.readFile(patchFile, 'utf8');
-		const files = [...text.matchAll(/^diff --git a\/(.+?) b\/(.+)$/gm)].map((m) => m[2]);
-		const result = await showDialog({
-			title: vscode.l10n.t('Apply Patch'),
-			description: `${basename(uris[0].path)} → ${repo.name}`,
-			fields: [
-				{ id: 'files', type: 'checklist', label: plural(files.length, '{0} file', '{0} files'), options: files.map((f) => ({ value: f, label: f })) },
-				{ id: 'threeWay', type: 'checkbox', label: vscode.l10n.t('Use three-way merge when the patch does not apply cleanly (--3way)'), value: true },
-				{ id: 'index', type: 'checkbox', label: vscode.l10n.t('Also stage the changes (--index)'), value: false },
-			],
-			okLabel: vscode.l10n.t('Apply'),
-			width: 640,
-		});
-		if (!result) {
+		if (!isPatch(text)) {
+			void vscode.window.showInformationMessage(vscode.l10n.t('The clipboard does not contain a patch.'));
 			return;
 		}
-		const chosen = result.values.files as string[];
-		const include = chosen.length === files.length ? [] : chosen;
-		if (!chosen.length) {
-			return;
-		}
-		const check = await repo.applyPatch(patchFile, { check: true, include, index: result.values.index === true });
-		const outcome = check.ok || !result.values.threeWay
-			? await repo.applyPatch(patchFile, { include, index: result.values.index === true })
-			: await repo.applyPatch(patchFile, { include, threeWay: true });
-		await handleOutcome(repo, outcome, vscode.l10n.t('Applied {0} ({1})', basename(uris[0].path), plural(chosen.length, '{0} file', '{0} files')));
+		await applyPatchText(repo, text, vscode.l10n.t('Clipboard'));
 	});
 	ctx.register('changeline.vcsOperations', async () => {
 		const repo = services().repos.current();
@@ -296,3 +275,113 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 	});
 }
 
+
+/**
+ * JetBrains' Apply Patch dialog: the files to apply, the changelist that gets the changes and git apply options.
+ * A patch made with git format-patch also fills in the commit message and author.
+ */
+export async function applyPatchText(repo: Repository, text: string, label: string): Promise<void> {
+	const files = patchFiles(text);
+	const cl = services().changelists;
+	const staging = config('commit.useStagingArea', false);
+	const result = await showDialog({
+		title: vscode.l10n.t('Apply Patch'),
+		description: `${label} → ${repo.name}`,
+		fields: [
+			{ id: 'files', type: 'checklist', label: plural(files.length, '{0} file', '{0} files'), options: files.map((f) => ({ value: f, label: f })) },
+			...(staging ? [] : [{ id: 'changelist', type: 'combo' as const, label: vscode.l10n.t('To changelist:'), value: cl.active.name, options: cl.all.map((l) => ({ value: l.name, label: l.name })) }]),
+			{ id: 'threeWay', type: 'checkbox', label: vscode.l10n.t('Use three-way merge when the patch does not apply cleanly (--3way)'), value: true },
+			{ id: 'index', type: 'checkbox', label: vscode.l10n.t('Also stage the changes (--index)'), value: false },
+		],
+		okLabel: vscode.l10n.t('Apply'),
+		width: 640,
+	});
+	const chosen = (result?.values.files as string[] | undefined) ?? [];
+	if (!result || !chosen.length) {
+		return;
+	}
+	const include = chosen.length === files.length ? [] : chosen;
+	const patchFile = path.join(os.tmpdir(), `changeline-${Date.now()}.patch`);
+	await fs.promises.writeFile(patchFile, text, 'utf8');
+	try {
+		const check = await repo.applyPatch(patchFile, { check: true, include, index: result.values.index === true });
+		const outcome = check.ok || !result.values.threeWay ? await repo.applyPatch(patchFile, { include, index: result.values.index === true }) : await repo.applyPatch(patchFile, { include, threeWay: true });
+		if (!(await handleOutcome(repo, outcome, vscode.l10n.t('Applied {0} ({1})', label, plural(chosen.length, '{0} file', '{0} files'))))) {
+			return;
+		}
+	} finally {
+		await fs.promises.rm(patchFile, { force: true });
+	}
+	const target = String(result.values.changelist ?? '').trim();
+	if (target) {
+		const list = cl.findByName(target) ?? cl.create(target);
+		cl.move(chosen.map((f) => repo.absolutePath(f)), list.id);
+	}
+	const info = formatPatchInfo(text);
+	if (info) {
+		await vscode.commands.executeCommand('changeline.commit', { message: info.message, author: info.author });
+	}
+}
+
+/** JetBrains' "Analyze and apply patch from clipboard on the fly": offers to apply a patch found in the clipboard when the window gets focus. */
+export function watchClipboardPatches(): vscode.Disposable {
+	let offered = '';
+	return vscode.window.onDidChangeWindowState(async (e) => {
+		if (!e.focused || !config('patch.detectInClipboard', true) || !services().repos.repositories.length) {
+			return;
+		}
+		const text = await vscode.env.clipboard.readText();
+		if (!text || text === offered || !isPatch(text)) {
+			return;
+		}
+		offered = text;
+		const apply = vscode.l10n.t('Apply Patch...');
+		if ((await vscode.window.showInformationMessage(vscode.l10n.t('The clipboard contains a patch.'), apply)) === apply) {
+			await vscode.commands.executeCommand('changeline.applyPatchFromClipboard');
+		}
+	});
+}
+
+/** JetBrains' "When files are created": asks whether to add files created in the editor to Git, adds them silently or leaves them unversioned. */
+export function watchCreatedFiles(): vscode.Disposable {
+	return vscode.workspace.onDidCreateFiles(async (e) => {
+		const mode = config<'ask' | 'silently' | 'never'>('addNewFiles', 'ask');
+		if (mode === 'never') {
+			return;
+		}
+		const byRepo = new Map<Repository, string[]>();
+		for (const uri of e.files) {
+			const repo = uri.scheme === 'file' ? services().repos.getRepository(uri) : undefined;
+			if (repo && fs.statSync(uri.fsPath, { throwIfNoEntry: false })?.isFile()) {
+				byRepo.set(repo, [...(byRepo.get(repo) ?? []), repo.relativePath(uri.fsPath)]);
+			}
+		}
+		for (const [repo, rels] of byRepo) {
+			const ignored = new Set(await repo.ignoredPaths(rels).catch(() => rels));
+			const files = rels.filter((r) => !ignored.has(r));
+			if (!files.length) {
+				continue;
+			}
+			if (mode === 'ask') {
+				const add = vscode.l10n.t('Add');
+				const always = vscode.l10n.t('Always Add');
+				const choice = await vscode.window.showInformationMessage(
+					files.length === 1 ? vscode.l10n.t('Add {0} to Git?', files[0]) : vscode.l10n.t('Add {0} to Git?', plural(files.length, '{0} file', '{0} files')),
+					add,
+					always,
+					vscode.l10n.t('Don\'t Ask Again'),
+				);
+				if (choice === vscode.l10n.t('Don\'t Ask Again')) {
+					await vscode.workspace.getConfiguration('changeline').update('addNewFiles', 'never', vscode.ConfigurationTarget.Global);
+				}
+				if (choice === always) {
+					await vscode.workspace.getConfiguration('changeline').update('addNewFiles', 'silently', vscode.ConfigurationTarget.Global);
+				}
+				if (choice !== add && choice !== always) {
+					continue;
+				}
+			}
+			await repo.add(files);
+		}
+	});
+}

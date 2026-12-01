@@ -34,6 +34,9 @@ export class ChangelistManager implements vscode.Disposable {
 
 	private readonly onDidChangeEmitter = new vscode.EventEmitter<void>();
 	readonly onDidChange = this.onDidChangeEmitter.event;
+	private readonly onDidDeactivateEmitter = new vscode.EventEmitter<Changelist>();
+	/** Fires with the changelist that stopped being the active one. */
+	readonly onDidDeactivate = this.onDidDeactivateEmitter.event;
 
 	constructor(private readonly memento: vscode.Memento) {
 		const s = memento.get<PersistedState>(STORAGE_KEY);
@@ -117,6 +120,7 @@ export class ChangelistManager implements vscode.Disposable {
 		if (!this.get(id) || id === this.activeId) {
 			return;
 		}
+		const previous = this.active;
 		for (const p of this.known) {
 			if (!this.assignments.has(p)) {
 				this.assignments.set(p, this.activeId);
@@ -129,6 +133,7 @@ export class ChangelistManager implements vscode.Disposable {
 			}
 		}
 		this.changed();
+		this.onDidDeactivateEmitter.fire(previous);
 	}
 
 	move(paths: string[], listId: string): void {
@@ -484,5 +489,6 @@ export class ChangelistManager implements vscode.Disposable {
 			this.save();
 		}
 		this.onDidChangeEmitter.dispose();
+		this.onDidDeactivateEmitter.dispose();
 	}
 }

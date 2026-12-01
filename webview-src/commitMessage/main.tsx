@@ -2,7 +2,7 @@ import '../common/base.css';
 import './style.css';
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { completeWord, wordAt, wrapTyping } from '../../src/shared/commitMessage';
+import { addBlankLine, completeWord, wordAt, wrapBody, wrapTyping } from '../../src/shared/commitMessage';
 import { IssueRule, linkIssues } from '../../src/shared/issueLinks';
 import { Checkbox, IconButton } from '../common/components';
 import { call, on, send } from '../common/rpc';
@@ -76,19 +76,24 @@ function caretPoint(el: HTMLTextAreaElement, pos: number): { x: number; y: numbe
 	return point;
 }
 
-function inspect(message: string, subjectLimit: number, bodyLimit: number): string[] {
-	const problems: string[] = [];
+interface Problem {
+	text: string;
+	fix?: { label: string; apply: (message: string) => string };
+}
+
+function inspect(message: string, subjectLimit: number, bodyLimit: number): Problem[] {
+	const problems: Problem[] = [];
 	const lines = message.split('\n');
 	if (subjectLimit > 0 && lines[0].length > subjectLimit) {
-		problems.push(t('Subject line is too long: {0} > {1} characters', lines[0].length, subjectLimit));
+		problems.push({ text: t('Subject line is too long: {0} > {1} characters', lines[0].length, subjectLimit) });
 	}
 	if (lines.length > 1 && lines[1].trim() !== '') {
-		problems.push(t('Missing blank line between subject and body'));
+		problems.push({ text: t('Missing blank line between subject and body'), fix: { label: t('Add Blank Line'), apply: addBlankLine } });
 	}
 	if (bodyLimit > 0) {
 		const long = lines.slice(2).findIndex((l) => l.length > bodyLimit);
 		if (long >= 0) {
-			problems.push(t('Body line {0} is longer than {1} characters', long + 3, bodyLimit));
+			problems.push({ text: t('Body line {0} is longer than {1} characters', long + 3, bodyLimit), fix: { label: t('Reformat'), apply: (m) => wrapBody(m, bodyLimit) } });
 		}
 	}
 	return problems;
@@ -290,7 +295,12 @@ function App() {
 				<div class="problems">
 					{problems.map((p) => (
 						<div class="problem">
-							<span class="codicon codicon-warning" /> {p}
+							<span class="codicon codicon-warning" /> {p.text}
+							{p.fix && (
+								<button class="jg-link fix" onClick={() => updateMessage(p.fix!.apply(message))}>
+									{p.fix.label}
+								</button>
+							)}
 						</div>
 					))}
 				</div>

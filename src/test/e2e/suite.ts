@@ -637,6 +637,88 @@ test('compare with branch keeps the excluded chunks of a partially included file
 	}
 });
 
+test('changelists: commit message draft per changelist, empty inactive changelist removed silently', async () => {
+	const s = api._test.services();
+	const cl = s.changelists;
+	const commit = api._test.commit;
+	const first = cl.active;
+	const other = cl.create('Draft list');
+	try {
+		commit.setMessage('Draft for the first list');
+		cl.setActive(other.id);
+		await waitFor(() => cl.get(first.id)?.comment === 'Draft for the first list', 'draft kept as the comment of the previous changelist');
+		assert.equal(commit.message, '', 'the new active changelist has no draft yet');
+		cl.setActive(first.id);
+		await waitFor(() => commit.message === 'Draft for the first list', 'draft restored with its changelist');
+		await setting('changelists.removeEmptyInactive', 'silently');
+		cl.setActive(other.id);
+		cl.setActive(first.id);
+		await waitFor(() => !cl.get(other.id), 'the empty changelist was removed when it became inactive');
+	} finally {
+		await setting('changelists.removeEmptyInactive', undefined);
+		if (cl.get(other.id)) {
+			cl.setActive(first.id);
+			cl.remove(other.id);
+		}
+		cl.edit(first.id, first.name, undefined);
+		commit.setMessage('');
+	}
+});
+
+test('apply patch from the clipboard into a changelist with message and author of git format-patch', async () => {
+	const s = api._test.services();
+	const repo = mainRepo();
+	const cl = s.changelists;
+	const h = await commitFile('patched.txt', 'patched content\n', 'Added patched file\n\nWith a body.');
+	const patch = await repo.formatPatch([h]);
+	await repo.run(['reset', '--keep', 'HEAD~1']);
+	await repo.refresh();
+	await vscode.env.clipboard.writeText(patch);
+	api._test.setDialogResponder((spec) => (spec.fields.some((f) => f.id === 'threeWay') ? { button: 'ok', values: { files: ['patched.txt'], changelist: 'Patched', threeWay: true, index: false } } : undefined));
+	try {
+		await vscode.commands.executeCommand('changeline.applyPatchFromClipboard', repo);
+		assert.equal(read('patched.txt'), 'patched content\n');
+		await repo.refresh();
+		assert.equal(cl.listOf(repo.absolutePath('patched.txt')).name, 'Patched', 'the files went to the chosen changelist');
+		assert.equal(api._test.commit.message, 'Added patched file\n\nWith a body.', 'message from the patch');
+		assert.equal(api._test.commit.options.author, 'E2E Tester <e2e@example.com>', 'author from the patch');
+	} finally {
+		api._test.setDialogResponder(undefined);
+		await api._test.commit.setOptions({ author: '' });
+		api._test.commit.setMessage('');
+		fs.rmSync(repo.absolutePath('patched.txt'), { force: true });
+		const list = cl.findByName('Patched');
+		if (list) {
+			cl.remove(list.id);
+		}
+		await repo.refresh();
+	}
+});
+
+test('shelf: Show Diff with Local compares the shelved file with the local one', async () => {
+	const s = api._test.services();
+	const repo = mainRepo();
+	await commitFile('shelfdiff.txt', 'base\n', 'shelfdiff base');
+	fs.writeFileSync(repo.absolutePath('shelfdiff.txt'), 'shelved\n');
+	await repo.refresh();
+	const change = repo.state.changes.find((c) => c.path === 'shelfdiff.txt')!;
+	const list = await s.shelf.shelve('diff with local', [{ repo, change }]);
+	fs.writeFileSync(repo.absolutePath('shelfdiff.txt'), 'local\n');
+	try {
+		await vscode.commands.executeCommand('changeline.shelf.showDiffWithLocal', { type: 'file', list, repoIndex: 0, file: list.repos[0].files[0] });
+		const panel = await waitFor(() => api._test.diffPanel(), 'diff panel');
+		const data = (await panel.request('ready')) as { left: string; right: string; leftTitle: string };
+		assert.equal(data.left, 'local\n');
+		assert.equal(data.right, 'shelved\n');
+		assert.equal(data.leftTitle, 'Local');
+	} finally {
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await s.shelf.delete(list);
+		await repo.run(['checkout', '--', 'shelfdiff.txt']);
+		await repo.refresh();
+	}
+});
+
 test('review comments in the editor: threads, review comment, reply, resolve', async () => {
 	const { PrEditorComments } = await import('../../views/prEditorComments');
 	const repo = mainRepo();
@@ -875,8 +957,18 @@ test('log context menus on commits and changed files', async () => {
 	try {
 		await onCommit('changeline.log.copyRevision', h2);
 		assert.equal(await vscode.env.clipboard.readText(), h2);
-		await onCommit('changeline.log.createPatch', h2);
-		assert.match(await vscode.env.clipboard.readText(), /^From [0-9a-f]{40}[\s\S]*diff --git a\/ctx\.txt b\/ctx\.txt/);
+		api._test.setDialogResponder((spec) => (spec.fields.some((f) => f.id === 'reverse') ? { button: 'ok', values: { target: 'clip', base: repo.root, reverse: false } } : undefined));
+		try {
+			await onCommit('changeline.log.createPatch', h2);
+			assert.match(await vscode.env.clipboard.readText(), /^From [0-9a-f]{40}[\s\S]*diff --git a\/ctx\.txt b\/ctx\.txt/);
+			api._test.setDialogResponder((spec) => (spec.fields.some((f) => f.id === 'reverse') ? { button: 'ok', values: { target: 'clip', base: path.dirname(repo.root), reverse: true } } : undefined));
+			await onCommit('changeline.log.createPatch', h2);
+			const reversed = await vscode.env.clipboard.readText();
+			assert.match(reversed, new RegExp(`diff --git a/${path.basename(repo.root)}/ctx\\.txt b/${path.basename(repo.root)}/ctx\\.txt`), 'base path adds the repository folder');
+			assert.match(reversed, /^-two$/m, 'reverse patch removes the added line');
+		} finally {
+			api._test.setDialogResponder(undefined);
+		}
 		await closeAll();
 		await onCommit('changeline.log.showRepositoryAtRevision', h1);
 		await waitFor(() => activeDoc()?.uri.scheme === 'changeline', 'repository file at revision');
@@ -1126,11 +1218,11 @@ test('change popup in the editor gutter: copy, move to another changelist, rollb
 		const oldLines = splitLines('1\n2\n3\n4\n5\n6\n7\n');
 		const newLines = splitLines(doc.getText());
 		const keys = diffLines(oldLines, newLines).map((c) => chunkKey(c, oldLines, newLines));
-		const restore = stubWindow({ quickPick: (items) => items.find((i: { id?: string }) => i.id === list.id) });
+		api._test.setDialogResponder((spec) => (spec.fields.some((f) => f.id === 'changelist') ? { button: 'ok', values: { changelist: 'Gutter list', comment: '', active: false } } : undefined));
 		try {
 			await vscode.commands.executeCommand('changeline.lineStatus.moveToChangelist', uri, changes, 1);
 		} finally {
-			restore();
+			api._test.setDialogResponder(undefined);
 		}
 		assert.equal(cl.chunkListOf(abs, keys[1]), list.id, 'the added line went to the other changelist');
 		assert.notEqual(cl.chunkListOf(abs, keys[0]), list.id, 'the first change stayed');

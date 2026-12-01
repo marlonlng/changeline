@@ -113,10 +113,15 @@ async function viewStash(repo: Repository, stash: Awaited<ReturnType<Repository[
 }
 
 async function openStashDiff(repo: Repository, stash: Awaited<ReturnType<Repository['getStashes']>>[number], file: import('../shared/types').FileChange, files: import('../shared/types').FileChange[]): Promise<void> {
+	const withLocal = config<'local' | 'parent'>('stash.showDiffWith', 'local') === 'local';
 	const targets = files.map((f) => {
 		const untracked = stash.parents[2] && f.status === 'A' && !stash.parents[1];
 		const commit = { hash: untracked ? stash.parents[2] : stash.hash, parents: [stash.parents[0]] };
 		const t = commitFileTarget(repo, commit, f);
+		if (withLocal) {
+			const local = fs.existsSync(repo.absolutePath(f.path));
+			return { ...t, left: local ? ({ kind: 'working', path: f.path } as const) : ({ kind: 'empty' } as const), leftTitle: vscode.l10n.t('Local'), rightTitle: stash.ref };
+		}
 		return { ...t, leftTitle: vscode.l10n.t('Base ({0})', stash.parents[0].slice(0, 8)), rightTitle: stash.ref };
 	});
 	await openDiff({ targets, index: Math.max(0, files.indexOf(file)) });
@@ -349,7 +354,7 @@ export function registerStashShelfCommands(ctx: CommandContext, stashView: Stash
 			await showError(e, vscode.l10n.t('Import failed'));
 		}
 	});
-	ctx.register('changeline.shelf.showDiff', async (n?: ShelfNode) => {
+	const shelfDiff = async (n: ShelfNode | undefined, withLocal: boolean) => {
 		const node = n ?? shelfView.selected()[0];
 		if (!node || node.type !== 'file') {
 			return;
@@ -363,18 +368,33 @@ export function registerStashShelfCommands(ctx: CommandContext, stashView: Stash
 				continue;
 			}
 			const content = f.status === 'D' ? undefined : await s.shelf.readShelved(node.list, ri, f);
+			const local = withLocal && fs.existsSync(repo.absolutePath(f.path));
 			targets.push({
 				repo,
 				path: f.path,
 				status: f.status,
-				left: f.status === 'A' || !r.base ? ({ kind: 'empty' } as const) : ({ kind: 'git', ref: r.base, path: f.origPath ?? f.path } as const),
+				left: withLocal
+					? local
+						? ({ kind: 'working', path: f.path } as const)
+						: ({ kind: 'empty' } as const)
+					: f.status === 'A' || !r.base
+						? ({ kind: 'empty' } as const)
+						: ({ kind: 'git', ref: r.base, path: f.origPath ?? f.path } as const),
 				right: content ? ({ kind: 'text', text: content.toString('utf8') } as const) : ({ kind: 'empty' } as const),
-				leftTitle: r.base ? vscode.l10n.t('Base ({0})', r.base.slice(0, 8)) : vscode.l10n.t('Base'),
+				leftTitle: withLocal ? vscode.l10n.t('Local') : r.base ? vscode.l10n.t('Base ({0})', r.base.slice(0, 8)) : vscode.l10n.t('Base'),
 				rightTitle: vscode.l10n.t('Shelved: {0}', node.list.name),
 				mode: 'readonly' as const,
 			});
 		}
 		const index = entries.findIndex((e) => e.ri === node.repoIndex && e.f.path === node.file.path);
 		await openDiff({ targets, index: Math.max(0, index) });
+	};
+	ctx.register('changeline.shelf.changeLocation', async () => {
+		const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, title: vscode.l10n.t('Change Shelves Location'), defaultUri: vscode.Uri.file(services().shelf.location) });
+		if (picked?.[0]) {
+			await vscode.workspace.getConfiguration('changeline').update('shelf.location', picked[0].fsPath, vscode.ConfigurationTarget.Workspace);
+		}
 	});
+	ctx.register('changeline.shelf.showDiff', (n?: ShelfNode) => shelfDiff(n, false));
+	ctx.register('changeline.shelf.showDiffWithLocal', (n?: ShelfNode) => shelfDiff(n, true));
 }

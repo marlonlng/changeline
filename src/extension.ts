@@ -4,10 +4,11 @@ import * as vscode from 'vscode';
 import { BlameController, registerAnnotateCommands } from './annotate';
 import { AskpassServer } from './askpass/askpassServer';
 import { ChangelistManager } from './changelists';
+import { removeIfEmpty } from './commands/changelistPicker';
 import { registerBranchCommands } from './commands/branches';
 import { registerChangesCommands } from './commands/changes';
 import { commandDialogOverlay, makeRegistrar } from './commands/common';
-import { registerFileCommands } from './commands/files';
+import { registerFileCommands, watchClipboardPatches, watchCreatedFiles } from './commands/files';
 import { registerLineStatusCommands } from './commands/lineStatus';
 import { registerHistoryCommands } from './commands/history';
 import { registerRemoteCommands } from './commands/remote';
@@ -95,10 +96,23 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 
 	const repos = new RepositoryManager(git);
 	const changelists = new ChangelistManager(context.workspaceState);
-	const shelfDir = path.join((context.storageUri ?? context.globalStorageUri).fsPath, 'shelf');
-	const shelf = new ShelfManager(shelfDir);
+	const defaultShelfDir = path.join((context.storageUri ?? context.globalStorageUri).fsPath, 'shelf');
+	const shelf = new ShelfManager(shelfLocation(defaultShelfDir));
 	context.subscriptions.push(repos, changelists);
 	setServices({ context, git, repos, changelists, shelf, console: output, scriptsDir });
+	context.subscriptions.push(
+		changelists.onDidDeactivate((list) => void removeIfEmpty(list)),
+		vscode.workspace.onDidChangeConfiguration(async (e) => {
+			if (e.affectsConfiguration('changeline.shelf.location')) {
+				const next = shelfLocation(defaultShelfDir);
+				if (next !== shelf.location) {
+					const move = vscode.l10n.t('Move Shelves');
+					const choice = await vscode.window.showInformationMessage(vscode.l10n.t('Move the existing shelves to {0}?', next), move, vscode.l10n.t('Keep Them'));
+					await shelf.relocate(next, choice === move);
+				}
+			}
+		}),
+	);
 
 	context.subscriptions.push(
 		vscode.workspace.registerTextDocumentContentProvider(GIT_SCHEME, new GitContentProvider()),
@@ -141,6 +155,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	registerStashShelfCommands(ctx, stashView, shelfView);
 	registerHistoryCommands(ctx, logView, commit);
 	registerFileCommands(ctx, changesView);
+	context.subscriptions.push(watchClipboardPatches(), watchCreatedFiles());
 	registerLineStatusCommands(ctx, scm);
 	registerAnnotateCommands(ctx, blame);
 	registerWorktreeCommands(ctx);
@@ -219,4 +234,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 
 export function deactivate(): void {
 	setServices(undefined);
+}
+
+/** The shelf folder: `changeline.shelf.location` (relative paths below the first workspace folder) or the extension's workspace storage. */
+function shelfLocation(fallback: string): string {
+	const configured = vscode.workspace.getConfiguration('changeline').get<string>('shelf.location', '').trim();
+	if (!configured) {
+		return fallback;
+	}
+	const base = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+	return path.isAbsolute(configured) || !base ? configured : path.join(base, configured);
 }

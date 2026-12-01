@@ -139,3 +139,7 @@ body {
 .issue-links .codicon {
 	font-size: 11px;
 }
+
+.problem .fix {
+	margin-left: 6px;
+}

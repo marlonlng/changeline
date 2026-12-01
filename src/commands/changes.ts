@@ -131,27 +131,57 @@ export async function shelveDialog(files: { repo: Repository; change: import('..
 
 async function addToGitignore(files: FileNode[]): Promise<void> {
 	for (const [repo, list] of groupByRepo(files)) {
-		const choice = await vscode.window.showQuickPick(
-			[
-				{ label: '.gitignore', description: vscode.l10n.t('repository root'), target: path.join(repo.root, '.gitignore') },
-				{ label: '.git/info/exclude', description: vscode.l10n.t('local only, not shared'), target: path.join(repo.commonDir, 'info', 'exclude') },
-			],
-			{ placeHolder: vscode.l10n.t('Ignore {0} in {1}', plural(list.length, '{0} file', '{0} files'), repo.name) },
-		);
-		if (!choice) {
+		if (!(await ignoreInRepository(repo, list.map((f) => ({ rel: f.change.path, isDir: false }))))) {
 			return;
 		}
-		let content = '';
-		try {
-			content = await fs.promises.readFile(choice.target, 'utf8');
-		} catch {
-		}
-		const lines = list.map((f) => '/' + f.change.path);
-		const prefix = content && !content.endsWith('\n') ? '\n' : '';
-		await fs.promises.mkdir(path.dirname(choice.target), { recursive: true });
-		await fs.promises.writeFile(choice.target, content + prefix + lines.join('\n') + '\n', 'utf8');
-		await repo.refresh();
 	}
+}
+
+/**
+ * JetBrains' "Add to .gitignore": offers the .gitignore files of the folders above the files (the one in the
+ * repository root even when it does not exist yet) and .git/info/exclude, and adds entries relative to the choice.
+ */
+export async function ignoreInRepository(repo: Repository, items: { rel: string; isDir: boolean }[]): Promise<boolean> {
+	const dirs = items.map((i) => path.posix.dirname(i.rel));
+	let common = dirs[0] ?? '.';
+	while (common !== '.' && !dirs.every((d) => d === common || d.startsWith(`${common}/`))) {
+		common = path.posix.dirname(common);
+	}
+	const candidates: string[] = [];
+	for (let d = common; ; d = path.posix.dirname(d)) {
+		const file = path.join(repo.root, d === '.' ? '' : d, '.gitignore');
+		if (d === '.' || fs.existsSync(file)) {
+			candidates.push(file);
+		}
+		if (d === '.') {
+			break;
+		}
+	}
+	const choice = await vscode.window.showQuickPick(
+		[
+			...candidates.map((target) => {
+				const rel = path.relative(repo.root, target).split(path.sep).join('/');
+				return { label: rel, description: rel === '.gitignore' ? vscode.l10n.t('repository root') : undefined, target, base: path.dirname(target) };
+			}),
+			{ label: '.git/info/exclude', description: vscode.l10n.t('local only, not shared'), target: path.join(repo.commonDir, 'info', 'exclude'), base: repo.root },
+		],
+		{ placeHolder: vscode.l10n.t('Ignore {0} in {1}', plural(items.length, '{0} file', '{0} files'), repo.name) },
+	);
+	if (!choice) {
+		return false;
+	}
+	let content = '';
+	try {
+		content = await fs.promises.readFile(choice.target, 'utf8');
+	} catch {
+	}
+	const lines = items.map((i) => '/' + path.relative(choice.base, repo.absolutePath(i.rel)).split(path.sep).join('/') + (i.isDir ? '/' : ''));
+	const prefix = content && !content.endsWith('\n') ? '\n' : '';
+	await fs.promises.mkdir(path.dirname(choice.target), { recursive: true });
+	await fs.promises.writeFile(choice.target, content + prefix + lines.join('\n') + '\n', 'utf8');
+	await repo.refresh();
+	void vscode.window.showInformationMessage(vscode.l10n.t('Added {0} to {1}', lines.join(', '), choice.label));
+	return true;
 }
 
 export function registerChangesCommands(ctx: CommandContext, view: ChangesView, commit: CommitController, messageView: CommitMessageView): void {
@@ -190,10 +220,18 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 	});
 	ctx.register('changeline.changes.moveToChangelist', async (node?: ChangeNode, nodes?: ChangeNode[]) => moveToChangelist(sel(node, nodes)));
 	ctx.register('changeline.changes.newChangelist', newChangelistDialog);
-	ctx.register('changeline.changes.setActive', (node: ChangeNode) => {
-		if (node?.listId) {
-			services().changelists.setActive(node.listId);
+	ctx.register('changeline.changes.setActive', (node?: ChangeNode) => {
+		const target = node ?? view.treeView.selection[0];
+		if (target?.listId) {
+			services().changelists.setActive(target.listId);
 		}
+	});
+	ctx.register('changeline.commitAndPush', async () => {
+		if (!commit.message.trim()) {
+			await vscode.commands.executeCommand('changeline.commit');
+			return;
+		}
+		await commit.commit({ message: commit.message, amend: commit.amend, push: true, options: commit.options });
 	});
 	ctx.register('changeline.changes.editChangelist', async (node: ChangeNode) => {
 		const cl = services().changelists;
@@ -303,7 +341,7 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 				patch += await repo.createUntrackedPatch(f.change.path);
 			}
 		}
-		await savePatch(patch, 'changes.patch');
+		await savePatch(patch, 'changes.patch', groupByRepo(files).size === 1 ? [...groupByRepo(files).keys()][0].root : undefined);
 	});
 	const setGroupBy = (value: string) => vscode.workspace.getConfiguration('changeline').update('changes.groupBy', value, vscode.ConfigurationTarget.Global);
 	ctx.register('changeline.changes.groupByDirectory', () => setGroupBy('directory'));
@@ -322,9 +360,12 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 		}
 		await vscode.workspace.getConfiguration('changeline').update('changes.showIgnored', !current, vscode.ConfigurationTarget.Global);
 	});
-	ctx.register('changeline.commit', async (arg?: { message?: string } | vscode.Uri) => {
+	ctx.register('changeline.commit', async (arg?: { message?: string; author?: string } | vscode.Uri) => {
 		if (arg && !(arg instanceof vscode.Uri) && typeof arg.message === 'string' && arg.message) {
 			commit.setMessage(arg.message);
+		}
+		if (arg && !(arg instanceof vscode.Uri) && typeof arg.author === 'string') {
+			await commit.setOptions({ author: arg.author });
 		}
 		await vscode.commands.executeCommand('changeline.changes.focus');
 		messageView.focus();

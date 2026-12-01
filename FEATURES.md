@@ -19,32 +19,32 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | JetBrains | Changeline | Evidence |
 | --- | --- | --- |
 | Local Changes tree, file status colors | *Commit* activity bar → Local Changes | E, S 01 |
-| Changelists: new, edit (name + comment), delete, set active | Tree context menu, view toolbar; the dialogs open as overlay in the Commit tool window | E, V (new changelist overlay), S 01 |
-| Move to Another Changelist (F6), drag & drop | Context menu, F6, drag between lists | E |
+| Changelists: new, edit (name + comment), delete, set active (⌃Space); the commit message draft is kept per changelist; an empty changelist that becomes inactive is deleted after asking, silently or never (`changeline.changelists.removeEmptyInactive`); highlight files from non-active changelists (`changeline.changelists.highlightInactive`) | Tree context menu, view toolbar; the dialogs open as overlay in the Commit tool window | E, V (new changelist overlay), S 01 |
+| Move to Another Changelist (F6) dialog with existing or new changelist, comment and Set active; drag & drop | Context menu, F6, drag between lists | E |
 | Partial changelists (chunks of one file in different lists); new changes in a file of another changelist go to the active changelist, edited chunks keep theirs | ⇄ per chunk in the diff viewer and in the change popup of the editor; the file shows in each list | E, S 01–02 |
 | Include checkboxes (file, directory, changelist) | Tree checkboxes | E, S 01 |
 | Partial commit by chunk | Checkbox per chunk in the diff viewer; committed through a temporary index | I, E |
 | Staging area mode (stage / unstage file or chunk) | `changeline.commit.useStagingArea` | I (index writes), E (stage and commit), H |
-| Unversioned files: Add, Add to .gitignore, Delete | Context menu | E |
+| Unversioned files: Add (⌥⌘A), Add to .gitignore (the .gitignore of the folder or a parent folder, or .git/info/exclude), Delete; when files are created: ask, add silently or do not add (`changeline.addNewFiles`) | Context menu | E |
 | Ignored files node | View menu → Show Ignored Files | E |
 | Group by directory / repository | View toolbar → Group By | E (repository), V (directory) |
 | Commit message editor, Amend, history (⌘M), commit template | Commit Message view | V, S 01, H |
-| Message inspections (subject length, blank line) | Inline warnings | V, H |
+| Message inspections (subject length, blank line, body line length) with quick-fixes Add Blank Line and Reformat | Inline warnings | U, V, H |
 | Completion in the commit message (⌃Space or while typing): changed file names and class, function and method names (workspace symbols and symbols of the changed files) | Commit Message view | U, V |
 | Issue navigation: issue IDs link to the tracker (`changeline.issueNavigation`, #123 for GitHub / GitLab) | Commit message, log details, annotate tooltip, diff header | U, V |
 | Right margin with "Wrap when typing reaches right margin" | Commit Message view, `changeline.commit.wrapWhenTypingReachesRightMargin` | U, V |
 | Generate commit message (AI Assistant) | Sparkle button, uses VS Code's language model API (e.g. GitHub Copilot) when one is installed | E (prompt, streaming and diff with a stand-in model) |
 | Author, Sign-off, Run Git hooks, GPG signing | Options (gear) | I (args), V (options panel) |
-| Before commit: Reformat code, Optimize imports, Cleanup (fix all), Analyze code, Check TODO, Run tests | Options (gear); the formatter, organize-imports action, problems and task of the workspace | E |
+| Before commit: Reformat code, Optimize imports, Cleanup (fix all), Analyze code, Check TODO (filter `changeline.commit.todoPattern`), Run tests | Options (gear); the formatter, organize-imports action, problems and task of the workspace | E |
 | Run advanced checks after a commit is done (tests and code analysis in the background, warning with Show Problems) | Options (gear) | E |
-| Detached HEAD warning, CRLF warning (Windows) | Modal before commit | E |
-| Commit / Commit and Push | Buttons, ⌘↩ / ⌥⌘↩ | E, V (Commit button), S 01 |
+| Detached HEAD and rebase warning (`changeline.commit.warnInDetachedHeadOrRebase`), CRLF warning (Windows), Git user name and email asked before the first commit | Modal before commit | E |
+| Commit / Commit and Push (⌥⌘K); Show Push dialog for Commit and Push, optionally only for protected branches | Buttons, ⌘↩ / ⌥⌘↩, `changeline.commit.showPushDialog` | E, V (Commit button), S 01 |
 | Commit during merge / cherry-pick | Real index commit with MERGE_MSG prefill | I |
 | Rollback with "Delete local copies of added files" | Rollback dialog | I, H |
-| Shelve, Shelve Silently, Unshelve (merging with local changes, into a changelist with comment and Set active), Recently Deleted, Import / Create patch | Shelf view | E (shelve, shelve silently, unshelve), S 07 |
-| Stash, Unstash (pop / reinstate index / as branch), drop, clear | Stash view and dialogs | I, S 08 |
-| Create Patch, Apply Patch (file selection, 3-way) | Commands, VCS popup | I |
-| Line status gutter markers; change popup with Rollback Lines, Show Diff, Copy, Move to Another Changelist | Quick diff (on when built-in Git is off) with Changeline's actions in the change peek | U, E, V (Show Diff selects the change) |
+| Shelve, Shelve Silently (⇧⌘H), Unshelve (⇧⌘U, merging with local changes, into a changelist with comment and Set active), Unshelve Silently (⌥⌘U), Show Diff / Show Diff with Local, Recently Deleted, Import / Create patch, Change Shelves Location | Shelf view | E (shelve, shelve silently, unshelve, diff with local), S 07 |
+| Stash, Unstash (pop / reinstate index / as branch), drop, clear; Show Diff with the local version or the parent commit (`changeline.stash.showDiffWith`) | Stash view and dialogs | I, S 08 |
+| Create Patch (file or clipboard, reverse patch, base path), Apply Patch (file selection, target changelist, 3-way; message and author of git format-patch go to the commit), Apply Patch from Clipboard, apply patch from clipboard on the fly | Commands, VCS popup | U, E |
+| Line status gutter markers; change popup with Rollback Lines, Show Diff, Copy, Move to Another Changelist, Stage (staging area mode) | Quick diff (on when built-in Git is off) with Changeline's actions in the change peek | U, E, V (Show Diff selects the change) |
 
 ## Diff and merge
 
@@ -120,7 +120,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 
 ## Platforms
 
-All suites run in GitHub Actions on every push (`.github/workflows/ci.yml`): 83 unit and integration tests (including the two checks against the real GitHub and GitLab APIs and the completeness check of the German translation), 27 end-to-end tests through commands, 23 end-to-end tests in the real UI and 2 end-to-end tests with the German display language. The end-to-end tests run with an isolated Git configuration (`GIT_CONFIG_GLOBAL`) and lay VS Code out at a fixed 1280 × 800, so the machine's settings and screen cannot change the results.
+All suites run in GitHub Actions on every push (`.github/workflows/ci.yml`): 88 unit and integration tests (including the two checks against the real GitHub and GitLab APIs and the completeness check of the German translation), 30 end-to-end tests through commands, 23 end-to-end tests in the real UI and 2 end-to-end tests with the German display language. The end-to-end tests run with an isolated Git configuration (`GIT_CONFIG_GLOBAL`) and lay VS Code out at a fixed 1280 × 800, so the machine's settings and screen cannot change the results.
 
 - **Windows (windows-latest):** all suites pass (2026-10-26). The SSH passphrase test is skipped there, because it starts `ssh-agent` on a Unix socket. The path logic (drive letter case, backslashes against git's forward slashes, UNC paths, named pipe for askpass, script paths for Git for Windows' `sh`) is additionally unit-tested with `path.win32` on every platform. Day-to-day use on a Windows desktop has not happened yet.
 - **macOS (macos-latest and locally):** all suites pass locally (2026-11-26), plus the screenshot run.

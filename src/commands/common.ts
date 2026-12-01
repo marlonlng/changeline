@@ -1,11 +1,14 @@
 import * as fs from 'fs';
+import * as path from 'path';
 import * as vscode from 'vscode';
 import { GitError } from '../git/gitCli';
 import type { OperationOutcome, Repository } from '../git/repository';
 import { services } from '../services';
+import { rebasePatch, reversePatch } from '../shared/patch';
 import { config, plural, safe, showError } from '../util';
 import { LogController } from '../views/logController';
 import { DialogOverlay, dialogOrigin, withDialogOrigin } from '../webviews/dialogOverlay';
+import { showDialog } from '../webviews/dialogPanel';
 
 export interface CommandContext {
 	register(id: string, fn: (...args: any[]) => unknown, errorPrefix?: string): void;
@@ -236,12 +239,30 @@ export async function confirm(message: string, action: string, detail?: string):
 	return choice === action;
 }
 
-export async function savePatch(content: string, defaultName: string): Promise<void> {
-	const choice = await vscode.window.showQuickPick([{ label: vscode.l10n.t('Save to File...'), id: 'file' }, { label: vscode.l10n.t('Copy to Clipboard'), id: 'clip' }], { placeHolder: vscode.l10n.t('Create Patch') });
-	if (!choice) {
+/** JetBrains' Create Patch dialog: save to a file or copy to the clipboard, reverse patch and base path (paths relative to `root` by default). */
+export async function savePatch(content: string, defaultName: string, root?: string): Promise<void> {
+	const result = await showDialog({
+		title: vscode.l10n.t('Create Patch'),
+		fields: [
+			{ id: 'target', type: 'radio', label: '', value: 'file', options: [{ value: 'file', label: vscode.l10n.t('Save to File...') }, { value: 'clip', label: vscode.l10n.t('Copy to Clipboard') }] },
+			...(root ? [{ id: 'base', type: 'text' as const, label: vscode.l10n.t('Base path:'), value: root }] : []),
+			{ id: 'reverse', type: 'checkbox', label: vscode.l10n.t('Reverse patch'), value: false },
+		],
+		okLabel: vscode.l10n.t('Create'),
+		width: 560,
+	});
+	if (!result) {
 		return;
 	}
-	if (choice.id === 'clip') {
+	if (result.values.reverse === true) {
+		content = reversePatch(content);
+	}
+	const base = String(result.values.base ?? '').trim();
+	if (root && base && path.resolve(base) !== path.resolve(root)) {
+		const rel = path.relative(base, root).split(path.sep).join('/');
+		content = rel.startsWith('..') ? rebasePatch(content, '', `${path.relative(root, base).split(path.sep).join('/')}/`) : rebasePatch(content, `${rel}/`, '');
+	}
+	if (result.values.target === 'clip') {
 		await vscode.env.clipboard.writeText(content);
 		void vscode.window.showInformationMessage(vscode.l10n.t('Patch copied to the clipboard.'));
 		return;

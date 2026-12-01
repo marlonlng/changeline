@@ -13,6 +13,7 @@ def cmd(id, title, icon=None, category='Changeline', enablement=None):
 cmd('changeline.vcsOperations', 'VCS Operations Popup...', 'source-control')
 cmd('changeline.branches', 'Branches...', 'git-branch')
 cmd('changeline.commit', 'Commit...', 'check')
+cmd('changeline.commitAndPush', 'Commit and Push...', 'repo-push')
 cmd('changeline.commitFile', 'Commit File...', 'check')
 cmd('changeline.push', 'Push...', 'arrow-up')
 cmd('changeline.pull', 'Pull...', 'arrow-down')
@@ -51,6 +52,7 @@ cmd('changeline.testGit', 'Test Git Executable')
 cmd('changeline.clone', 'Clone...', 'repo-clone')
 cmd('changeline.init', 'Create Git Repository...', 'repo')
 cmd('changeline.applyPatch', 'Apply Patch...', 'file-add')
+cmd('changeline.applyPatchFromClipboard', 'Apply Patch from Clipboard...', 'clippy')
 cmd('changeline.refresh', 'Refresh Repositories', 'refresh')
 cmd('changeline.annotate', 'Annotate with Git Blame', 'person')
 cmd('changeline.annotate.close', 'Close Annotations', 'close')
@@ -107,6 +109,8 @@ cmd('changeline.shelf.emptyDeleted', 'Empty Recently Deleted', 'clear-all')
 cmd('changeline.shelf.createPatch', 'Create Patch...', 'file-diff')
 cmd('changeline.shelf.importPatch', 'Import Patches...', 'file-add')
 cmd('changeline.shelf.showDiff', 'Show Diff', 'diff')
+cmd('changeline.shelf.showDiffWithLocal', 'Show Diff with Local', 'git-compare')
+cmd('changeline.shelf.changeLocation', 'Change Shelves Location...', 'folder')
 cmd('changeline.stash.refresh', 'Refresh', 'refresh')
 cmd('changeline.stash.apply', 'Apply', 'check')
 cmd('changeline.stash.pop', 'Pop', 'arrow-circle-up')
@@ -199,6 +203,7 @@ cmd('changeline.pr.unresolveThread', 'Unresolve', 'discard')
 cmd('changeline.lineStatus.rollback', 'Rollback Lines', 'discard')
 cmd('changeline.lineStatus.showDiff', 'Show Diff', 'diff')
 cmd('changeline.lineStatus.copy', 'Copy', 'copy')
+cmd('changeline.lineStatus.stage', 'Stage', 'add')
 cmd('changeline.lineStatus.moveToChangelist', 'Move to Another Changelist...', 'arrow-swap')
 
 hidden_prefix = ('changeline.changes.', 'changeline.shelf.', 'changeline.stash.', 'changeline.log.', 'changeline.logFile.', 'changeline.logBranch.', 'changeline.lineStatus.', 'changeline.pr.')
@@ -236,10 +241,12 @@ menus['view/title'] = [
     O(command='changeline.changes.toggleIgnored', when=CH, group='2_mode@2'),
     O(command='changeline.changes.createPatch', when=CH, group='3_patch@1'),
     O(command='changeline.applyPatch', when=CH, group='3_patch@2'),
+    O(command='changeline.applyPatchFromClipboard', when=CH, group='3_patch@3'),
     O(command='changeline.resolveConflicts', when=f'{CH} && changeline.hasConflicts', group='navigation@0'),
     O(command='changeline.shelf.importPatch', when='view == changeline.shelf', group='navigation@1'),
     O(command='changeline.shelf.refresh', when='view == changeline.shelf', group='navigation@2'),
     O(command='changeline.shelf.emptyDeleted', when='view == changeline.shelf', group='1_more'),
+    O(command='changeline.shelf.changeLocation', when='view == changeline.shelf', group='1_more@2'),
     O(command='changeline.stashChanges', when='view == changeline.stash', group='navigation@1'),
     O(command='changeline.unstashChanges', when='view == changeline.stash', group='navigation@2'),
     O(command='changeline.stash.refresh', when='view == changeline.stash', group='navigation@3'),
@@ -290,6 +297,7 @@ menus['view/item/context'] = [
     O(command='changeline.shelf.unshelve', when="view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File)$/", group='1_unshelve@1'),
     O(command='changeline.shelf.unshelveSilently', when="view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File)$/", group='1_unshelve@2'),
     O(command='changeline.shelf.showDiff', when="view == changeline.shelf && viewItem =~ /^changeline:shelfFile/", group='2_view@1'),
+    O(command='changeline.shelf.showDiffWithLocal', when="view == changeline.shelf && viewItem =~ /^changeline:shelfFile/", group='2_view@2'),
     O(command='changeline.shelf.createPatch', when="view == changeline.shelf && viewItem =~ /^changeline:shelfList/", group='2_view@2'),
     O(command='changeline.shelf.rename', when="view == changeline.shelf && viewItem =~ /^changeline:shelfList/", group='3_edit@1'),
     O(command='changeline.shelf.restore', when="view == changeline.shelf && viewItem == 'changeline:shelfList;deleted'", group='3_edit@2'),
@@ -409,6 +417,7 @@ LS = "originalResourceScheme == changeline"
 menus['scm/change/title'] = [
     O(command='changeline.lineStatus.moveToChangelist', when=f'{LS} && !changeline.stagingArea', group='navigation@1'),
     O(command='changeline.lineStatus.copy', when=LS, group='navigation@2'),
+    O(command='changeline.lineStatus.stage', when=f'{LS} && changeline.stagingArea', group='navigation@1'),
     O(command='changeline.lineStatus.showDiff', when=LS, group='navigation@3'),
     O(command='changeline.lineStatus.rollback', when=LS, group='navigation@4'),
 ]
@@ -449,6 +458,13 @@ keybindings = [
     O(command='changeline.showDiff', key='ctrl+d', mac='cmd+d', when=f'{JB} && editorTextFocus && resourceScheme == file'),
     O(command='changeline.log.focus', key='alt+9', mac='cmd+9', when=JB),
     O(command='changeline.changes.focus', key='alt+0', mac='cmd+0', when=JB),
+    O(command='changeline.commitAndPush', key='ctrl+alt+k', mac='cmd+alt+k', when=JB),
+    O(command='changeline.changes.setActive', key='ctrl+space', mac='ctrl+space', when='focusedView == changeline.changes'),
+    O(command='changeline.changes.shelveSilently', key='ctrl+shift+h', mac='cmd+shift+h', when='focusedView == changeline.changes'),
+    O(command='changeline.changes.addToVcs', key='ctrl+alt+a', mac='cmd+alt+a', when='focusedView == changeline.changes'),
+    O(command='changeline.addFile', key='ctrl+alt+a', mac='cmd+alt+a', when=f'{JB} && editorTextFocus && resourceScheme == file'),
+    O(command='changeline.shelf.unshelve', key='ctrl+shift+u', mac='cmd+shift+u', when='focusedView == changeline.shelf'),
+    O(command='changeline.shelf.unshelveSilently', key='ctrl+alt+u', mac='cmd+alt+u', when='focusedView == changeline.shelf'),
     O(command='changeline.stashChanges', key='', when='false'),
 ]
 keybindings = [k for k in keybindings if k.get('key') != '']
@@ -475,6 +491,10 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.commit.optimizeImports', setting('boolean', False, 'Default for "Optimize imports" before commit (source.organizeImports).')),
     ('changeline.commit.testTask', setting('string', '', 'VS Code task run by the "Run tests" commit check (task label).')),
     ('changeline.commit.warnAboutCrlf', setting(['boolean', 'null'], None, 'Warn when CRLF line separators are about to be committed and core.autocrlf is not set. Default (null): on for Windows, off elsewhere.')),
+    ('changeline.commit.showPushDialog', setting('boolean', True, 'Show the Push dialog for *Commit and Push*; when off, the branch is pushed to its upstream right away (*Show Push dialog for Commit and Push*).')),
+    ('changeline.commit.showPushDialogOnlyForProtected', setting('boolean', False, 'Show the Push dialog for *Commit and Push* only when the branch goes to a protected branch (`changeline.push.protectedBranches`).')),
+    ('changeline.commit.warnInDetachedHeadOrRebase', setting('boolean', True, 'Warn when committing in detached HEAD state or during a rebase.')),
+    ('changeline.commit.todoPattern', setting('string', '\\b(TODO|FIXME)\\b', 'Regular expression of the *Check TODO* commit check (case-insensitive).')),
     ('changeline.commit.offerDeleteEmptyChangelist', setting('boolean', True, 'Offer to delete a changelist that became empty after a commit.')),
     ('changeline.changes.groupBy', setting('string', 'none', 'Grouping of the Local Changes tree.', enum=['none', 'directory'])),
     ('changeline.changes.groupByRepository', setting('boolean', True, 'Group changes by repository when the workspace has several.')),
@@ -510,8 +530,15 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.push.protectedBranches', setting('array', ['master', 'main'], 'Branches that cannot be force-pushed (wildcards allowed).', items=O(type='string'))),
     ('changeline.cherryPick.addSourceReference', setting('boolean', False, 'Add "(cherry picked from commit ...)" to cherry-picked commits (-x).')),
     ('changeline.shelf.removeAfterUnshelve', setting('boolean', True, 'Remove successfully applied files from the shelf.')),
+    ('changeline.addNewFiles', setting('string', 'ask', 'What happens when a file is created in VS Code inside a repository (*When files are created*).', enum=['ask', 'silently', 'never'], enumDescriptions=['Ask whether to add it to Git', 'Add it to Git silently', 'Do not add it'])),
+    ('changeline.patch.detectInClipboard', setting('boolean', True, 'Offer to apply a patch found in the clipboard when the window gets focus (*Analyze and apply patch from clipboard on the fly*).')),
+    ('changeline.shelf.location', setting('string', '', 'Folder of the shelf (*Change Shelves Location*). Relative paths are below the first workspace folder, e.g. `.shelf` to keep it with the project. Empty: the extension\'s workspace storage.')),
+    ('changeline.stash.showDiffWith', setting('string', 'local', 'What *Show Diff* on a stashed file compares the stashed version with.', enum=['local', 'parent'], enumDescriptions=['The local version', 'The parent commit of the stash'])),
     ('changeline.autoFetch.interval', setting('number', 0, 'Fetch all remotes every N minutes (0 = off).')),
     ('changeline.statusBar.showBranch', setting('boolean', True, 'Show the current branch in the status bar.')),
+    ('changeline.decorations.highlightDirectories', setting('boolean', False, 'Color folders that contain changed files in the Explorer (*Highlight directories that contain modified files*). Works together with `changeline.decorations.explorer`.')),
+    ('changeline.changelists.highlightInactive', setting('boolean', False, 'Highlight files from changelists that are not active in the Explorer and in editor tabs (*Highlight files from non-active changelists*).')),
+    ('changeline.changelists.removeEmptyInactive', setting('string', 'ask', 'What happens to an empty changelist when another one is made active.', enum=['ask', 'silently', 'never'], enumDescriptions=['Ask whether to delete it', 'Delete it silently', 'Keep it'])),
     ('changeline.decorations.explorer', setting('boolean', False, 'Color files in the Explorer by their Git status (JetBrains file status colors). Usually the built-in Git extension already does this.')),
     ('changeline.issueNavigation', setting('array', [], 'Issue navigation like in JetBrains IDEs: issue IDs in commit messages that match `pattern` (a regular expression) link to `link`, where `$0` is the whole match and `$1`… its groups. `#123` links to GitHub and GitLab issues automatically.', items=O(type='object', properties=O(pattern=O(type='string'), link=O(type='string')), required=['pattern', 'link']))),
     ('changeline.github.enterpriseHosts', setting('array', [], 'Host names of GitHub Enterprise servers (e.g. `git.example.com`) for the Pull Requests tool window.', items=O(type='string'))),
@@ -532,6 +559,7 @@ colors = [
     color('changeline.unversionedForeground', 'Unversioned files.', '#D1675A', '#993300'),
     color('changeline.conflictForeground', 'Files with merge conflicts.', '#D5756C', '#E10000'),
     color('changeline.ignoredForeground', 'Ignored files.', '#848504', '#827717'),
+    color('changeline.inactiveChangelistForeground', 'Files from changelists that are not active.', '#9E9E9E', '#7A7A7A'),
 ]
 
 contributes = O()

@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { completeWord, wordAt, wrapTyping } from '../../shared/commitMessage';
+import { addBlankLine, completeWord, wordAt, wrapBody, wrapTyping } from '../../shared/commitMessage';
 import { hostingIssueRules, linkIssues } from '../../shared/issueLinks';
 
 test('wrapTyping: breaks a body line at its last space before the margin, never the subject', () => {
@@ -32,4 +32,14 @@ test('linkIssues: issue references become links, overlapping rules keep the firs
 	]);
 	assert.deepEqual(linkIssues('!3 and #4', hostingIssueRules('gitlab', 'https://gitlab.com/g/p')).filter((p) => p.url).map((p) => p.url), ['https://gitlab.com/g/p/-/merge_requests/3', 'https://gitlab.com/g/p/-/issues/4']);
 	assert.deepEqual(linkIssues('plain', [{ pattern: '(', link: 'x' }]), [{ text: 'plain' }]);
+});
+
+test('wrapBody wraps long body lines at word boundaries and keeps list indents', () => {
+	const msg = 'Subject\n\nThis body line is clearly longer than twenty characters\n- a bullet that is also far too long';
+	assert.equal(wrapBody(msg, 20), 'Subject\n\nThis body line is\nclearly longer than\ntwenty characters\n- a bullet that is\n  also far too long');
+});
+
+test('addBlankLine inserts the blank line after the subject', () => {
+	assert.equal(addBlankLine('Subject\nbody'), 'Subject\n\nbody');
+	assert.equal(addBlankLine('Subject\n\nbody'), 'Subject\n\nbody');
 });

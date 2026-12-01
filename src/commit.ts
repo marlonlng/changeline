@@ -8,6 +8,8 @@ import { workingChunks } from './chunks';
 import { applyChunks, chunkKey, DiffChunk, diffLines, isBinary, splitLines } from './shared/diff';
 import { config, pathKey, plural, showError } from './util';
 import type { ChangesView, FileNode } from './views/changesView';
+import { showDialog } from './webviews/dialogPanel';
+import { matchBranch, pushWithProgress } from './webviews/pushPanel';
 
 export interface CommitOptions {
 	signOff: boolean;
@@ -50,11 +52,13 @@ export class CommitController implements vscode.Disposable {
 			if (cl.active.id === lastActive) {
 				return;
 			}
-			const previous = cl.get(lastActive)?.comment ?? '';
+			const previous = cl.get(lastActive);
 			lastActive = cl.active.id;
-			if (!this._message.trim() || this._message === previous) {
-				this.setMessage(cl.active.comment ?? '');
+			const draft = this._message.trim();
+			if (previous && draft && draft !== (previous.comment ?? '').trim()) {
+				cl.edit(previous.id, previous.name, draft);
 			}
+			this.setMessage(cl.active.comment ?? '');
 		});
 	}
 
@@ -237,7 +241,25 @@ export class CommitController implements vscode.Disposable {
 			return false;
 		}
 
-		const detached = repos.filter((r) => r.state.detached && r.state.operation === 'none');
+		for (const repo of repos) {
+			if (!(await ensureUser(repo))) {
+				return false;
+			}
+		}
+
+		const warnState = config('commit.warnInDetachedHeadOrRebase', true);
+		const rebasing = warnState ? repos.filter((r) => r.state.operation === 'rebase') : [];
+		if (rebasing.length) {
+			const choice = await vscode.window.showWarningMessage(
+				vscode.l10n.t('{0} is being rebased. The commit is added to the branch that is being rebased.', rebasing.map((r) => r.name).join(', ')),
+				{ modal: true },
+				vscode.l10n.t('Commit'),
+			);
+			if (choice !== vscode.l10n.t('Commit')) {
+				return false;
+			}
+		}
+		const detached = warnState ? repos.filter((r) => r.state.detached && r.state.operation === 'none') : [];
 		if (detached.length) {
 			const choice = await vscode.window.showWarningMessage(
 				vscode.l10n.t(
@@ -295,6 +317,10 @@ export class CommitController implements vscode.Disposable {
 			this.amendedFrom = undefined;
 			this._amend = false;
 			this.setMessage('');
+			const active = services().changelists.active;
+			if (active.comment && active.comment.trim() === message.trim()) {
+				services().changelists.edit(active.id, active.name, undefined);
+			}
 			await this.loadTemplate();
 			const subject = message.split('\n')[0];
 			const count = committed.reduce((n, c) => n + c.count, 0);
@@ -303,7 +329,7 @@ export class CommitController implements vscode.Disposable {
 				this.postCommitChecks = this.runChecksAfterCommit([...filesByRepo.values()].flat(), req.options, subject);
 			}
 			await this.cleanupChangelists();
-			if (req.push) {
+			if (req.push && !(committed.length === 1 && (await pushWithoutDialog(committed[0].repo)))) {
 				await vscode.commands.executeCommand('changeline.push', committed.length === 1 ? committed[0].repo : undefined);
 			}
 			return true;
@@ -568,9 +594,10 @@ export class CommitController implements vscode.Disposable {
 				}
 				const oldLines = splitLines(head?.toString('utf8') ?? '');
 				const newLines = splitLines(work.toString('utf8'));
+				const todoPattern = todoRegex();
 				for (const chunk of diffLines(oldLines, newLines)) {
 					for (let i = chunk.newStart; i < chunk.newEnd; i++) {
-						if (/\b(TODO|FIXME)\b/.test(newLines[i])) {
+						if (todoPattern.test(newLines[i])) {
 							todos.push(`${f.change.path}:${i + 1}`);
 						}
 					}
@@ -625,3 +652,65 @@ export function groupByRepo(files: FileNode[]): Map<Repository, FileNode[]> {
 	return map;
 }
 
+
+/**
+ * JetBrains' "Show Push dialog for Commit and Push" turned off (or on only for protected branches): pushes the
+ * current branch to its upstream right away. Returns false when the dialog is needed after all.
+ */
+async function pushWithoutDialog(repo: Repository): Promise<boolean> {
+	const branch = repo.state.branch;
+	const upstream = repo.state.upstream;
+	if (!branch || !upstream) {
+		return false;
+	}
+	const remotes = (await repo.getRemotes()).map((r) => r.name).sort((a, b) => b.length - a.length);
+	const remote = remotes.find((r) => upstream.startsWith(`${r}/`));
+	if (!remote) {
+		return false;
+	}
+	const remoteBranch = upstream.slice(remote.length + 1);
+	const isProtected = config<string[]>('push.protectedBranches', ['master', 'main']).some((p) => matchBranch(p, remoteBranch));
+	if (config('commit.showPushDialog', true) && (!config('commit.showPushDialogOnlyForProtected', false) || isProtected)) {
+		return false;
+	}
+	await pushWithProgress(repo, { remote, source: branch, remoteBranch });
+	return true;
+}
+
+/**
+ * JetBrains asks for the Git user before the first commit when user.name or user.email are not defined, and sets
+ * them for this repository or globally. Returns false when the commit is cancelled.
+ */
+async function ensureUser(repo: Repository): Promise<boolean> {
+	const user = await repo.getUser();
+	if (user.name && user.email) {
+		return true;
+	}
+	const result = await showDialog({
+		title: vscode.l10n.t('Git User Name Is Not Defined'),
+		description: vscode.l10n.t('Your name and email address are recorded in each commit of {0}.', repo.name),
+		fields: [
+			{ id: 'name', type: 'text', label: vscode.l10n.t('Name:'), value: user.name ?? '', required: true, focus: !user.name },
+			{ id: 'email', type: 'text', label: vscode.l10n.t('Email:'), value: user.email ?? '', required: true, focus: !!user.name },
+			{ id: 'global', type: 'checkbox', label: vscode.l10n.t('Set properties globally'), value: true },
+		],
+		okLabel: vscode.l10n.t('Set and Commit'),
+		width: 480,
+	});
+	if (!result) {
+		return false;
+	}
+	const scope = result.values.global === true ? ['--global'] : [];
+	await repo.runOp(['config', ...scope, 'user.name', String(result.values.name).trim()]);
+	await repo.runOp(['config', ...scope, 'user.email', String(result.values.email).trim()]);
+	return true;
+}
+
+/** The TODO filter of "Check TODO" (`changeline.commit.todoPattern`), falling back to TODO and FIXME when it is not a valid regular expression. */
+function todoRegex(): RegExp {
+	try {
+		return new RegExp(config('commit.todoPattern', '\\b(TODO|FIXME)\\b'), 'i');
+	} catch {
+		return /\b(TODO|FIXME)\b/;
+	}
+}

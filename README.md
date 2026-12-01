@@ -63,7 +63,7 @@ It talks to the `git` executable directly and works next to (or instead of) VS C
 | Show History / History for Selection / Compare with Revision / Compare with Branch / Show Current Revision | Editor and explorer context menu → **Git** |
 | VCS Operations popup (⌥\`) | *VCS Operations Popup…* (⌥\`) |
 | Git console | *Show Git Console* (all commands Changeline runs) |
-| File status colors | Local Changes, Shelf and Stash use JetBrains colors; optional for the Explorer (`changeline.decorations.explorer`) |
+| File status colors | Local Changes, Shelf and Stash use JetBrains colors; optional for the Explorer (`changeline.decorations.explorer`, with folders that contain changes: `changeline.decorations.highlightDirectories`) and for files from non-active changelists (`changeline.changelists.highlightInactive`) |
 | Partial changelists | ⇄ next to a change in the diff viewer or in the change popup moves just that chunk to another changelist; new changes in a file of another changelist go to the active changelist |
 | Restore workspace on branch switching | `changeline.branches.restoreWorkspace` |
 | Synchronous branch control | With several repositories the branches popup works on all of them (`changeline.branches.syncControl`) |
@@ -81,11 +81,15 @@ Always available:
 | F4 in Local Changes | Jump to Source |
 | ⌥⌘Z / Ctrl+Alt+Z in Local Changes | Rollback |
 | F6 in Local Changes | Move to Another Changelist |
+| ⌃Space in Local Changes | Set Active Changelist |
+| ⇧⌘H / Ctrl+Shift+H in Local Changes | Shelve Silently |
+| ⌥⌘A / Ctrl+Alt+A in Local Changes | Add to VCS |
+| ⇧⌘U / ⌥⌘U in the Shelf | Unshelve / Unshelve Silently |
 | ⌘↩ / ⌥⌘↩ in the commit message | Commit / Commit and Push |
 | F7 / ⇧F7 in diff and merge windows | Next / previous change |
 | ⌥← / ⌥→ in the diff window | Previous / next file |
 
-Enable `changeline.jetbrainsKeymap` for the JetBrains defaults: ⌘K commit, ⇧⌘K push, ⌘T update project, ⌘D diff, ⌥⌘Z rollback, ⌘9 log, ⌘0 commit tool window, ⌃V VCS popup (macOS), Ctrl+Shift+\` branches. Note that ⌘K replaces VS Code's ⌘K chord prefix while this is on.
+Enable `changeline.jetbrainsKeymap` for the JetBrains defaults: ⌘K commit, ⌥⌘K commit and push, ⇧⌘K push, ⌥⌘A add to VCS in the editor, ⌘T update project, ⌘D diff, ⌥⌘Z rollback, ⌘9 log, ⌘0 commit tool window, ⌃V VCS popup (macOS), Ctrl+Shift+\` branches. Note that ⌘K replaces VS Code's ⌘K chord prefix while this is on.
 
 ## Settings
 

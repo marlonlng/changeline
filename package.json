@@ -142,6 +142,12 @@
 				"icon": "$(check)"
 			},
 			{
+				"command": "changeline.commitAndPush",
+				"title": "%command.commitAndPush%",
+				"category": "Changeline",
+				"icon": "$(repo-push)"
+			},
+			{
 				"command": "changeline.commitFile",
 				"title": "%command.commitFile%",
 				"category": "Changeline",
@@ -363,6 +369,12 @@
 				"title": "%command.applyPatch%",
 				"category": "Changeline",
 				"icon": "$(file-add)"
+			},
+			{
+				"command": "changeline.applyPatchFromClipboard",
+				"title": "%command.applyPatchFromClipboard%",
+				"category": "Changeline",
+				"icon": "$(clippy)"
 			},
 			{
 				"command": "changeline.refresh",
@@ -684,6 +696,18 @@
 				"title": "%command.shelf.showDiff%",
 				"category": "Changeline",
 				"icon": "$(diff)"
+			},
+			{
+				"command": "changeline.shelf.showDiffWithLocal",
+				"title": "%command.shelf.showDiffWithLocal%",
+				"category": "Changeline",
+				"icon": "$(git-compare)"
+			},
+			{
+				"command": "changeline.shelf.changeLocation",
+				"title": "%command.shelf.changeLocation%",
+				"category": "Changeline",
+				"icon": "$(folder)"
 			},
 			{
 				"command": "changeline.stash.refresh",
@@ -1129,6 +1153,12 @@
 				"icon": "$(copy)"
 			},
 			{
+				"command": "changeline.lineStatus.stage",
+				"title": "%command.lineStatus.stage%",
+				"category": "Changeline",
+				"icon": "$(add)"
+			},
+			{
 				"command": "changeline.lineStatus.moveToChangelist",
 				"title": "%command.lineStatus.moveToChangelist%",
 				"category": "Changeline",
@@ -1251,6 +1281,14 @@
 				},
 				{
 					"command": "changeline.shelf.showDiff",
+					"when": "false"
+				},
+				{
+					"command": "changeline.shelf.showDiffWithLocal",
+					"when": "false"
+				},
+				{
+					"command": "changeline.shelf.changeLocation",
 					"when": "false"
 				},
 				{
@@ -1558,6 +1596,10 @@
 					"when": "false"
 				},
 				{
+					"command": "changeline.lineStatus.stage",
+					"when": "false"
+				},
+				{
 					"command": "changeline.lineStatus.moveToChangelist",
 					"when": "false"
 				},
@@ -1659,6 +1701,11 @@
 					"group": "3_patch@2"
 				},
 				{
+					"command": "changeline.applyPatchFromClipboard",
+					"when": "view == changeline.changes",
+					"group": "3_patch@3"
+				},
+				{
 					"command": "changeline.resolveConflicts",
 					"when": "view == changeline.changes && changeline.hasConflicts",
 					"group": "navigation@0"
@@ -1677,6 +1724,11 @@
 					"command": "changeline.shelf.emptyDeleted",
 					"when": "view == changeline.shelf",
 					"group": "1_more"
+				},
+				{
+					"command": "changeline.shelf.changeLocation",
+					"when": "view == changeline.shelf",
+					"group": "1_more@2"
 				},
 				{
 					"command": "changeline.stashChanges",
@@ -1904,6 +1956,11 @@
 					"command": "changeline.shelf.showDiff",
 					"when": "view == changeline.shelf && viewItem =~ /^changeline:shelfFile/",
 					"group": "2_view@1"
+				},
+				{
+					"command": "changeline.shelf.showDiffWithLocal",
+					"when": "view == changeline.shelf && viewItem =~ /^changeline:shelfFile/",
+					"group": "2_view@2"
 				},
 				{
 					"command": "changeline.shelf.createPatch",
@@ -2478,6 +2535,11 @@
 					"group": "navigation@2"
 				},
 				{
+					"command": "changeline.lineStatus.stage",
+					"when": "originalResourceScheme == changeline && changeline.stagingArea",
+					"group": "navigation@1"
+				},
+				{
 					"command": "changeline.lineStatus.showDiff",
 					"when": "originalResourceScheme == changeline",
 					"group": "navigation@3"
@@ -2628,6 +2690,48 @@
 				"key": "alt+0",
 				"mac": "cmd+0",
 				"when": "config.changeline.jetbrainsKeymap"
+			},
+			{
+				"command": "changeline.commitAndPush",
+				"key": "ctrl+alt+k",
+				"mac": "cmd+alt+k",
+				"when": "config.changeline.jetbrainsKeymap"
+			},
+			{
+				"command": "changeline.changes.setActive",
+				"key": "ctrl+space",
+				"mac": "ctrl+space",
+				"when": "focusedView == changeline.changes"
+			},
+			{
+				"command": "changeline.changes.shelveSilently",
+				"key": "ctrl+shift+h",
+				"mac": "cmd+shift+h",
+				"when": "focusedView == changeline.changes"
+			},
+			{
+				"command": "changeline.changes.addToVcs",
+				"key": "ctrl+alt+a",
+				"mac": "cmd+alt+a",
+				"when": "focusedView == changeline.changes"
+			},
+			{
+				"command": "changeline.addFile",
+				"key": "ctrl+alt+a",
+				"mac": "cmd+alt+a",
+				"when": "config.changeline.jetbrainsKeymap && editorTextFocus && resourceScheme == file"
+			},
+			{
+				"command": "changeline.shelf.unshelve",
+				"key": "ctrl+shift+u",
+				"mac": "cmd+shift+u",
+				"when": "focusedView == changeline.shelf"
+			},
+			{
+				"command": "changeline.shelf.unshelveSilently",
+				"key": "ctrl+alt+u",
+				"mac": "cmd+alt+u",
+				"when": "focusedView == changeline.shelf"
 			}
 		],
 		"configuration": {
@@ -2724,6 +2828,26 @@
 					],
 					"default": null,
 					"markdownDescription": "%config.commit.warnAboutCrlf%"
+				},
+				"changeline.commit.showPushDialog": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.commit.showPushDialog%"
+				},
+				"changeline.commit.showPushDialogOnlyForProtected": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.commit.showPushDialogOnlyForProtected%"
+				},
+				"changeline.commit.warnInDetachedHeadOrRebase": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.commit.warnInDetachedHeadOrRebase%"
+				},
+				"changeline.commit.todoPattern": {
+					"type": "string",
+					"default": "\\b(TODO|FIXME)\\b",
+					"markdownDescription": "%config.commit.todoPattern%"
 				},
 				"changeline.commit.offerDeleteEmptyChangelist": {
 					"type": "boolean",
@@ -3000,6 +3124,44 @@
 					"default": true,
 					"markdownDescription": "%config.shelf.removeAfterUnshelve%"
 				},
+				"changeline.addNewFiles": {
+					"type": "string",
+					"default": "ask",
+					"markdownDescription": "%config.addNewFiles%",
+					"enum": [
+						"ask",
+						"silently",
+						"never"
+					],
+					"enumDescriptions": [
+						"%config.addNewFiles.ask%",
+						"%config.addNewFiles.silently%",
+						"%config.addNewFiles.never%"
+					]
+				},
+				"changeline.patch.detectInClipboard": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.patch.detectInClipboard%"
+				},
+				"changeline.shelf.location": {
+					"type": "string",
+					"default": "",
+					"markdownDescription": "%config.shelf.location%"
+				},
+				"changeline.stash.showDiffWith": {
+					"type": "string",
+					"default": "local",
+					"markdownDescription": "%config.stash.showDiffWith%",
+					"enum": [
+						"local",
+						"parent"
+					],
+					"enumDescriptions": [
+						"%config.stash.showDiffWith.local%",
+						"%config.stash.showDiffWith.parent%"
+					]
+				},
 				"changeline.autoFetch.interval": {
 					"type": "number",
 					"default": 0,
@@ -3009,6 +3171,31 @@
 					"type": "boolean",
 					"default": true,
 					"markdownDescription": "%config.statusBar.showBranch%"
+				},
+				"changeline.decorations.highlightDirectories": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.decorations.highlightDirectories%"
+				},
+				"changeline.changelists.highlightInactive": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.changelists.highlightInactive%"
+				},
+				"changeline.changelists.removeEmptyInactive": {
+					"type": "string",
+					"default": "ask",
+					"markdownDescription": "%config.changelists.removeEmptyInactive%",
+					"enum": [
+						"ask",
+						"silently",
+						"never"
+					],
+					"enumDescriptions": [
+						"%config.changelists.removeEmptyInactive.ask%",
+						"%config.changelists.removeEmptyInactive.silently%",
+						"%config.changelists.removeEmptyInactive.never%"
+					]
 				},
 				"changeline.decorations.explorer": {
 					"type": "boolean",
@@ -3147,6 +3334,16 @@
 					"light": "#827717",
 					"highContrast": "#848504",
 					"highContrastLight": "#827717"
+				}
+			},
+			{
+				"id": "changeline.inactiveChangelistForeground",
+				"description": "%color.inactiveChangelistForeground%",
+				"defaults": {
+					"dark": "#9E9E9E",
+					"light": "#7A7A7A",
+					"highContrast": "#9E9E9E",
+					"highContrastLight": "#7A7A7A"
 				}
 			}
 		]

@@ -49,3 +49,36 @@ export function completeWord(word: string, candidates: readonly string[], limit 
 	}
 	return scored.sort((a, b) => a.score - b.score || a.c.length - b.c.length || a.c.localeCompare(b.c)).slice(0, limit).map((s) => s.c);
 }
+
+/** The quick-fix "Reformat" of the body length inspection: wraps body lines longer than the margin at word boundaries. */
+export function wrapBody(message: string, margin: number): string {
+	const lines = message.split('\n');
+	const out = lines.slice(0, 2);
+	for (const line of lines.slice(2)) {
+		if (line.length <= margin) {
+			out.push(line);
+			continue;
+		}
+		const indent = /^\s*(?:[-*+]\s+|\d+[.)]\s+)?/.exec(line)![0];
+		const hang = ' '.repeat(indent.length);
+		let current = indent;
+		let words = 0;
+		for (const word of line.slice(indent.length).split(/\s+/).filter(Boolean)) {
+			if (words && current.length + 1 + word.length > margin) {
+				out.push(current);
+				current = hang + word;
+			} else {
+				current = words ? `${current} ${word}` : current + word;
+			}
+			words++;
+		}
+		out.push(current);
+	}
+	return out.join('\n');
+}
+
+/** The quick-fix of the blank line inspection: inserts the blank line between subject and body. */
+export function addBlankLine(message: string): string {
+	const lines = message.split('\n');
+	return lines.length > 1 && lines[1].trim() !== '' ? [lines[0], '', ...lines.slice(1)].join('\n') : message;
+}

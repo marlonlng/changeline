@@ -381,6 +381,15 @@ export class Repository {
 		}
 	}
 
+	/** Paths among `relPaths` that git ignores. */
+	async ignoredPaths(relPaths: string[]): Promise<string[]> {
+		if (!relPaths.length) {
+			return [];
+		}
+		const r = await this.run(['check-ignore', '--stdin', '-z'], { input: relPaths.join('\0'), acceptExitCodes: [1] });
+		return r.stdout.split('\0').filter(Boolean);
+	}
+
 	async getConfig(key: string): Promise<string | undefined> {
 		const r = await this.run(['config', '--get', key], { acceptExitCodes: [1] });
 		return r.exitCode === 0 ? r.stdout.trim() : undefined;

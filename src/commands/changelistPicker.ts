@@ -1,20 +1,49 @@
 import * as vscode from 'vscode';
+import { DEFAULT_LIST_ID, type Changelist } from '../changelists';
 import { services } from '../services';
+import { config } from '../util';
 import { showDialog } from '../webviews/dialogPanel';
 
-/** Asks for a changelist like JetBrains' Move to Another Changelist; "New Changelist..." opens the dialog. Returns the list id. */
+/**
+ * JetBrains' Move to Another Changelist dialog: an existing changelist or the name of a new one, its comment and
+ * "Set active". Returns the id of the target changelist.
+ */
 export async function pickChangelist(title: string, current?: string): Promise<string | undefined> {
 	const cl = services().changelists;
-	const items: (vscode.QuickPickItem & { id?: string })[] = [
-		...cl.all.map((l) => ({ label: l.name, description: l.id === current ? vscode.l10n.t('current') : l.id === cl.active.id ? vscode.l10n.t('active') : undefined, id: l.id })),
-		{ label: '', kind: vscode.QuickPickItemKind.Separator },
-		{ label: vscode.l10n.t('$(add) New Changelist...'), id: '__new' },
-	];
-	const pick = await vscode.window.showQuickPick(items, { title });
-	if (!pick?.id) {
+	const others = cl.all.filter((l) => l.id !== current);
+	const initial = (others.find((l) => l.id === cl.active.id) ?? others[0] ?? cl.active).name;
+	const result = await showDialog({
+		title,
+		fields: [
+			{
+				id: 'changelist',
+				type: 'combo',
+				label: vscode.l10n.t('To changelist:'),
+				value: initial,
+				options: cl.all.map((l) => ({ value: l.name, label: l.id === current ? `${l.name} (${vscode.l10n.t('current')})` : l.name })),
+				required: true,
+				focus: true,
+			},
+			{ id: 'comment', type: 'textarea', label: vscode.l10n.t('Comment:'), rows: 3, placeholder: vscode.l10n.t('Keeps the comment of an existing changelist when empty') },
+			{ id: 'active', type: 'checkbox', label: vscode.l10n.t('Set active'), value: false },
+		],
+		okLabel: 'OK',
+		width: 520,
+	});
+	const name = String(result?.values.changelist ?? '').trim();
+	if (!result || !name) {
 		return undefined;
 	}
-	return pick.id === '__new' ? newChangelistDialog() : pick.id;
+	const comment = String(result.values.comment ?? '').trim() || undefined;
+	const found = cl.findByName(name);
+	const list = found ?? cl.create(name, comment);
+	if (found && comment) {
+		cl.edit(found.id, found.name, comment);
+	}
+	if (result.values.active === true) {
+		cl.setActive(list.id);
+	}
+	return list.id;
 }
 
 /** Moves one chunk of a file to a changelist the user picks. */
@@ -46,4 +75,27 @@ export async function newChangelistDialog(): Promise<string | undefined> {
 		return undefined;
 	}
 	return cl.create(String(result.values.name).trim(), String(result.values.comment ?? '').trim() || undefined, result.values.active === true).id;
+}
+
+/** JetBrains' "When an empty changelist becomes inactive": asks, deletes it silently or keeps it. */
+export async function removeIfEmpty(list: Changelist): Promise<void> {
+	const cl = services().changelists;
+	const mode = config<'ask' | 'silently' | 'never'>('changelists.removeEmptyInactive', 'ask');
+	if (mode === 'never' || list.id === DEFAULT_LIST_ID || !cl.get(list.id) || config('commit.useStagingArea', false)) {
+		return;
+	}
+	const used = services().repos.repositories.some((r) => r.state.changes.some((c) => cl.listOf(r.absolutePath(c.path)).id === list.id));
+	if (used) {
+		return;
+	}
+	if (mode === 'ask') {
+		const del = vscode.l10n.t('Delete');
+		const choice = await vscode.window.showInformationMessage(vscode.l10n.t('Changelist \'{0}\' is empty. Delete it?', list.name), del, vscode.l10n.t('Keep'));
+		if (choice !== del) {
+			return;
+		}
+	}
+	if (cl.get(list.id) && cl.active.id !== list.id) {
+		cl.remove(list.id);
+	}
 }

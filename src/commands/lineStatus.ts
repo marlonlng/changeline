@@ -3,7 +3,7 @@ import { localChangeTarget, openDiff } from '../diff';
 import type { Repository } from '../git/repository';
 import { services } from '../services';
 import { chunkKey, diffLines, splitLines } from '../shared/diff';
-import { chunkForLineChange, LineChange, originalText, revertLineChange, textDelta } from '../shared/lineChanges';
+import { applyLineChanges, chunkForLineChange, LineChange, originalText, revertLineChange, textDelta } from '../shared/lineChanges';
 import { config } from '../util';
 import type { ScmIntegration } from '../views/scmProvider';
 import { moveChunkToChangelist } from './changelistPicker';
@@ -54,6 +54,14 @@ export function registerLineStatusCommands(ctx: CommandContext, scm: ScmIntegrat
 		const change = c.repo.state.changes.find((x) => x.path === rel) ?? { path: rel, status: 'M' as const };
 		const group = config('commit.useStagingArea', false) ? 'unstaged' : 'changelist';
 		await openDiff({ targets: [localChangeTarget(c.repo, change, group)], index: 0, focus: c.changes[c.index] });
+	});
+	ctx.register('changeline.lineStatus.stage', async (uri?: unknown, changes?: unknown, index?: unknown) => {
+		const c = await changeAt(scm, uri, changes, index);
+		if (!c) {
+			return;
+		}
+		await c.repo.writeIndexContent(c.repo.relativePath(c.uri.fsPath), applyLineChanges(c.original, c.document.getText(), [c.changes[c.index]]));
+		await c.repo.refresh();
 	});
 	ctx.register('changeline.lineStatus.copy', async (uri?: unknown, changes?: unknown, index?: unknown) => {
 		const c = await changeAt(scm, uri, changes, index);
