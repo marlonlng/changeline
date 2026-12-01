@@ -151,6 +151,9 @@ export function FileTree(props: {
 	/** A counter shown after the file name, e.g. the review comments of the file. */
 	badge?: (file: FileItem) => string | undefined;
 	badgeTitle?: string;
+	/** A dot before the file name, e.g. for files of a pull request that are not viewed yet. */
+	dot?: (file: FileItem) => boolean;
+	dotTitle?: string;
 }) {
 	const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 	useEffect(() => {
@@ -253,6 +256,7 @@ export function FileTree(props: {
 									/>
 								)}
 								<Icon name={fileIcon(row.file!.status)} className={`st-${row.file!.status}`} />
+								{props.dot?.(row.file!) && <span class="unseen-dot" title={props.dotTitle} />}
 								<span class={`name st-${row.file!.status}`}>{row.label}</span>
 								{row.file!.origPath && <span class="detail">← {row.file!.origPath}</span>}
 								{row.detail && <span class="detail">{row.detail}</span>}

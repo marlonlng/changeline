@@ -574,3 +574,12 @@ body.vscode-high-contrast-light {
 	color: var(--vscode-descriptionForeground);
 	font-size: 0.9em;
 }
+
+.jg-file-tree .unseen-dot {
+	flex: none;
+	width: 6px;
+	height: 6px;
+	margin: 0 4px 0 2px;
+	border-radius: 50%;
+	background: var(--vscode-notificationsInfoIcon-foreground, var(--vscode-focusBorder));
+}

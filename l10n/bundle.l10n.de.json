@@ -1464,5 +1464,7 @@
 	"The branch changed since, so this cannot be undone.": "Der Branch hat sich seitdem geändert, das lässt sich nicht mehr rückgängig machen.",
 	"Squashed {0} commits.": "{0} Commits zusammengeführt.",
 	"Dropped commit \"{0}\".": "Commit „{0}“ verworfen.",
-	"Dropped {0} commits.": "{0} Commits verworfen."
+	"Dropped {0} commits.": "{0} Commits verworfen.",
+	"Committed by another author: {0} <{1}>": "Von einem anderen Autor committet: {0} <{1}>",
+	"Not viewed yet": "Noch nicht angesehen"
 }

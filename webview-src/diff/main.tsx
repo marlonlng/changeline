@@ -372,6 +372,11 @@ function App() {
 				if (f >= 0 && f < data.files.length) {
 					void navigate(f);
 				}
+			} else if (e.key.toLowerCase() === 'd' && e.shiftKey && (e.ctrlKey || e.metaKey)) {
+				e.preventDefault();
+				const gear = document.querySelector('button[title="' + t('Diff Settings') + '"]') as HTMLElement | null;
+				const r = gear?.getBoundingClientRect();
+				setMenu(r ? { x: Math.max(0, r.right - 240), y: r.bottom + 2 } : { x: 40, y: 40 });
 			} else if (e.key === 'Tab' && e.ctrlKey && e.shiftKey && sideBySide) {
 				e.preventDefault();
 				const target = document.activeElement && leftRef.current?.contains(document.activeElement) ? bodyRef.current : leftRef.current;

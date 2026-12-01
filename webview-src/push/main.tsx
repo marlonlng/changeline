@@ -16,6 +16,7 @@ interface Target {
 	sourceLabel: string;
 	remotes: string[];
 	remoteBranches?: Record<string, string[]>;
+	userEmail?: string;
 	remote?: string;
 	remoteBranch: string;
 	exists: boolean;
@@ -146,7 +147,13 @@ function App() {
 									>
 										<Icon name="git-commit" />
 										<span class="name">{c.subject}</span>
-										<span class="detail">{c.author}</span>
+										{target.userEmail && c.authorEmail && c.authorEmail.toLowerCase() !== target.userEmail ? (
+											<span class="detail other-author" title={t('Committed by another author: {0} <{1}>', c.author, c.authorEmail)}>
+												{c.author} *
+											</span>
+										) : (
+											<span class="detail">{c.author}</span>
+										)}
 										<span class="detail">{formatDate(c.authorDate, 'relative')}</span>
 									</div>
 								))}

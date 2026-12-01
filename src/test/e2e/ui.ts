@@ -139,7 +139,8 @@ test('diff viewer: highlighting, word diff, whitespace, collapse, F7, unified, i
 	await diffSetting('Annotate with Git Blame');
 	await w.waitFor(`!document.querySelector('.diff-body .ann')`, 'annotations off');
 
-	await w.click('button[title="Diff Settings"]');
+	await w.key('d', { shift: true, meta: true, ctrl: true });
+	await w.waitFor(`[...document.querySelectorAll('.jg-menu .item')].some((e) => e.textContent.includes('Synchronize Scrolling'))`, 'Ctrl/Cmd+Shift+D opens the diff settings');
 	await w.clickText('.jg-menu .item', 'Show Indent Guides');
 	await w.waitFor(`!!document.querySelector('.diff-body.indent-guides') && [...document.querySelectorAll('.pane.r .code[style]')].some((c) => c.style.getPropertyValue('--ind') === '2ch')`, 'indent guides for the indented line');
 	await w.click('button[title="Diff Settings"]');
@@ -934,9 +935,12 @@ test('push dialog: commits to push, new branch marker, push to a remote', async 
 
 	await r.checkout('main', { newBranch: 'push-new' });
 	await commitFile('push2.txt', 'new branch\n', 'on a new branch');
+	await r.run(['-c', 'user.name=Other Author', '-c', 'user.email=other@example.com', 'commit', '-q', '--allow-empty', '-m', 'by someone else']);
+	await r.refresh();
 	await vscode.commands.executeCommand('changeline.push', r);
 	v = await webview(/^Push Commits/);
-	await v.waitFor(`!!document.querySelector('.new-badge') && document.querySelectorAll('.commit').length === 1`, 'new branch marker');
+	await v.waitFor(`!!document.querySelector('.new-badge') && document.querySelectorAll('.commit').length === 2`, 'new branch marker');
+	assert.deepEqual(await v.eval(`[...document.querySelectorAll('.commit .other-author')].map((e) => e.textContent.trim())`), ['Other Author *'], 'commits by other authors are marked');
 	await v.click('.target-link');
 	await v.waitFor(`[...document.querySelectorAll('.target-editor datalist option')].some((o) => o.value === 'main')`, 'existing remote branches offered for the target');
 	await v.eval(`document.querySelector('.target-editor input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
@@ -1221,8 +1225,9 @@ test('pull requests panel (GitLab API mock): list, state and text filters, detai
 		await v.waitFor(`document.querySelector('.pr-details')?.textContent.includes('Add RateLimiter service')`, 'commits tab');
 		await v.clickText('.tabs .tab', 'Files');
 		await v.waitFor(`document.querySelector('.pr-details')?.textContent.includes('RateLimiter.php')`, 'files tab');
+		await v.waitFor(`document.querySelectorAll('.jg-file-tree .unseen-dot').length === 1`, 'the file is marked as not viewed');
 		await v.click('.jg-file-tree .file-check');
-		await v.waitFor(`document.querySelector('.jg-file-tree .file-check')?.checked && document.querySelector('.viewed-count')?.textContent.startsWith('1 of 1')`, 'file marked as viewed');
+		await v.waitFor(`document.querySelector('.jg-file-tree .file-check')?.checked && document.querySelector('.viewed-count')?.textContent.startsWith('1 of 1') && !document.querySelector('.jg-file-tree .unseen-dot')`, 'file marked as viewed');
 		await v.clickText('.tabs .tab', 'Overview');
 		assert.ok((await v.count('button[title="Edit Labels"]')) === 1 && (await v.count('button[title="Edit Reviewers"]')) === 1 && (await v.count('button[title="Edit Assignees"]')) === 1, 'metadata can be edited');
 		assert.equal(await v.count('button[title="Edit Title"]'), 1);

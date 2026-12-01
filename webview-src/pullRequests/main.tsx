@@ -845,6 +845,8 @@ function App() {
 											onCheck={(f, viewed) => act('setViewed', { number: details.number, path: f.path, viewed })}
 											badge={(f) => (reviewComments(f.path) ? String(reviewComments(f.path)) : undefined)}
 											badgeTitle={t('Review comments')}
+											dot={filesCommit ? undefined : (f) => !details.files.find((x) => x.path === f.path)?.viewed}
+											dotTitle={t('Not viewed yet')}
 										/>
 										<div class="jg-muted viewed-count">{t('{0} of {1} files viewed', details.files.filter((f) => f.viewed).length, details.files.length)}</div>
 										<div class="file-stats jg-muted">

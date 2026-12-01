@@ -16,6 +16,8 @@ interface PushTarget {
 	remotes: string[];
 	/** Branch names of each remote, for the completion of the target branch. */
 	remoteBranches: Record<string, string[]>;
+	/** E-mail of the Git user, to mark commits by other authors. */
+	userEmail?: string;
 	remote?: string;
 	remoteBranch: string;
 	exists: boolean;
@@ -51,6 +53,7 @@ async function buildTarget(repo: Repository, source?: string, remote?: string, r
 		source: source ?? 'HEAD',
 		sourceLabel: source ? source.slice(0, 8) : branch ?? 'HEAD',
 		remotes,
+		userEmail: (await repo.getConfig('user.email'))?.toLowerCase(),
 		remoteBranches: Object.fromEntries(remotes.map((name) => [name, repo.refs.filter((x) => x.type === 'remote' && x.remote === name && !x.shortName.endsWith('/HEAD')).map((x) => x.shortName.slice(name.length + 1))])),
 		remote: r,
 		remoteBranch: rb,
