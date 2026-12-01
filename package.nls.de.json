@@ -353,5 +353,7 @@
 	"config.diff.alignChanges": "Die Zeilen von Änderungen im Side-by-side-Viewer mit Füllzeilen ausrichten (*Align Changes*).",
 	"command.logFile.showThreeSideDiff": "Diff mit beiden Eltern zeigen (dreiseitig)",
 	"command.changes.compareThreeVersions": "HEAD, Staged und lokale Version vergleichen",
-	"command.compareDirectories": "Verzeichnisse vergleichen"
+	"command.compareDirectories": "Verzeichnisse vergleichen",
+	"command.log.rebaseOntoCommit": "Aktuellen Branch auf ausgewählten Commit rebasen...",
+	"command.lineStatus.commit": "Diese Änderung committen..."
 }

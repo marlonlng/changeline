@@ -63,6 +63,32 @@ export function registerLineStatusCommands(ctx: CommandContext, scm: ScmIntegrat
 		await c.repo.writeIndexContent(c.repo.relativePath(c.uri.fsPath), applyLineChanges(c.original, c.document.getText(), [c.changes[c.index]]));
 		await c.repo.refresh();
 	});
+	ctx.register('changeline.lineStatus.commit', async (uri?: unknown, changes?: unknown, index?: unknown) => {
+		const c = await changeAt(scm, uri, changes, index);
+		if (!c) {
+			return;
+		}
+		const abs = c.repo.absolutePath(c.repo.relativePath(c.uri.fsPath));
+		await c.document.save();
+		const oldLines = splitLines(c.original);
+		const newLines = splitLines(c.document.getText());
+		const chunks = diffLines(oldLines, newLines);
+		const i = chunkForLineChange(chunks, c.changes[c.index]);
+		const keys = chunks.map((x) => chunkKey(x, oldLines, newLines));
+		const cl = services().changelists;
+		if (config('commit.useStagingArea', false)) {
+			await c.repo.writeIndexContent(c.repo.relativePath(c.uri.fsPath), applyLineChanges(c.original, c.document.getText(), [c.changes[c.index]]));
+		} else if (i >= 0) {
+			cl.includeOnly([abs]);
+			keys.forEach((k, n) => {
+				if (n !== i) {
+					cl.setChunkInclusion(abs, k, false, keys);
+				}
+			});
+		}
+		await c.repo.refresh();
+		await vscode.commands.executeCommand('changeline.commit');
+	});
 	ctx.register('changeline.lineStatus.copy', async (uri?: unknown, changes?: unknown, index?: unknown) => {
 		const c = await changeAt(scm, uri, changes, index);
 		const text = c && originalText(c.original, c.changes[c.index]);

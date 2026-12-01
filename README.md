@@ -116,6 +116,9 @@ Changelist mode never touches your real index when committing. Changeline builds
 - The Commit tool window shows Local Changes, Commit Message, Shelf and Stash as views of one sidebar container instead of tabs.
 - Changelists are stored per workspace (`workspaceState`), the shelf in the extension's workspace storage.
 - Local History is an IDE feature, not part of Git, and is not included.
+- Changelist conflicts are not tracked: as in JetBrains IDEs with partial changelists, editing a file of another changelist puts the new change into the active changelist as a chunk of its own.
+- The CI status of a commit is shown in the commit details of the log, not as a column, because every commit needs its own request to GitHub or GitLab.
+- The three-side viewer is the merge window in read-only mode.
 
 [FEATURES.md](FEATURES.md) lists every JetBrains Git feature with where to find it in Changeline and how it is tested. Screenshots of the real VS Code window are in [docs/screenshots](docs/screenshots).
 

@@ -934,6 +934,31 @@ test('line-level partial commit: an excluded line of a chunk stays out of the co
 	await repo.refresh();
 });
 
+test('log: rebase the current branch onto a selected commit', async () => {
+	const repo = mainRepo();
+	const original = repo.state.branch!;
+	await repo.run(['checkout', '-q', '-b', 'onto-target']);
+	const target = await commitFile('onto.txt', 'target\n', 'onto target');
+	await repo.run(['checkout', '-q', original]);
+	await repo.run(['checkout', '-q', '-b', 'onto-work']);
+	await commitFile('onto-work.txt', 'work\n', 'onto work');
+	await repo.refresh();
+	await vscode.commands.executeCommand('changeline.showLog');
+	const c = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+	c.setSelection([]);
+	const restore = stubWindow({ warning: (_m, items) => items[0], info: () => undefined });
+	try {
+		await vscode.commands.executeCommand('changeline.log.rebaseOntoCommit', { logId: c.id, hash: target });
+		assert.equal(await repo.revParse('HEAD~1'), target, 'onto-work now sits on the selected commit');
+		assert.equal((await repo.getCommit('HEAD')).subject, 'onto work');
+	} finally {
+		restore();
+		await repo.run(['checkout', '-q', original]).catch(() => undefined);
+		await repo.run(['branch', '-D', 'onto-target', 'onto-work']).catch(() => undefined);
+		await repo.refresh();
+	}
+});
+
 test('review comments in the editor: threads, review comment, reply, resolve', async () => {
 	const { PrEditorComments } = await import('../../views/prEditorComments');
 	const repo = mainRepo();
@@ -1439,6 +1464,17 @@ test('change popup in the editor gutter: copy, move to another changelist, rollb
 		await vscode.env.clipboard.writeText('');
 		await vscode.commands.executeCommand('changeline.lineStatus.copy', uri, changes, 0);
 		assert.equal(await vscode.env.clipboard.readText(), '2\n');
+
+		await vscode.commands.executeCommand('changeline.lineStatus.commit', uri, changes, 1);
+		{
+			const { chunkKey, diffLines, splitLines } = await import('../../shared/diff');
+			const ol = splitLines('1\n2\n3\n4\n5\n6\n7\n');
+			const nl = splitLines(doc.getText());
+			const keys = diffLines(ol, nl).map((c) => chunkKey(c, ol, nl));
+			assert.equal(cl.getExcludedChunks(abs).has(keys[0]), true, 'Commit this Change leaves the other change out');
+			assert.equal(cl.getExcludedChunks(abs).has(keys[1]), false, 'the change of the popup is included');
+			cl.setChunkInclusion(abs, keys[0], true, keys);
+		}
 
 		const list = cl.create('Gutter list');
 		const { chunkKey, diffLines, splitLines } = await import('../../shared/diff');

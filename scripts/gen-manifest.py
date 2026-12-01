@@ -141,6 +141,7 @@ log_cmds = [
     ('compareWithLocal', 'Compare with Local', 'git-compare'),
     ('showDiff', 'Show Diff', 'diff'),
     ('resetToHere', 'Reset Current Branch to Here...', 'discard'),
+    ('rebaseOntoCommit', 'Rebase Current Branch onto Selected Commit...', 'git-pull-request-go-to-changes'),
     ('revertCommit', 'Revert Commit', 'reply'),
     ('undoCommit', 'Undo Commit...', 'debug-step-back'),
     ('editMessage', 'Edit Commit Message...', 'edit'),
@@ -221,6 +222,7 @@ cmd('changeline.lineStatus.rollback', 'Rollback Lines', 'discard')
 cmd('changeline.lineStatus.showDiff', 'Show Diff', 'diff')
 cmd('changeline.lineStatus.copy', 'Copy', 'copy')
 cmd('changeline.lineStatus.stage', 'Stage', 'add')
+cmd('changeline.lineStatus.commit', 'Commit this Change...', 'check')
 cmd('changeline.lineStatus.moveToChangelist', 'Move to Another Changelist...', 'arrow-swap')
 
 hidden_prefix = ('changeline.logRemote.', 'changeline.changes.', 'changeline.shelf.', 'changeline.stash.', 'changeline.log.', 'changeline.logFile.', 'changeline.logBranch.', 'changeline.lineStatus.', 'changeline.pr.')
@@ -340,6 +342,7 @@ menus['webview/context'] = [
     O(command='changeline.log.compareWithLocal', when=f"{C} && !multiple", group='2_view@3'),
     O(command='changeline.log.showDiff', when=f"{C} && !multiple", group='2_view@4'),
     O(command='changeline.log.resetToHere', when=f"{C} && !multiple", group='3_reset@1'),
+    O(command='changeline.log.rebaseOntoCommit', when=f"{C} && !multiple && !inHead", group='3_reset@2'),
     O(command='changeline.log.revertCommit', when=C, group='3_reset@2'),
     O(command='changeline.log.undoCommit', when=f"{C} && isHead && !multiple", group='3_reset@3'),
     O(command='changeline.log.editMessage', when=f"{C} && inHead && !multiple", group='4_rewrite@1'),
@@ -448,6 +451,7 @@ menus['scm/change/title'] = [
     O(command='changeline.lineStatus.moveToChangelist', when=f'{LS} && !changeline.stagingArea', group='navigation@1'),
     O(command='changeline.lineStatus.copy', when=LS, group='navigation@2'),
     O(command='changeline.lineStatus.stage', when=f'{LS} && changeline.stagingArea', group='navigation@1'),
+    O(command='changeline.lineStatus.commit', when=LS, group='navigation@0'),
     O(command='changeline.lineStatus.showDiff', when=LS, group='navigation@3'),
     O(command='changeline.lineStatus.rollback', when=LS, group='navigation@4'),
 ]

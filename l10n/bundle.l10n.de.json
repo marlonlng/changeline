@@ -1320,5 +1320,6 @@
 	"Synchronize Selected to the Right": "Auswahl nach rechts synchronisieren",
 	"Synchronize Selected to the Left": "Auswahl nach links synchronisieren",
 	"No files match the filters": "Keine Dateien passen zu den Filtern",
-	"Only the first 20000 files of each folder are compared.": "Nur die ersten 20000 Dateien jedes Ordners werden verglichen."
+	"Only the first 20000 files of each folder are compared.": "Nur die ersten 20000 Dateien jedes Ordners werden verglichen.",
+	"Rebase {0} onto {1} \"{2}\"?": "{0} auf {1} \"{2}\" rebasen?"
 }

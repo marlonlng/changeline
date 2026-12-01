@@ -424,6 +424,17 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		}
 		await vscode.commands.executeCommand('changeline.commit', { message });
 	});
+	ctx.register('changeline.log.rebaseOntoCommit', async (arg?: LogArg) => {
+		const sel = await selectedCommits(arg);
+		if (!sel || !sel.repo.state.branch) {
+			return;
+		}
+		const c = sel.commits[0];
+		if (!(await confirm(vscode.l10n.t('Rebase {0} onto {1} "{2}"?', sel.repo.state.branch, shortHash(c.hash), c.subject), vscode.l10n.t('Rebase')))) {
+			return;
+		}
+		await handleOutcome(sel.repo, await withSmartStash(sel.repo, vscode.l10n.t('Rebase'), () => sel.repo.rebase(c.hash)), vscode.l10n.t('Rebased {0} onto {1}', sel.repo.state.branch, shortHash(c.hash)));
+	});
 	ctx.register('changeline.log.undoCommit', async (arg?: LogArg) => {
 		const sel = await selectedCommits(arg);
 		if (!sel) {

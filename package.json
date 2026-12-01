@@ -877,6 +877,12 @@
 				"icon": "$(discard)"
 			},
 			{
+				"command": "changeline.log.rebaseOntoCommit",
+				"title": "%command.log.rebaseOntoCommit%",
+				"category": "Changeline Log",
+				"icon": "$(git-pull-request-go-to-changes)"
+			},
+			{
 				"command": "changeline.log.revertCommit",
 				"title": "%command.log.revertCommit%",
 				"category": "Changeline Log",
@@ -1261,6 +1267,12 @@
 				"icon": "$(add)"
 			},
 			{
+				"command": "changeline.lineStatus.commit",
+				"title": "%command.lineStatus.commit%",
+				"category": "Changeline",
+				"icon": "$(check)"
+			},
+			{
 				"command": "changeline.lineStatus.moveToChangelist",
 				"title": "%command.lineStatus.moveToChangelist%",
 				"category": "Changeline",
@@ -1463,6 +1475,10 @@
 				},
 				{
 					"command": "changeline.log.resetToHere",
+					"when": "false"
+				},
+				{
+					"command": "changeline.log.rebaseOntoCommit",
 					"when": "false"
 				},
 				{
@@ -1731,6 +1747,10 @@
 				},
 				{
 					"command": "changeline.lineStatus.stage",
+					"when": "false"
+				},
+				{
+					"command": "changeline.lineStatus.commit",
 					"when": "false"
 				},
 				{
@@ -2207,6 +2227,11 @@
 					"command": "changeline.log.resetToHere",
 					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'commit' && !multiple",
 					"group": "3_reset@1"
+				},
+				{
+					"command": "changeline.log.rebaseOntoCommit",
+					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'commit' && !multiple && !inHead",
+					"group": "3_reset@2"
 				},
 				{
 					"command": "changeline.log.revertCommit",
@@ -2727,6 +2752,11 @@
 					"command": "changeline.lineStatus.stage",
 					"when": "originalResourceScheme == changeline && changeline.stagingArea",
 					"group": "navigation@1"
+				},
+				{
+					"command": "changeline.lineStatus.commit",
+					"when": "originalResourceScheme == changeline",
+					"group": "navigation@0"
 				},
 				{
 					"command": "changeline.lineStatus.showDiff",
