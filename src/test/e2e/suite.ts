@@ -2326,6 +2326,43 @@ test('update: Update info opened right away, branch of another worktree fast-for
 	}
 });
 
+test('submodules: registered below the scan depth, on a branch or detached', async () => {
+	const s = api._test.services();
+	const git = s.git;
+	const os = await import('os');
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-sub-'));
+	const bare = path.join(tmp, 'lib.git');
+	const seed = path.join(tmp, 'seed');
+	const host = path.join(ws, 'subhost');
+	const id = ['-c', 'user.name=E2E Tester', '-c', 'user.email=e2e@example.com'];
+	try {
+		await git.exec(tmp, ['init', '-q', '--bare', bare]);
+		await git.exec(tmp, ['init', '-q', seed]);
+		fs.writeFileSync(path.join(seed, 'lib.txt'), 'lib\n');
+		await git.exec(seed, ['add', 'lib.txt']);
+		await git.exec(seed, [...id, 'commit', '-q', '-m', 'lib']);
+		await git.exec(seed, ['push', '-q', bare, 'HEAD:refs/heads/main']);
+		await git.exec(bare, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
+		fs.mkdirSync(host, { recursive: true });
+		await git.exec(host, ['init', '-q']);
+		fs.writeFileSync(path.join(host, 'host.txt'), 'host\n');
+		await git.exec(host, ['add', 'host.txt']);
+		await git.exec(host, [...id, 'commit', '-q', '-m', 'host']);
+		await git.exec(host, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', bare, 'libs/deep/lib']);
+		await git.exec(host, [...id, 'commit', '-q', '-m', 'add submodule']);
+		await s.repos.scan();
+		const sub = await waitFor(() => s.repos.repositories.find((r) => fs.realpathSync(r.root) === fs.realpathSync(path.join(host, 'libs', 'deep', 'lib'))), 'submodule registered as a repository although it is deeper than the scan depth');
+		const hostRepo = s.repos.repositories.find((r) => fs.realpathSync(r.root) === fs.realpathSync(host))!;
+		assert.deepEqual(await hostRepo.submodules(), [{ path: 'libs/deep/lib', initialized: true, onBranch: true }]);
+		await git.exec(sub.root, ['checkout', '-q', '--detach']);
+		assert.deepEqual(await hostRepo.submodules(), [{ path: 'libs/deep/lib', initialized: true, onBranch: false }], 'a detached submodule is updated with git submodule update');
+	} finally {
+		fs.rmSync(host, { recursive: true, force: true });
+		await s.repos.scan();
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

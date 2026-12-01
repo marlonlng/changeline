@@ -156,8 +156,11 @@ export async function updateProject(repos: readonly Repository[]): Promise<void>
 			}
 			await saved?.restore();
 			if (config('update.submodules', true) && fs.existsSync(path.join(repo.root, '.gitmodules'))) {
-				report(vscode.l10n.t('Updating submodules of {0}...', repo.name));
-				await repo.runOp(['submodule', 'update', '--init', '--recursive']).catch((e) => showError(e, vscode.l10n.t('Submodule update failed')));
+				const detached = (await repo.submodules().catch(() => [])).filter((s) => !s.onBranch).map((s) => s.path);
+				if (detached.length) {
+					report(vscode.l10n.t('Updating submodules of {0}...', repo.name));
+					await repo.runOp(['submodule', 'update', '--init', '--recursive', '--', ...detached]).catch((e) => showError(e, vscode.l10n.t('Submodule update failed')));
+				}
 			}
 			const after = repo.state.head;
 			let commits = 0;

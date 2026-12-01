@@ -64,6 +64,17 @@ export class RepositoryManager implements vscode.Disposable {
 			}
 			await this.scanChildren(folder.uri.fsPath, depth, found);
 		}
+		for (const repo of [...found.values()]) {
+			for (const sub of await repo.submodules().catch(() => [])) {
+				const dir = path.join(repo.root, sub.path);
+				if (sub.initialized && ![...found.values()].some((r) => path.resolve(r.root) === path.resolve(dir))) {
+					const opened = await Repository.open(this.git, dir);
+					if (opened && !found.has(opened.root)) {
+						found.set(opened.root, opened);
+					}
+				}
+			}
+		}
 		const existing = new Map(this.repos.map((r) => [r.root, r]));
 		const next: Repository[] = [];
 		for (const [root, repo] of found) {

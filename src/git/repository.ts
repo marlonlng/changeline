@@ -796,6 +796,28 @@ export class Repository {
 		await this.refresh();
 	}
 
+	/** The submodules (recursively) with whether they are initialized and whether a branch is checked out in them. */
+	async submodules(): Promise<{ path: string; initialized: boolean; onBranch: boolean }[]> {
+		if (!fs.existsSync(path.join(this.root, '.gitmodules'))) {
+			return [];
+		}
+		const out = (await this.run(['submodule', 'status', '--recursive'], { acceptExitCodes: [1, 128] })).stdout;
+		const result: { path: string; initialized: boolean; onBranch: boolean }[] = [];
+		for (const line of out.split('\n')) {
+			const m = /^([ +\-U])[0-9a-f]+ (.+?)(?: \(.*\))?$/.exec(line);
+			if (!m) {
+				continue;
+			}
+			const initialized = m[1] !== '-';
+			let onBranch = false;
+			if (initialized) {
+				onBranch = (await this.git.exec(path.join(this.root, m[2]), ['symbolic-ref', '-q', 'HEAD'], { acceptExitCodes: [1] }).catch(() => ({ exitCode: 1 }))).exitCode === 0;
+			}
+			result.push({ path: m[2], initialized, onBranch });
+		}
+		return result;
+	}
+
 	/** Patch from HEAD to the given contents of tracked files, built in a temporary index (partial changelists). */
 	async patchWithContents(files: { path: string; content: string }[]): Promise<string> {
 		if (!files.length) {
