@@ -271,7 +271,15 @@ export async function savePatch(content: string, defaultName: string, root?: str
 	const uri = await vscode.window.showSaveDialog({ defaultUri: folder ? vscode.Uri.joinPath(folder, defaultName) : undefined, filters: { Patch: ['patch', 'diff'] } });
 	if (uri) {
 		await fs.promises.writeFile(uri.fsPath, content, 'utf8');
-		void vscode.window.showInformationMessage(vscode.l10n.t('Patch saved to {0}', uri.fsPath));
+		const after = config<'ask' | 'reveal' | 'nothing'>('patch.afterCreate', 'ask');
+		if (after === 'reveal') {
+			await vscode.commands.executeCommand('revealFileInOS', uri);
+		} else if (after === 'ask') {
+			const reveal = vscode.l10n.t('Reveal in File Manager');
+			if ((await vscode.window.showInformationMessage(vscode.l10n.t('Patch saved to {0}', uri.fsPath), reveal)) === reveal) {
+				await vscode.commands.executeCommand('revealFileInOS', uri);
+			}
+		}
 	}
 }
 

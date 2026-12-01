@@ -1,9 +1,12 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { commitFileTarget, openDiff } from '../diff';
+import { toGitUri } from '../content';
+import { commitFileTarget, openDiff, revisionTarget } from '../diff';
 import type { Repository } from '../git/repository';
 import { services } from '../services';
+import { filterPatch } from '../shared/patch';
 import type { ShelvedList } from '../shelf';
 import { config, plural, showError } from '../util';
 import type { ShelfNode, ShelfView } from '../views/shelfView';
@@ -245,9 +248,11 @@ export function registerStashShelfCommands(ctx: CommandContext, stashView: Stash
 		for (const node of nodes) {
 			if (node.type === 'list') {
 				lists.set(node.list.id, { list: node.list });
-			} else if (node.type === 'file') {
+			} else if (node.type === 'file' || node.type === 'dir') {
 				const entry = lists.get(node.list.id) ?? { list: node.list, only: new Set<string>() };
-				entry.only?.add(`${node.repoIndex}:${node.file.path}`);
+				for (const f of node.type === 'dir' ? node.files : [node]) {
+					entry.only?.add(`${f.repoIndex}:${f.file.path}`);
+				}
 				lists.set(node.list.id, entry);
 			}
 		}
@@ -340,6 +345,70 @@ export function registerStashShelfCommands(ctx: CommandContext, stashView: Stash
 	ctx.register('changeline.shelf.emptyDeleted', async () => {
 		if (await confirm(vscode.l10n.t('Permanently delete all recently deleted shelved changelists?'), vscode.l10n.t('Delete'))) {
 			await services().shelf.emptyRecentlyDeleted();
+		}
+	});
+	const toggleSetting = (key: string, fallback: boolean) => vscode.workspace.getConfiguration('changeline').update(key, !config(key, fallback), vscode.ConfigurationTarget.Global);
+	ctx.register('changeline.shelf.toggleRecentlyDeleted', () => toggleSetting('shelf.showRecentlyDeleted', true));
+	ctx.register('changeline.shelf.toggleGroupByDirectory', () => toggleSetting('shelf.groupByDirectory', false));
+	ctx.register('changeline.shelf.copyPatch', async (n?: ShelfNode, ns?: ShelfNode[]) => {
+		let patch = '';
+		for (const { list, only } of listsOf(n, ns)) {
+			const all = await services().shelf.readPatch(list);
+			patch += only ? filterPatch(all, [...only].map((k) => k.slice(k.indexOf(':') + 1))) : all;
+		}
+		if (patch) {
+			await vscode.env.clipboard.writeText(patch);
+			vscode.window.setStatusBarMessage(vscode.l10n.t('$(copy) Patch copied to the clipboard'), 4000);
+		}
+	});
+	ctx.register('changeline.stashSilently', async (arg?: unknown) => {
+		const repo = await resolveRepo(arg);
+		if (!repo) {
+			return;
+		}
+		if (!repo.state.changes.length) {
+			void vscode.window.showInformationMessage(vscode.l10n.t('No local changes to stash.'));
+			return;
+		}
+		await repo.stash({});
+		stashView.refresh();
+		vscode.window.setStatusBarMessage(vscode.l10n.t('$(archive) Stashed the local changes of {0}', repo.name), 4000);
+	});
+	const stashFile = (n?: StashNode) => {
+		const node = stashView.selected(n);
+		return node?.type === 'file' ? node : undefined;
+	};
+	ctx.register('changeline.stash.showDiffWithLocal', async (n?: StashNode) => {
+		const node = stashFile(n);
+		if (node) {
+			await openDiff({ targets: [{ ...revisionTarget(node.repo, node.stash.hash, undefined, { ...node.file, status: 'M' }), leftTitle: node.stash.ref, rightTitle: vscode.l10n.t('Local') }], index: 0 });
+		}
+	});
+	ctx.register('changeline.stash.editSource', async (n?: StashNode) => {
+		const node = stashFile(n);
+		if (node && fs.existsSync(node.repo.absolutePath(node.file.path))) {
+			await vscode.window.showTextDocument(vscode.Uri.file(node.repo.absolutePath(node.file.path)));
+		}
+	});
+	ctx.register('changeline.stash.openRepositoryVersion', async (n?: StashNode) => {
+		const node = stashFile(n);
+		if (node && node.file.status !== 'D') {
+			await vscode.window.showTextDocument(toGitUri(node.repo, node.stash.hash, node.file.path), { preview: true });
+		}
+	});
+	ctx.register('changeline.stash.applySelectedChanges', async (n?: StashNode) => {
+		const node = stashFile(n);
+		if (!node) {
+			return;
+		}
+		const paths = node.file.origPath ? [node.file.origPath, node.file.path] : [node.file.path];
+		const patch = await node.repo.createPatch({ from: `${node.stash.hash}^1`, to: node.stash.hash, paths });
+		const file = path.join(os.tmpdir(), `changeline-stash-${Date.now()}.patch`);
+		await fs.promises.writeFile(file, patch, 'utf8');
+		try {
+			await handleOutcome(node.repo, await node.repo.applyPatch(file, { threeWay: true }), vscode.l10n.t('Applied the changes of {0} from {1}', node.file.path, node.stash.ref));
+		} finally {
+			await fs.promises.rm(file, { force: true });
 		}
 	});
 	ctx.register('changeline.shelf.createPatch', async (n?: ShelfNode) => {

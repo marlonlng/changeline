@@ -2007,6 +2007,152 @@ test('cherry-pick adds the source reference only for commits on protected branch
 	}
 });
 
+test('stash: Stash Silently, Show Diff with Local, Open Repository Version and Apply Selected Changes of a stashed file', async () => {
+	const repo = mainRepo();
+	await commitFile('st-a.txt', 'a\n', 'stash files a');
+	await commitFile('st-b.txt', 'b\n', 'stash files b');
+	fs.writeFileSync(repo.absolutePath('st-a.txt'), 'a stashed\n');
+	fs.writeFileSync(repo.absolutePath('st-b.txt'), 'b stashed\n');
+	await repo.refresh();
+	const before = (await repo.getStashes()).length;
+	try {
+		await vscode.commands.executeCommand('changeline.stashSilently', repo);
+		const stashes = await waitFor(async () => ((await repo.getStashes()).length === before + 1 ? repo.getStashes() : undefined), 'stashed silently');
+		assert.equal(read('st-a.txt'), 'a\n', 'local changes stashed');
+		const stash = stashes[0];
+		const files = await repo.getStashFiles(stash);
+		const node = (p: string) => ({ type: 'file' as const, repo, stash, file: files.find((f) => f.path === p)! });
+		await vscode.commands.executeCommand('changeline.stash.showDiffWithLocal', node('st-a.txt'));
+		const panel = await waitFor(() => api._test.diffPanel(), 'diff with local');
+		const data = (await panel.request('ready')) as { left: string; right: string };
+		assert.equal(data.left, 'a stashed\n');
+		assert.equal(data.right, 'a\n');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await vscode.commands.executeCommand('changeline.stash.openRepositoryVersion', node('st-b.txt'));
+		await waitFor(() => vscode.window.activeTextEditor?.document.getText() === 'b stashed\n', 'stashed version opened');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await vscode.commands.executeCommand('changeline.stash.applySelectedChanges', node('st-b.txt'));
+		await waitFor(() => read('st-b.txt') === 'b stashed\n', 'one file applied from the stash');
+		assert.equal(read('st-a.txt'), 'a\n', 'the other file stays stashed');
+	} finally {
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		if ((await repo.getStashes()).length > before) {
+			await repo.stashDrop('stash@{0}');
+		}
+		await repo.run(['checkout', '--', 'st-a.txt', 'st-b.txt']).catch(() => undefined);
+		await repo.refresh();
+	}
+});
+
+test('shelf and patches: Copy as Patch to Clipboard, already unshelved files restorable, Group by Directory, Show Recently Deleted', async () => {
+	const s = api._test.services();
+	const repo = mainRepo();
+	const view = api._test.shelfView;
+	fs.mkdirSync(repo.absolutePath('shd'), { recursive: true });
+	await commitFile('shd/one.txt', '1\n', 'shelf dir one');
+	await commitFile('two.txt', '2\n', 'shelf dir two');
+	fs.writeFileSync(repo.absolutePath('shd/one.txt'), '1 changed\n');
+	fs.writeFileSync(repo.absolutePath('two.txt'), '2 changed\n');
+	await repo.refresh();
+	const nodes = await waitFor(() => {
+		const files = api._test.changesView.allFiles().filter((f) => f.change.path === 'shd/one.txt' || f.change.path === 'two.txt');
+		return files.length === 2 ? files : undefined;
+	}, 'both files changed');
+	let list: Awaited<ReturnType<typeof s.shelf.shelve>> | undefined;
+	try {
+		await vscode.commands.executeCommand('changeline.changes.copyPatch', nodes[0], nodes);
+		assert.deepEqual((await import('../../shared/patch')).patchFiles(await vscode.env.clipboard.readText()).sort(), ['shd/one.txt', 'two.txt']);
+		list = await s.shelf.shelve('copy and restore', nodes.map((f) => ({ repo: f.repo, change: f.change })));
+		await view.refresh();
+		const children = await view.getChildren({ type: 'list', list });
+		const two = children.find((n) => n.type === 'file' && n.file.path === 'two.txt')!;
+		await vscode.commands.executeCommand('changeline.shelf.copyPatch', two, [two]);
+		assert.deepEqual((await import('../../shared/patch')).patchFiles(await vscode.env.clipboard.readText()), ['two.txt'], 'only the selected shelved file');
+
+		await setting('shelf.groupByDirectory', true);
+		const grouped = await view.getChildren({ type: 'list', list });
+		assert.deepEqual(grouped.map((n) => (n.type === 'dir' ? `dir:${n.dir}` : n.type === 'file' ? n.file.path : n.type)), ['two.txt', 'dir:shd'], 'files of a folder grouped');
+		await setting('shelf.groupByDirectory', undefined);
+
+		await setting('shelf.removeAfterUnshelve', true);
+		await vscode.commands.executeCommand('changeline.shelf.unshelveSilently', two, [two]);
+		await waitFor(() => read('two.txt') === '2 changed\n', 'one file unshelved');
+		const lists = await s.shelf.list();
+		const kept = lists.find((l) => l.id === list!.id)!;
+		assert.deepEqual(kept.repos[0].files.map((f) => f.path), ['shd/one.txt'], 'the unshelved file left the list');
+		const recycled = lists.find((l) => l.deleted && l.name === 'copy and restore')!;
+		assert.ok(recycled, 'the unshelved file is kept under Recently Deleted');
+		assert.deepEqual(recycled.repos[0].files.map((f) => f.path), ['two.txt']);
+		await view.refresh();
+		assert.ok((await view.getChildren()).some((n) => n.type === 'deleted'), 'Recently Deleted shown');
+		await setting('shelf.showRecentlyDeleted', false);
+		assert.ok(!(await view.getChildren()).some((n) => n.type === 'deleted'), 'Recently Deleted hidden');
+		await setting('shelf.showRecentlyDeleted', undefined);
+		await s.shelf.restore(recycled);
+		await s.shelf.delete(recycled);
+		await s.shelf.delete(recycled);
+	} finally {
+		await setting('shelf.groupByDirectory', undefined);
+		await setting('shelf.removeAfterUnshelve', undefined);
+		await setting('shelf.showRecentlyDeleted', undefined);
+		if (list) {
+			await s.shelf.delete(list);
+		}
+		await repo.run(['checkout', '--', 'shd/one.txt', 'two.txt']).catch(() => undefined);
+		await repo.refresh();
+	}
+});
+
+test('Merge Conflicts node: Accept Theirs; files created outside VS Code added silently; Run tool after commit', async () => {
+	const repo = mainRepo();
+	const original = repo.state.branch!;
+	await commitFile('mc.txt', 'base\n', 'mc base');
+	await repo.run(['checkout', '-q', '-b', 'mc-theirs']);
+	await commitFile('mc.txt', 'theirs\n', 'mc theirs');
+	await repo.run(['checkout', '-q', original]);
+	await commitFile('mc.txt', 'ours\n', 'mc ours');
+	await repo.merge('mc-theirs');
+	await repo.refresh();
+	const marker = path.join(ws, '.vscode', 'after-commit.marker');
+	try {
+		const node = await waitFor(() => api._test.changesView.allFiles().find((f) => f.group === 'conflicts' && f.change.path === 'mc.txt'), 'conflict listed');
+		await vscode.commands.executeCommand('changeline.changes.acceptTheirs', node, [node]);
+		await waitFor(async () => (await repo.refresh(), repo.state.conflicts.length === 0), 'conflict resolved');
+		assert.equal(read('mc.txt'), 'theirs\n');
+		await repo.commit({ message: 'mc merged' });
+		await repo.refresh();
+
+		await setting('addNewFiles', 'silently');
+		await setting('addNewFilesFromOutside', true);
+		fs.writeFileSync(path.join(ws, 'outside-created.txt'), 'made by a tool\n');
+		await waitFor(async () => (await repo.refresh(), repo.state.changes.some((c) => c.path === 'outside-created.txt' && c.status === 'A')), 'file created outside VS Code added to Git', 15000);
+
+		fs.mkdirSync(path.join(ws, '.vscode'), { recursive: true });
+		const tasksFile = path.join(ws, '.vscode', 'tasks.json');
+		const previous = fs.existsSync(tasksFile) ? fs.readFileSync(tasksFile, 'utf8') : undefined;
+		fs.writeFileSync(tasksFile, JSON.stringify({ version: '2.0.0', tasks: [{ label: 'jg-after', type: 'shell', command: `echo done > "${marker}"`, presentation: { reveal: 'never' }, problemMatcher: [] }] }));
+		await waitFor(async () => (await vscode.tasks.fetchTasks()).some((t) => t.name === 'jg-after'), 'tasks.json picked up');
+		await setting('commit.afterCommitTask', 'jg-after', vscode.ConfigurationTarget.Workspace);
+		const commit = api._test.commit;
+		api._test.services().changelists.includeOnly([repo.absolutePath('outside-created.txt')]);
+		assert.equal(await commit.commit({ message: 'with tool after commit', amend: false, push: false, options: { ...commit.options, checkTodo: false } }), true);
+		assert.equal(await commit.afterCommitTool, 0);
+		assert.ok(fs.existsSync(marker), 'the tool ran after the commit');
+		if (previous !== undefined) {
+			fs.writeFileSync(tasksFile, previous);
+		}
+	} finally {
+		await repo.abortOperation().catch(() => undefined);
+		await setting('addNewFiles', undefined);
+		await setting('addNewFilesFromOutside', undefined);
+		await setting('commit.afterCommitTask', undefined, vscode.ConfigurationTarget.Workspace);
+		await repo.run(['branch', '-D', 'mc-theirs']).catch(() => undefined);
+		fs.rmSync(marker, { force: true });
+		api._test.commit.setMessage('');
+		await repo.refresh();
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

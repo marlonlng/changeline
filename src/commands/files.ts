@@ -438,13 +438,37 @@ export function watchClipboardPatches(): vscode.Disposable {
 
 /** JetBrains' "When files are created": asks whether to add files created in the editor to Git, adds them silently or leaves them unversioned. */
 export function watchCreatedFiles(): vscode.Disposable {
-	return vscode.workspace.onDidCreateFiles(async (e) => {
-		const mode = config<'ask' | 'silently' | 'never'>('addNewFiles', 'ask');
+	const fromEditor = new Set<string>();
+	const watcher = vscode.workspace.createFileSystemWatcher('**/*', false, true, true);
+	let pending: vscode.Uri[] = [];
+	let timer: NodeJS.Timeout | undefined;
+	watcher.onDidCreate((uri) => {
+		if (config<string>('addNewFiles', 'ask') !== 'silently' || !config('addNewFilesFromOutside', false) || /[\\/]\.git[\\/]/.test(uri.fsPath)) {
+			return;
+		}
+		pending.push(uri);
+		clearTimeout(timer);
+		timer = setTimeout(() => {
+			const files = pending.filter((u) => !fromEditor.has(u.fsPath));
+			pending = [];
+			fromEditor.clear();
+			void addCreated(files, 'silently');
+		}, 500);
+	});
+	const created = vscode.workspace.onDidCreateFiles(async (e) => {
+		e.files.forEach((u) => fromEditor.add(u.fsPath));
+		await addCreated(e.files, config<'ask' | 'silently' | 'never'>('addNewFiles', 'ask'));
+	});
+	return vscode.Disposable.from(watcher, created);
+}
+
+async function addCreated(uris: readonly vscode.Uri[], mode: 'ask' | 'silently' | 'never'): Promise<void> {
+	{
 		if (mode === 'never') {
 			return;
 		}
 		const byRepo = new Map<Repository, string[]>();
-		for (const uri of e.files) {
+		for (const uri of uris) {
 			const repo = uri.scheme === 'file' ? services().repos.getRepository(uri) : undefined;
 			if (repo && fs.statSync(uri.fsPath, { throwIfNoEntry: false })?.isFile()) {
 				byRepo.set(repo, [...(byRepo.get(repo) ?? []), repo.relativePath(uri.fsPath)]);
@@ -452,7 +476,8 @@ export function watchCreatedFiles(): vscode.Disposable {
 		}
 		for (const [repo, rels] of byRepo) {
 			const ignored = new Set(await repo.ignoredPaths(rels).catch(() => rels));
-			const files = rels.filter((r) => !ignored.has(r));
+			await repo.refresh();
+			const files = rels.filter((r) => !ignored.has(r) && repo.state.untracked.some((u) => u.path === r));
 			if (!files.length) {
 				continue;
 			}
@@ -477,7 +502,7 @@ export function watchCreatedFiles(): vscode.Disposable {
 			}
 			await repo.add(files);
 		}
-	});
+	}
 }
 
 /**

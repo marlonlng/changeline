@@ -34,6 +34,7 @@ cmd('changeline.renameBranch', 'Rename Branch...')
 cmd('changeline.deleteBranch', 'Delete Branch...')
 cmd('changeline.stashChanges', 'Stash Changes...', 'archive')
 cmd('changeline.unstashChanges', 'Unstash Changes...', 'archive')
+cmd('changeline.stashSilently', 'Stash Silently', 'archive')
 cmd('changeline.shelveChanges', 'Shelve Changes...', 'inbox')
 cmd('changeline.resolveConflicts', 'Resolve Conflicts...', 'warning')
 cmd('changeline.continueOperation', 'Continue Rebase / Merge / Cherry-Pick', 'debug-continue')
@@ -105,6 +106,10 @@ cmd('changeline.changes.excludeAll', 'Exclude All from Commit', 'close-all')
 cmd('changeline.changes.commitSelected', 'Commit Selected Files...', 'check')
 cmd('changeline.changes.showHistory', 'Show History', 'history')
 cmd('changeline.changes.createPatch', 'Create Patch...', 'file-diff')
+cmd('changeline.changes.copyPatch', 'Copy as Patch to Clipboard', 'copy')
+cmd('changeline.changes.merge', 'Merge...', 'git-merge')
+cmd('changeline.changes.acceptYours', 'Accept Yours')
+cmd('changeline.changes.acceptTheirs', 'Accept Theirs')
 cmd('changeline.changes.groupByDirectory', 'Group by Directory', 'list-tree')
 cmd('changeline.changes.groupByNone', 'Flat List (No Grouping)', 'list-flat')
 cmd('changeline.changes.expandAll', 'Expand All', 'expand-all')
@@ -120,10 +125,13 @@ cmd('changeline.shelf.restore', 'Restore', 'history')
 cmd('changeline.shelf.rename', 'Rename...', 'edit')
 cmd('changeline.shelf.emptyDeleted', 'Empty Recently Deleted', 'clear-all')
 cmd('changeline.shelf.createPatch', 'Create Patch...', 'file-diff')
+cmd('changeline.shelf.copyPatch', 'Copy as Patch to Clipboard', 'copy')
 cmd('changeline.shelf.importPatch', 'Import Patches...', 'file-add')
 cmd('changeline.shelf.showDiff', 'Show Diff', 'diff')
 cmd('changeline.shelf.showDiffWithLocal', 'Show Diff with Local', 'git-compare')
 cmd('changeline.shelf.changeLocation', 'Change Shelves Location...', 'folder')
+cmd('changeline.shelf.toggleRecentlyDeleted', 'Show / Hide Recently Deleted', 'trash')
+cmd('changeline.shelf.toggleGroupByDirectory', 'Group by Directory', 'list-tree')
 cmd('changeline.stash.refresh', 'Refresh', 'refresh')
 cmd('changeline.stash.apply', 'Apply', 'check')
 cmd('changeline.stash.pop', 'Pop', 'arrow-circle-up')
@@ -132,6 +140,10 @@ cmd('changeline.stash.drop', 'Drop', 'trash')
 cmd('changeline.stash.clear', 'Clear All Stashes', 'clear-all')
 cmd('changeline.stash.branch', 'Unstash as Branch...', 'git-branch')
 cmd('changeline.stash.showDiff', 'Show Diff', 'diff')
+cmd('changeline.stash.showDiffWithLocal', 'Show Diff with Local', 'git-compare')
+cmd('changeline.stash.editSource', 'Edit Source', 'go-to-file')
+cmd('changeline.stash.openRepositoryVersion', 'Open Repository Version', 'file')
+cmd('changeline.stash.applySelectedChanges', 'Apply Selected Changes', 'check')
 
 log_cmds = [
     ('copyRevision', 'Copy Revision Number', 'copy'),
@@ -271,6 +283,8 @@ menus['view/title'] = [
     O(command='changeline.shelf.refresh', when='view == changeline.shelf', group='navigation@2'),
     O(command='changeline.shelf.emptyDeleted', when='view == changeline.shelf', group='1_more'),
     O(command='changeline.shelf.changeLocation', when='view == changeline.shelf', group='1_more@2'),
+    O(command='changeline.shelf.toggleGroupByDirectory', when='view == changeline.shelf', group='0_view@1'),
+    O(command='changeline.shelf.toggleRecentlyDeleted', when='view == changeline.shelf', group='0_view@2'),
     O(command='changeline.stashChanges', when='view == changeline.stash', group='navigation@1'),
     O(command='changeline.unstashChanges', when='view == changeline.stash', group='navigation@2'),
     O(command='changeline.stash.refresh', when='view == changeline.stash', group='navigation@3'),
@@ -309,6 +323,7 @@ menus['view/item/context'] = [
     O(command='changeline.changes.shelve', when=f"{CH} && viewItem =~ /^changeline:(file|dir|changelist)/", group='3_shelve@1'),
     O(command='changeline.changes.shelveSilently', when=f"{CH} && viewItem =~ /^changeline:(file|dir|changelist)/", group='3_shelve@1b'),
     O(command='changeline.changes.createPatch', when=f"{CH} && viewItem =~ /^changeline:(file|dir|changelist)/", group='3_shelve@2'),
+    O(command='changeline.changes.copyPatch', when=f"{CH} && viewItem =~ /^changeline:(file|dir|changelist)/", group='3_shelve@3'),
     O(command='changeline.changes.addToVcs', when=f"{CH} && viewItem =~ /group=(unversioned|ignored)/", group='4_vcs@1'),
     O(command='changeline.changes.ignore', when=f"{CH} && viewItem =~ /group=unversioned/", group='4_vcs@2'),
     O(command='changeline.changes.delete', when=f"{CH} && {FILE} && viewItem =~ /status=[^D]/", group='4_vcs@3'),
@@ -317,13 +332,17 @@ menus['view/item/context'] = [
     O(command='changeline.changes.editChangelist', when=f"{CH} && viewItem =~ /^changeline:changelist/", group='5_cl@3'),
     O(command='changeline.changes.deleteChangelist', when=f"{CH} && viewItem =~ /^changeline:changelist/ && viewItem =~ /removable/", group='5_cl@4'),
     O(command='changeline.resolveConflicts', when=f"{CH} && viewItem =~ /group=conflicts/", group='1_commit@0'),
-    O(command='changeline.shelf.unshelve', when="view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File)$/", group='inline@1'),
+    O(command='changeline.changes.merge', when=f"{CH} && viewItem =~ /^changeline:file;group=conflicts/", group='1_commit@1'),
+    O(command='changeline.changes.acceptYours', when=f"{CH} && viewItem =~ /^changeline:file;group=conflicts/", group='1_commit@2'),
+    O(command='changeline.changes.acceptTheirs', when=f"{CH} && viewItem =~ /^changeline:file;group=conflicts/", group='1_commit@3'),
+    O(command='changeline.shelf.unshelve', when="view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File|Dir)$/", group='inline@1'),
     O(command='changeline.shelf.restore', when="view == changeline.shelf && viewItem == 'changeline:shelfList;deleted'", group='inline@1'),
-    O(command='changeline.shelf.unshelve', when="view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File)$/", group='1_unshelve@1'),
-    O(command='changeline.shelf.unshelveSilently', when="view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File)$/", group='1_unshelve@2'),
+    O(command='changeline.shelf.unshelve', when="view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File|Dir)$/", group='1_unshelve@1'),
+    O(command='changeline.shelf.unshelveSilently', when="view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File|Dir)$/", group='1_unshelve@2'),
     O(command='changeline.shelf.showDiff', when="view == changeline.shelf && viewItem =~ /^changeline:shelfFile/", group='2_view@1'),
     O(command='changeline.shelf.showDiffWithLocal', when="view == changeline.shelf && viewItem =~ /^changeline:shelfFile/", group='2_view@2'),
     O(command='changeline.shelf.createPatch', when="view == changeline.shelf && viewItem =~ /^changeline:shelfList/", group='2_view@2'),
+    O(command='changeline.shelf.copyPatch', when="view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File|Dir)/", group='2_view@3'),
     O(command='changeline.shelf.rename', when="view == changeline.shelf && viewItem =~ /^changeline:shelfList/", group='3_edit@1'),
     O(command='changeline.shelf.restore', when="view == changeline.shelf && viewItem == 'changeline:shelfList;deleted'", group='3_edit@2'),
     O(command='changeline.shelf.delete', when="view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File)/", group='3_edit@3'),
@@ -336,6 +355,10 @@ menus['view/item/context'] = [
     O(command='changeline.stash.drop', when="view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stash'", group='2_drop@1'),
     O(command='changeline.stash.clear', when="view =~ /^changeline\\.(stash|shelf)$/ && viewItem =~ /^changeline:stash(Repo)?$/", group='2_drop@2'),
     O(command='changeline.stash.showDiff', when="view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stashFile'", group='1_apply@1'),
+    O(command='changeline.stash.showDiffWithLocal', when="view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stashFile'", group='1_apply@2'),
+    O(command='changeline.stash.applySelectedChanges', when="view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stashFile'", group='2_apply@1'),
+    O(command='changeline.stash.editSource', when="view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stashFile'", group='3_open@1'),
+    O(command='changeline.stash.openRepositoryVersion', when="view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stashFile'", group='3_open@2'),
 ]
 C = f"{LOGVIEW} && webviewSection == 'commit'"
 menus['webview/context'] = [
@@ -537,6 +560,7 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.commit.reformatCode', setting('boolean', False, 'Default for "Reformat code" before commit (uses the formatter of the file\'s language).')),
     ('changeline.commit.optimizeImports', setting('boolean', False, 'Default for "Optimize imports" before commit (source.organizeImports).')),
     ('changeline.commit.testTask', setting('string', '', 'VS Code task run by the "Run tests" commit check (task label).')),
+    ('changeline.commit.afterCommitTask', setting('string', '', 'VS Code task run after every commit (task label), like *Run tool* in the commit options of JetBrains IDEs. Empty: none.')),
     ('changeline.commit.warnAboutCrlf', setting(['boolean', 'null'], None, 'Warn when CRLF line separators are about to be committed and core.autocrlf is not set. Default (null): on for Windows, off elsewhere.')),
     ('changeline.commit.showPushDialog', setting('boolean', True, 'Show the Push dialog for *Commit and Push*; when off, the branch is pushed to its upstream right away (*Show Push dialog for Commit and Push*).')),
     ('changeline.commit.showPushDialogOnlyForProtected', setting('boolean', False, 'Show the Push dialog for *Commit and Push* only when the branch goes to a protected branch (`changeline.push.protectedBranches`).')),
@@ -594,7 +618,11 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.worktrees.setupScript', setting('string', '', 'Command run in a terminal in every new worktree, e.g. `npm install`. Ignored files listed in `.worktreeinclude` (gitignore syntax) are copied into new worktrees.')),
     ('changeline.fetch.tags', setting('string', 'auto', 'Which tags *Fetch*, *Update Project* and auto fetch get (*Fetch tags*).', enum=['auto', 'sync', 'always', 'never'], enumDescriptions=['Tags that point to fetched commits (git default)', 'Also remove local tags that were deleted on the remote (--prune-tags)', 'All tags (--tags)', 'No tags (--no-tags)'])),
     ('changeline.addNewFiles', setting('string', 'ask', 'What happens when a file is created in VS Code inside a repository (*When files are created*).', enum=['ask', 'silently', 'never'], enumDescriptions=['Ask whether to add it to Git', 'Add it to Git silently', 'Do not add it'])),
+    ('changeline.patch.afterCreate', setting('string', 'ask', 'What happens after a patch was saved to a file (*When patch is created*).', enum=['ask', 'reveal', 'nothing'], enumDescriptions=['Ask whether to show it in the file manager', 'Show it in the file manager', 'Do nothing'])),
+    ('changeline.addNewFilesFromOutside', setting('boolean', False, 'With `changeline.addNewFiles` set to silently: also add files created outside VS Code, e.g. by build tools or the terminal (*Including files created outside the IDE*).')),
     ('changeline.patch.detectInClipboard', setting('boolean', False, 'Offer to apply a patch found in the clipboard when the window gets focus (*Analyze and apply patch from clipboard on the fly*).')),
+    ('changeline.shelf.showRecentlyDeleted', setting('boolean', True, 'Show the Recently Deleted node with deleted and already unshelved changes in the Shelf view.')),
+    ('changeline.shelf.groupByDirectory', setting('boolean', False, 'Group the files of shelved changelists by directory.')),
     ('changeline.shelf.combineWithStashes', setting('boolean', False, 'Show the stashes in the Shelf view instead of a Stash view of their own (*Combine stashes and shelves in one tab*).')),
     ('changeline.shelf.location', setting('string', '', 'Folder of the shelf (*Change Shelves Location*). Relative paths are below the first workspace folder, e.g. `.shelf` to keep it with the project. Empty: the extension\'s workspace storage.')),
     ('changeline.stash.showDiffWith', setting('string', 'local', 'What *Show Diff* on a stashed file compares the stashed version with.', enum=['local', 'parent'], enumDescriptions=['The local version', 'The parent commit of the stash'])),

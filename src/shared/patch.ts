@@ -12,6 +12,18 @@ export function patchFiles(text: string): string[] {
 	return [...new Set([...text.matchAll(/^\+\+\+ (?:b\/)?([^\t\n]+)/gm)].map((m) => m[1]).filter((p) => p !== '/dev/null'))];
 }
 
+/** The file sections of a git patch for the given new paths (Copy as Patch of some files of a shelved changelist). */
+export function filterPatch(text: string, paths: readonly string[]): string {
+	const wanted = new Set(paths);
+	return text
+		.split(/(?=^diff --git )/m)
+		.filter((section) => {
+			const m = /^diff --git a\/(.+?) b\/(.+)$/m.exec(section);
+			return !!m && (wanted.has(m[2]) || wanted.has(m[1]));
+		})
+		.join('');
+}
+
 /** Commit message and author of a patch made with git format-patch, which JetBrains puts into the commit dialog after applying it. */
 export function formatPatchInfo(text: string): { message: string; author?: string } | undefined {
 	const lines = text.split(/\r?\n/);

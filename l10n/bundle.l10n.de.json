@@ -1360,5 +1360,10 @@
 	"Commit and Rebase": "Commit und Rebase",
 	"These files are larger than {0} MB:": "Diese Dateien sind größer als {0} MB:",
 	"These file names might cause issues on other systems (Windows):": "Diese Dateinamen können auf anderen Systemen (Windows) Probleme machen:",
-	"File from non-active changelist is modified: {0} ('{1}')": "Datei aus nicht aktiver Changelist geändert: {0} ('{1}')"
+	"File from non-active changelist is modified: {0} ('{1}')": "Datei aus nicht aktiver Changelist geändert: {0} ('{1}')",
+	"$(copy) Patch copied to the clipboard": "$(copy) Patch in die Zwischenablage kopiert",
+	"$(archive) Stashed the local changes of {0}": "$(archive) Lokale Änderungen von {0} in Stash gelegt",
+	"Applied the changes of {0} from {1}": "Änderungen an {0} aus {1} angewendet",
+	"Reveal in File Manager": "Im Dateimanager zeigen",
+	"The task \"{0}\" to run after the commit was not found.": "Der Task „{0}“, der nach dem Commit laufen soll, wurde nicht gefunden."
 }

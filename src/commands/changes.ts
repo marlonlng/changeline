@@ -378,11 +378,7 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 			await vscode.commands.executeCommand('changeline.showHistory', vscode.Uri.file(f.abs));
 		}
 	});
-	ctx.register('changeline.changes.createPatch', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
-		let files = sel(node, nodes);
-		if (!files.length) {
-			files = view.includedFiles();
-		}
+	const localPatch = async (files: FileNode[]): Promise<string> => {
 		let patch = '';
 		for (const [repo, list] of groupByRepo(files)) {
 			const partial: { path: string; content: string }[] = [];
@@ -404,7 +400,48 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 				patch += await repo.createUntrackedPatch(f.change.path);
 			}
 		}
-		await savePatch(patch, 'changes.patch', groupByRepo(files).size === 1 ? [...groupByRepo(files).keys()][0].root : undefined);
+		return patch;
+	};
+	ctx.register('changeline.changes.createPatch', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
+		let files = sel(node, nodes);
+		if (!files.length) {
+			files = view.includedFiles();
+		}
+		await savePatch(await localPatch(files), 'changes.patch', groupByRepo(files).size === 1 ? [...groupByRepo(files).keys()][0].root : undefined);
+	});
+	const conflictsOf = (node?: ChangeNode, nodes?: ChangeNode[]) =>
+		[...groupByRepo(sel(node, nodes).filter((f) => f.group === 'conflicts'))].map(([repo, files]) => ({ repo, conflicts: repo.state.conflicts.filter((c) => files.some((f) => f.change.path === c.path)) }));
+	ctx.register('changeline.changes.merge', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
+		const [first] = conflictsOf(node, nodes);
+		const c = first?.conflicts[0];
+		if (!c) {
+			return;
+		}
+		if (c.ours === 'deleted' || c.theirs === 'deleted') {
+			void vscode.window.showInformationMessage(vscode.l10n.t('{0} was deleted on one side. Use "Accept Yours" or "Accept Theirs".', c.path));
+			return;
+		}
+		const { openGitConflictMerge } = await import('../webviews/mergePanel');
+		await openGitConflictMerge(first.repo, c);
+	});
+	for (const side of ['ours', 'theirs'] as const) {
+		ctx.register(side === 'ours' ? 'changeline.changes.acceptYours' : 'changeline.changes.acceptTheirs', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
+			const { acceptSide } = await import('../webviews/conflictsPanel');
+			for (const { repo, conflicts } of conflictsOf(node, nodes)) {
+				await acceptSide(repo, conflicts, side);
+				await repo.refresh();
+			}
+		});
+	}
+	ctx.register('changeline.changes.copyPatch', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
+		let files = sel(node, nodes);
+		if (!files.length) {
+			files = view.includedFiles();
+		}
+		if (files.length) {
+			await vscode.env.clipboard.writeText(await localPatch(files));
+			vscode.window.setStatusBarMessage(vscode.l10n.t('$(copy) Patch copied to the clipboard'), 4000);
+		}
 	});
 	const setGroupBy = (value: string) => vscode.workspace.getConfiguration('changeline').update('changes.groupBy', value, vscode.ConfigurationTarget.Global);
 	ctx.register('changeline.changes.groupByDirectory', () => setGroupBy('directory'));

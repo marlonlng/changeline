@@ -359,6 +359,10 @@ export class CommitController implements vscode.Disposable {
 			if (rebase) {
 				await this.autosquash(rebase.repo, await rebase.repo.getCommit(rebase.hash));
 			}
+			const tool = config<string>('commit.afterCommitTask', '');
+			if (tool) {
+				this.afterCommitTool = this.runTool(tool);
+			}
 			if (after) {
 				this.postCommitChecks = this.runChecksAfterCommit([...filesByRepo.values()].flat(), req.options, subject);
 			}
@@ -606,6 +610,27 @@ export class CommitController implements vscode.Disposable {
 		}
 		const choice = await vscode.window.showWarningMessage(vscode.l10n.t('Tests failed ("{0}" exited with code {1}).', result.label, result.exitCode ?? '?'), { modal: true }, vscode.l10n.t('Commit Anyway'));
 		return choice === vscode.l10n.t('Commit Anyway');
+	}
+
+	/** The "Run tool" of the commit options after the last commit, for tests. */
+	afterCommitTool?: Promise<number | undefined>;
+
+	/** JetBrains' "Run tool" after commit: a VS Code task by its label (`changeline.commit.afterCommitTask`). */
+	private async runTool(label: string): Promise<number | undefined> {
+		const task = (await vscode.tasks.fetchTasks()).find((t) => t.name === label || `${t.source}: ${t.name}` === label);
+		if (!task) {
+			void vscode.window.showWarningMessage(vscode.l10n.t('The task "{0}" to run after the commit was not found.', label));
+			return undefined;
+		}
+		const execution = await vscode.tasks.executeTask(task);
+		return new Promise<number | undefined>((resolve) => {
+			const sub = vscode.tasks.onDidEndTaskProcess((e) => {
+				if (e.execution === execution) {
+					sub.dispose();
+					resolve(e.exitCode);
+				}
+			});
+		});
 	}
 
 	/** Runs the test task (asking for it once); undefined when no task was chosen. */

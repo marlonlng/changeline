@@ -265,6 +265,12 @@
 				"icon": "$(archive)"
 			},
 			{
+				"command": "changeline.stashSilently",
+				"title": "%command.stashSilently%",
+				"category": "Changeline",
+				"icon": "$(archive)"
+			},
+			{
 				"command": "changeline.shelveChanges",
 				"title": "%command.shelveChanges%",
 				"category": "Changeline",
@@ -680,6 +686,28 @@
 				"icon": "$(file-diff)"
 			},
 			{
+				"command": "changeline.changes.copyPatch",
+				"title": "%command.changes.copyPatch%",
+				"category": "Changeline",
+				"icon": "$(copy)"
+			},
+			{
+				"command": "changeline.changes.merge",
+				"title": "%command.changes.merge%",
+				"category": "Changeline",
+				"icon": "$(git-merge)"
+			},
+			{
+				"command": "changeline.changes.acceptYours",
+				"title": "%command.changes.acceptYours%",
+				"category": "Changeline"
+			},
+			{
+				"command": "changeline.changes.acceptTheirs",
+				"title": "%command.changes.acceptTheirs%",
+				"category": "Changeline"
+			},
+			{
 				"command": "changeline.changes.groupByDirectory",
 				"title": "%command.changes.groupByDirectory%",
 				"category": "Changeline",
@@ -763,6 +791,12 @@
 				"icon": "$(file-diff)"
 			},
 			{
+				"command": "changeline.shelf.copyPatch",
+				"title": "%command.shelf.copyPatch%",
+				"category": "Changeline",
+				"icon": "$(copy)"
+			},
+			{
 				"command": "changeline.shelf.importPatch",
 				"title": "%command.shelf.importPatch%",
 				"category": "Changeline",
@@ -785,6 +819,18 @@
 				"title": "%command.shelf.changeLocation%",
 				"category": "Changeline",
 				"icon": "$(folder)"
+			},
+			{
+				"command": "changeline.shelf.toggleRecentlyDeleted",
+				"title": "%command.shelf.toggleRecentlyDeleted%",
+				"category": "Changeline",
+				"icon": "$(trash)"
+			},
+			{
+				"command": "changeline.shelf.toggleGroupByDirectory",
+				"title": "%command.shelf.toggleGroupByDirectory%",
+				"category": "Changeline",
+				"icon": "$(list-tree)"
 			},
 			{
 				"command": "changeline.stash.refresh",
@@ -832,6 +878,30 @@
 				"title": "%command.stash.showDiff%",
 				"category": "Changeline",
 				"icon": "$(diff)"
+			},
+			{
+				"command": "changeline.stash.showDiffWithLocal",
+				"title": "%command.stash.showDiffWithLocal%",
+				"category": "Changeline",
+				"icon": "$(git-compare)"
+			},
+			{
+				"command": "changeline.stash.editSource",
+				"title": "%command.stash.editSource%",
+				"category": "Changeline",
+				"icon": "$(go-to-file)"
+			},
+			{
+				"command": "changeline.stash.openRepositoryVersion",
+				"title": "%command.stash.openRepositoryVersion%",
+				"category": "Changeline",
+				"icon": "$(file)"
+			},
+			{
+				"command": "changeline.stash.applySelectedChanges",
+				"title": "%command.stash.applySelectedChanges%",
+				"category": "Changeline",
+				"icon": "$(check)"
 			},
 			{
 				"command": "changeline.log.copyRevision",
@@ -1398,6 +1468,22 @@
 					"when": "false"
 				},
 				{
+					"command": "changeline.changes.copyPatch",
+					"when": "false"
+				},
+				{
+					"command": "changeline.changes.merge",
+					"when": "false"
+				},
+				{
+					"command": "changeline.changes.acceptYours",
+					"when": "false"
+				},
+				{
+					"command": "changeline.changes.acceptTheirs",
+					"when": "false"
+				},
+				{
 					"command": "changeline.changes.expandAll",
 					"when": "false"
 				},
@@ -1434,6 +1520,10 @@
 					"when": "false"
 				},
 				{
+					"command": "changeline.shelf.copyPatch",
+					"when": "false"
+				},
+				{
 					"command": "changeline.shelf.showDiff",
 					"when": "false"
 				},
@@ -1443,6 +1533,14 @@
 				},
 				{
 					"command": "changeline.shelf.changeLocation",
+					"when": "false"
+				},
+				{
+					"command": "changeline.shelf.toggleRecentlyDeleted",
+					"when": "false"
+				},
+				{
+					"command": "changeline.shelf.toggleGroupByDirectory",
 					"when": "false"
 				},
 				{
@@ -1471,6 +1569,22 @@
 				},
 				{
 					"command": "changeline.stash.showDiff",
+					"when": "false"
+				},
+				{
+					"command": "changeline.stash.showDiffWithLocal",
+					"when": "false"
+				},
+				{
+					"command": "changeline.stash.editSource",
+					"when": "false"
+				},
+				{
+					"command": "changeline.stash.openRepositoryVersion",
+					"when": "false"
+				},
+				{
+					"command": "changeline.stash.applySelectedChanges",
 					"when": "false"
 				},
 				{
@@ -1929,6 +2043,16 @@
 					"group": "1_more@2"
 				},
 				{
+					"command": "changeline.shelf.toggleGroupByDirectory",
+					"when": "view == changeline.shelf",
+					"group": "0_view@1"
+				},
+				{
+					"command": "changeline.shelf.toggleRecentlyDeleted",
+					"when": "view == changeline.shelf",
+					"group": "0_view@2"
+				},
+				{
 					"command": "changeline.stashChanges",
 					"when": "view == changeline.stash",
 					"group": "navigation@1"
@@ -2096,6 +2220,11 @@
 					"group": "3_shelve@2"
 				},
 				{
+					"command": "changeline.changes.copyPatch",
+					"when": "view == changeline.changes && viewItem =~ /^changeline:(file|dir|changelist)/",
+					"group": "3_shelve@3"
+				},
+				{
 					"command": "changeline.changes.addToVcs",
 					"when": "view == changeline.changes && viewItem =~ /group=(unversioned|ignored)/",
 					"group": "4_vcs@1"
@@ -2136,8 +2265,23 @@
 					"group": "1_commit@0"
 				},
 				{
+					"command": "changeline.changes.merge",
+					"when": "view == changeline.changes && viewItem =~ /^changeline:file;group=conflicts/",
+					"group": "1_commit@1"
+				},
+				{
+					"command": "changeline.changes.acceptYours",
+					"when": "view == changeline.changes && viewItem =~ /^changeline:file;group=conflicts/",
+					"group": "1_commit@2"
+				},
+				{
+					"command": "changeline.changes.acceptTheirs",
+					"when": "view == changeline.changes && viewItem =~ /^changeline:file;group=conflicts/",
+					"group": "1_commit@3"
+				},
+				{
 					"command": "changeline.shelf.unshelve",
-					"when": "view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File)$/",
+					"when": "view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File|Dir)$/",
 					"group": "inline@1"
 				},
 				{
@@ -2147,12 +2291,12 @@
 				},
 				{
 					"command": "changeline.shelf.unshelve",
-					"when": "view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File)$/",
+					"when": "view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File|Dir)$/",
 					"group": "1_unshelve@1"
 				},
 				{
 					"command": "changeline.shelf.unshelveSilently",
-					"when": "view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File)$/",
+					"when": "view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File|Dir)$/",
 					"group": "1_unshelve@2"
 				},
 				{
@@ -2169,6 +2313,11 @@
 					"command": "changeline.shelf.createPatch",
 					"when": "view == changeline.shelf && viewItem =~ /^changeline:shelfList/",
 					"group": "2_view@2"
+				},
+				{
+					"command": "changeline.shelf.copyPatch",
+					"when": "view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File|Dir)/",
+					"group": "2_view@3"
 				},
 				{
 					"command": "changeline.shelf.rename",
@@ -2229,6 +2378,26 @@
 					"command": "changeline.stash.showDiff",
 					"when": "view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stashFile'",
 					"group": "1_apply@1"
+				},
+				{
+					"command": "changeline.stash.showDiffWithLocal",
+					"when": "view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stashFile'",
+					"group": "1_apply@2"
+				},
+				{
+					"command": "changeline.stash.applySelectedChanges",
+					"when": "view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stashFile'",
+					"group": "2_apply@1"
+				},
+				{
+					"command": "changeline.stash.editSource",
+					"when": "view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stashFile'",
+					"group": "3_open@1"
+				},
+				{
+					"command": "changeline.stash.openRepositoryVersion",
+					"when": "view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stashFile'",
+					"group": "3_open@2"
 				}
 			],
 			"webview/context": [
@@ -3124,6 +3293,11 @@
 					"default": "",
 					"markdownDescription": "%config.commit.testTask%"
 				},
+				"changeline.commit.afterCommitTask": {
+					"type": "string",
+					"default": "",
+					"markdownDescription": "%config.commit.afterCommitTask%"
+				},
 				"changeline.commit.warnAboutCrlf": {
 					"type": [
 						"boolean",
@@ -3549,10 +3723,40 @@
 						"%config.addNewFiles.never%"
 					]
 				},
+				"changeline.patch.afterCreate": {
+					"type": "string",
+					"default": "ask",
+					"markdownDescription": "%config.patch.afterCreate%",
+					"enum": [
+						"ask",
+						"reveal",
+						"nothing"
+					],
+					"enumDescriptions": [
+						"%config.patch.afterCreate.ask%",
+						"%config.patch.afterCreate.reveal%",
+						"%config.patch.afterCreate.nothing%"
+					]
+				},
+				"changeline.addNewFilesFromOutside": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.addNewFilesFromOutside%"
+				},
 				"changeline.patch.detectInClipboard": {
 					"type": "boolean",
 					"default": false,
 					"markdownDescription": "%config.patch.detectInClipboard%"
+				},
+				"changeline.shelf.showRecentlyDeleted": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.shelf.showRecentlyDeleted%"
+				},
+				"changeline.shelf.groupByDirectory": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.shelf.groupByDirectory%"
 				},
 				"changeline.shelf.combineWithStashes": {
 					"type": "boolean",

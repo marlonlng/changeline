@@ -8,6 +8,7 @@ import type { StashNode, StashView } from './stashView';
 export type ShelfNode =
 	| { type: 'list'; list: ShelvedList }
 	| { type: 'file'; list: ShelvedList; repoIndex: number; file: ShelvedFile }
+	| { type: 'dir'; list: ShelvedList; dir: string; files: { repoIndex: number; file: ShelvedFile }[] }
 	| { type: 'deleted'; lists: ShelvedList[] }
 	| { type: 'stashes' }
 	| { type: 'stashItem'; node: StashNode };
@@ -32,7 +33,11 @@ export class ShelfView implements vscode.TreeDataProvider<ShelfNode>, vscode.Tre
 
 	constructor() {
 		this.treeView = vscode.window.createTreeView('changeline.shelf', { treeDataProvider: this, canSelectMany: true, showCollapseAll: true, dragAndDropController: this });
-		this.disposables.push(this.treeView, services().shelf.onDidChange(() => void this.refresh()));
+		this.disposables.push(
+			this.treeView,
+			services().shelf.onDidChange(() => void this.refresh()),
+			vscode.workspace.onDidChangeConfiguration((e) => (e.affectsConfiguration('changeline.shelf.showRecentlyDeleted') || e.affectsConfiguration('changeline.shelf.groupByDirectory')) && this.onDidChangeTreeDataEmitter.fire()),
+		);
 		void this.refresh();
 	}
 
@@ -76,7 +81,7 @@ export class ShelfView implements vscode.TreeDataProvider<ShelfNode>, vscode.Tre
 		if (!node) {
 			const result: ShelfNode[] = this.lists.filter((l) => !l.deleted).map((list) => ({ type: 'list', list }));
 			const deleted = this.lists.filter((l) => l.deleted);
-			if (deleted.length) {
+			if (deleted.length && config('shelf.showRecentlyDeleted', true)) {
 				result.push({ type: 'deleted', lists: deleted });
 			}
 			if (this.stash && config('shelf.combineWithStashes', false)) {
@@ -91,7 +96,19 @@ export class ShelfView implements vscode.TreeDataProvider<ShelfNode>, vscode.Tre
 			return node.lists.map((list) => ({ type: 'list', list }));
 		}
 		if (node.type === 'list') {
-			return node.list.repos.flatMap((r, repoIndex) => r.files.map((file) => ({ type: 'file' as const, list: node.list, repoIndex, file })));
+			const files = node.list.repos.flatMap((r, repoIndex) => r.files.map((file) => ({ repoIndex, file })));
+			if (!config('shelf.groupByDirectory', false)) {
+				return files.map((f) => ({ type: 'file' as const, list: node.list, ...f }));
+			}
+			const dirs = new Map<string, { repoIndex: number; file: ShelvedFile }[]>();
+			for (const f of files) {
+				const dir = dirname(f.file.path);
+				dirs.set(dir, [...(dirs.get(dir) ?? []), f]);
+			}
+			return [...dirs].sort(([a], [b]) => a.localeCompare(b)).flatMap(([dir, inDir]): ShelfNode[] => (dir ? [{ type: 'dir', list: node.list, dir, files: inDir }] : inDir.map((f) => ({ type: 'file', list: node.list, ...f }))));
+		}
+		if (node.type === 'dir') {
+			return node.files.map((f) => ({ type: 'file' as const, list: node.list, ...f }));
 		}
 		return [];
 	}
@@ -123,12 +140,20 @@ export class ShelfView implements vscode.TreeDataProvider<ShelfNode>, vscode.Tre
 			item.contextValue = node.list.deleted ? 'changeline:shelfList;deleted' : 'changeline:shelfList';
 			return item;
 		}
+		if (node.type === 'dir') {
+			const item = new vscode.TreeItem(node.dir, vscode.TreeItemCollapsibleState.Expanded);
+			item.id = `shelf:${node.list.id}:dir:${node.dir}`;
+			item.iconPath = vscode.ThemeIcon.Folder;
+			item.description = plural(node.files.length, '{0} file', '{0} files');
+			item.contextValue = node.list.deleted ? 'changeline:shelfDir;deleted' : 'changeline:shelfDir';
+			return item;
+		}
 		const repo = node.list.repos[node.repoIndex];
 		const item = new vscode.TreeItem(basename(node.file.path), vscode.TreeItemCollapsibleState.None);
 		item.id = `shelf:${node.list.id}:${node.repoIndex}:${node.file.path}`;
 		item.resourceUri = changeUri(`${repo.repoRoot}/${node.file.path}`, node.file.status);
 		item.iconPath = vscode.ThemeIcon.File;
-		item.description = dirname(node.file.path);
+		item.description = config('shelf.groupByDirectory', false) ? undefined : dirname(node.file.path);
 		item.contextValue = node.list.deleted ? 'changeline:shelfFile;deleted' : 'changeline:shelfFile';
 		item.command = { command: 'changeline.shelf.showDiff', title: vscode.l10n.t('Show Diff'), arguments: [node] };
 		return item;

@@ -262,13 +262,21 @@ export class ShelfManager {
 		return result;
 	}
 
-	/** Removes files from a shelved list; the list is deleted when empty. */
+	/**
+	 * Removes unshelved files from a shelved list. Like JetBrains' "already unshelved" changes they go to Recently
+	 * Deleted as a copy of the list, from where they can be restored; an empty list moves there as a whole.
+	 */
 	async removeFiles(list: ShelvedList, files: Set<string>): Promise<void> {
-		list.repos = list.repos.map((r, ri) => ({ ...r, files: r.files.filter((f) => !files.has(`${ri}:${f.path}`)) }));
-		if (list.repos.every((r) => r.files.length === 0)) {
+		const kept = list.repos.map((r, ri) => ({ ...r, files: r.files.filter((f) => !files.has(`${ri}:${f.path}`)) }));
+		if (kept.every((r) => r.files.length === 0)) {
 			await this.delete(list);
 			return;
 		}
+		const removed = list.repos.map((r, ri) => ({ ...r, files: r.files.filter((f) => files.has(`${ri}:${f.path}`)) }));
+		const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		await fs.promises.cp(this.listDir(list.id), this.listDir(id), { recursive: true });
+		await this.save({ ...list, id, date: Date.now(), repos: removed, deleted: true });
+		list.repos = kept;
 		await this.save(list);
 	}
 

@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { formatPatchInfo, isPatch, patchFiles, rebasePatch, reversePatch } from '../../shared/patch';
+import { filterPatch, formatPatchInfo, isPatch, patchFiles, rebasePatch, reversePatch } from '../../shared/patch';
 
 const formatPatch = [
 	'From 0123456789abcdef0123456789abcdef01234567 Mon Sep 17 00:00:00 2001',
@@ -49,4 +49,11 @@ test('rebasePatch adds or strips a leading folder', () => {
 	const patch = 'diff --git a/src/x.ts b/src/x.ts\n--- a/src/x.ts\n+++ b/src/x.ts\n';
 	assert.equal(rebasePatch(patch, 'repo/', ''), 'diff --git a/repo/src/x.ts b/repo/src/x.ts\n--- a/repo/src/x.ts\n+++ b/repo/src/x.ts\n');
 	assert.equal(rebasePatch(patch, '', 'src/'), 'diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n');
+});
+
+test('filterPatch keeps the sections of the given files', () => {
+	const patch = 'diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+A\ndiff --git a/old.txt b/new.txt\nsimilarity index 90%\nrename from old.txt\nrename to new.txt\ndiff --git a/c.txt b/c.txt\n--- a/c.txt\n+++ b/c.txt\n@@ -1 +1 @@\n-c\n+C\n';
+	assert.deepEqual(patchFiles(filterPatch(patch, ['a.txt', 'new.txt'])), ['a.txt', 'new.txt']);
+	assert.equal(filterPatch(patch, ['c.txt']), 'diff --git a/c.txt b/c.txt\n--- a/c.txt\n+++ b/c.txt\n@@ -1 +1 @@\n-c\n+C\n');
+	assert.equal(filterPatch(patch, ['x.txt']), '');
 });
