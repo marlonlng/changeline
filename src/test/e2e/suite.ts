@@ -2538,6 +2538,12 @@ test('Create Patch saves the patch file in the chosen encoding', async () => {
 		const bytes = fs.readFileSync(out);
 		assert.equal(bytes.toString('utf16le').includes('+größer'), true, 'patch written as UTF-16LE');
 		assert.equal(bytes.includes(Buffer.from('größer', 'utf8')), false);
+		fs.writeFileSync(repo.absolutePath('enc.txt'), 'かな\n');
+		await repo.refresh();
+		const kana = await waitFor(() => api._test.changesView.allFiles().find((f) => f.change.path === 'enc.txt'), 'enc.txt changed again');
+		api._test.setDialogResponder((spec) => (spec.title === 'Create Patch' ? { button: 'ok', values: { target: 'file', base: repo.root, reverse: false, encoding: 'Shift_JIS' } } : undefined));
+		await vscode.commands.executeCommand('changeline.changes.createPatch', kana, [kana]);
+		assert.ok(fs.readFileSync(out).includes(Buffer.from([0x2b, 0x82, 0xa9, 0x82, 0xc8])), 'patch written as Shift_JIS in the extension host');
 	} finally {
 		restore();
 		w.showSaveDialog = save;
