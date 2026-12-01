@@ -95,6 +95,12 @@
 					"id": "changeline.log",
 					"name": "%view.log%",
 					"contextualTitle": "%view.log.contextualTitle%"
+				},
+				{
+					"id": "changeline.revision",
+					"name": "%view.revision%",
+					"contextualTitle": "%view.revision.contextualTitle%",
+					"when": "changeline.revisionTree"
 				}
 			],
 			"changeline-pullrequests": [
@@ -1289,6 +1295,24 @@
 				"category": "Changeline"
 			},
 			{
+				"command": "changeline.revision.close",
+				"title": "%command.revision.close%",
+				"category": "Changeline",
+				"icon": "$(close)"
+			},
+			{
+				"command": "changeline.revision.compareWithLocal",
+				"title": "%command.revision.compareWithLocal%",
+				"category": "Changeline",
+				"icon": "$(git-compare)"
+			},
+			{
+				"command": "changeline.revision.showHistory",
+				"title": "%command.revision.showHistory%",
+				"category": "Changeline",
+				"icon": "$(history)"
+			},
+			{
 				"command": "changeline.annotate.previous",
 				"title": "%command.annotate.previous%",
 				"category": "Changeline"
@@ -1862,6 +1886,18 @@
 					"when": "false"
 				},
 				{
+					"command": "changeline.revision.close",
+					"when": "false"
+				},
+				{
+					"command": "changeline.revision.compareWithLocal",
+					"when": "false"
+				},
+				{
+					"command": "changeline.revision.showHistory",
+					"when": "false"
+				},
+				{
 					"command": "changeline.annotate.previous",
 					"when": "false"
 				},
@@ -2072,6 +2108,11 @@
 					"command": "changeline.stash.refresh",
 					"when": "view == changeline.stash",
 					"group": "navigation@3"
+				},
+				{
+					"command": "changeline.revision.close",
+					"when": "view == changeline.revision",
+					"group": "navigation@9"
 				},
 				{
 					"command": "changeline.stash.clear",
@@ -2349,6 +2390,16 @@
 					"command": "changeline.stash.pop",
 					"when": "view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stash'",
 					"group": "inline@1"
+				},
+				{
+					"command": "changeline.revision.compareWithLocal",
+					"when": "view == changeline.revision && viewItem == 'changeline:revisionFile'",
+					"group": "1_compare@1"
+				},
+				{
+					"command": "changeline.revision.showHistory",
+					"when": "view == changeline.revision && viewItem =~ /^changeline:revision/",
+					"group": "1_compare@2"
 				},
 				{
 					"command": "changeline.stash.apply",

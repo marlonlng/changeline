@@ -290,8 +290,6 @@
 	"Cherry-picked {0}": "Cherry-Pick von {0} ausgeführt",
 	"{0} commit": "{0} Commit",
 	"{0} commits": "{0} Commits",
-	"Repository at {0} · {1}": "Repository in {0} · {1}",
-	"Open a file as of this revision": "Datei im Stand dieser Revision öffnen",
 	"Compare {0} with Local": "{0} mit lokaler Version vergleichen",
 	"Revert": "Revert",
 	"Reverted {0}": "Revert von {0} ausgeführt",
@@ -1394,5 +1392,6 @@
 	"Revert Selected Changes": "Ausgewählte Änderungen rückgängig machen",
 	"History Up to Here": "Historie bis hier anzeigen",
 	"Show All": "Alle anzeigen",
-	"Squashed into the commit below": "In den Commit darunter zusammengeführt"
+	"Squashed into the commit below": "In den Commit darunter zusammengeführt",
+	"Repository at {0}": "Repository bei {0}"
 }

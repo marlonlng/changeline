@@ -394,5 +394,10 @@
 	"config.removeDeletedFiles.ask": "Fragen, ob das Löschen gestaged werden soll",
 	"config.removeDeletedFiles.silently": "Das Löschen still stagen",
 	"config.removeDeletedFiles.never": "Nichts tun",
-	"command.compareWith": "Vergleichen mit..."
+	"command.compareWith": "Vergleichen mit...",
+	"command.revision.close": "Schließen",
+	"command.revision.compareWithLocal": "Mit lokaler Version vergleichen",
+	"command.revision.showHistory": "Historie anzeigen",
+	"view.revision": "Repository bei Revision",
+	"view.revision.contextualTitle": "Git"
 }

@@ -1236,6 +1236,8 @@ test('log context menus on commits and changed files', async () => {
 	const c = await waitFor(() => api._test.logView.current, 'log controller', 15000);
 	const logId = c.id;
 	c.setSelection([]);
+	fs.mkdirSync(path.join(ws, 'ctxdir'), { recursive: true });
+	await commitFile('ctxdir/inner.txt', 'inner\n', 'ctx folder');
 	const h1 = await commitFile('ctx.txt', 'one\n', 'ctx base');
 	const h2 = await commitFile('ctx.txt', 'one\ntwo\n', 'ctx change');
 	const warnings: string[] = [];
@@ -1269,8 +1271,18 @@ test('log context menus on commits and changed files', async () => {
 		}
 		await closeAll();
 		await onCommit('changeline.log.showRepositoryAtRevision', h1);
+		const tree = api._test.revisionTree;
+		assert.equal(tree.revision?.hash, h1, 'the tree shows the revision');
+		const fileNode = tree.getChildren().find((n) => n.type === 'file' && n.path === 'ctx.txt')!;
+		const dirNode = tree.getChildren().find((n) => n.type === 'dir' && n.path === 'ctxdir')!;
+		assert.ok(dirNode, 'folders of the revision as tree nodes');
+		assert.deepEqual(tree.getChildren(dirNode).map((n) => n.path), ['ctxdir/inner.txt']);
+		const item = tree.getTreeItem(fileNode);
+		await vscode.commands.executeCommand(item.command!.command, ...(item.command!.arguments ?? []));
 		await waitFor(() => activeDoc()?.uri.scheme === 'changeline', 'repository file at revision');
 		assert.equal(activeDoc()!.getText(), 'one\n');
+		await vscode.commands.executeCommand('changeline.revision.close');
+		assert.equal(tree.revision, undefined);
 		await onCommit('changeline.log.compareWithLocal', h1);
 		await waitFor(() => hasTab(/^Compare [0-9a-f]+ with Local$/), 'compare with local');
 		await onCommit('changeline.log.showDiff', h2);

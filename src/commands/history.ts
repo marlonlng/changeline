@@ -10,6 +10,7 @@ import { services } from '../services';
 import type { CommitInfo, FileChange } from '../shared/types';
 import { basename, capitalize, config, plural, remoteWebUrl, shortHash, showError } from '../util';
 import { LogController, LogScope, LogViewProvider } from '../views/logController';
+import type { RevisionNode, RevisionTreeView } from '../views/revisionTreeView';
 import { ComparePanel } from '../webviews/comparePanel';
 import { showThreeSide } from '../webviews/mergePanel';
 import { showDialog } from '../webviews/dialogPanel';
@@ -246,7 +247,7 @@ export async function openInBrowser(repo: Repository, kind: 'commit' | 'file', h
 	await vscode.env.openExternal(vscode.Uri.parse(url));
 }
 
-export function registerHistoryCommands(ctx: CommandContext, logView: LogViewProvider, commit: CommitController): void {
+export function registerHistoryCommands(ctx: CommandContext, logView: LogViewProvider, commit: CommitController, revisionTree: RevisionTreeView): void {
 	ctx.register('changeline.showLog', async (arg?: { repo?: string; hash?: string; revisions?: string[]; title?: string; branches?: string[]; paths?: string[] }) => {
 		if (arg?.revisions) {
 			openLogPanel({ kind: 'log', repoRoot: arg.repo, revisions: arg.revisions, title: arg.title, filters: arg.paths?.length ? { paths: arg.paths } : undefined }, arg.title ?? vscode.l10n.t('Log'));
@@ -365,15 +366,19 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		if (!sel) {
 			return;
 		}
-		const hash = sel.commits[0].hash;
-		const files = await sel.repo.listFiles(hash);
-		const pick = await vscode.window.showQuickPick(files.map((f) => ({ label: basename(f), description: path.posix.dirname(f) === '.' ? '' : path.posix.dirname(f), file: f })), {
-			title: vscode.l10n.t('Repository at {0} · {1}', shortHash(hash), plural(files.length, '{0} file', '{0} files')),
-			placeHolder: vscode.l10n.t('Open a file as of this revision'),
-			matchOnDescription: true,
-		});
-		if (pick) {
-			await vscode.window.showTextDocument(toGitUri(sel.repo, hash, pick.file), { preview: true });
+		await revisionTree.show(sel.repo, sel.commits[0].hash);
+	});
+	ctx.register('changeline.revision.close', () => revisionTree.close());
+	ctx.register('changeline.revision.compareWithLocal', async (node?: RevisionNode) => {
+		const rev = revisionTree.revision;
+		if (rev && node?.type === 'file') {
+			await openDiff({ targets: [{ ...revisionTarget(rev.repo, rev.hash, undefined, { path: node.path, status: 'M' }), leftTitle: shortHash(rev.hash) }], index: 0 });
+		}
+	});
+	ctx.register('changeline.revision.showHistory', async (node?: RevisionNode) => {
+		const rev = revisionTree.revision;
+		if (rev && node) {
+			await vscode.commands.executeCommand('changeline.showHistory', vscode.Uri.file(rev.repo.absolutePath(node.path)));
 		}
 	});
 	ctx.register('changeline.log.compareVersions', async (arg?: LogArg) => {

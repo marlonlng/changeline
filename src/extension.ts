@@ -38,12 +38,13 @@ import { LogViewProvider } from './views/logController';
 import { createPullRequest, PullRequestsView } from './views/pullRequestsView';
 import { ScmIntegration } from './views/scmProvider';
 import { BranchWorkspace } from './branchWorkspace';
+import { RevisionTreeView } from './views/revisionTreeView';
 import { ShelfView } from './views/shelfView';
 import { StashView } from './views/stashView';
 
 export interface ChangelineApi {
 	readonly repositories: () => { root: string; branch?: string }[];
-	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView };
+	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView; revisionTree: RevisionTreeView };
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<ChangelineApi | undefined> {
@@ -139,6 +140,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	const shelfView = new ShelfView();
 	const stashView = new StashView();
 	shelfView.combineWith(stashView);
+	const revisionTree = new RevisionTreeView();
+	context.subscriptions.push(revisionTree);
 	const logView = new LogViewProvider(context.extensionUri);
 	const pullRequests = new PullRequestsView(context.extensionUri);
 	const blame = new BlameController();
@@ -166,7 +169,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	registerRemoteCommands(ctx);
 	registerChangesCommands(ctx, changesView, commit, messageView);
 	registerStashShelfCommands(ctx, stashView, shelfView);
-	registerHistoryCommands(ctx, logView, commit);
+	registerHistoryCommands(ctx, logView, commit, revisionTree);
 	registerFileCommands(ctx, changesView);
 	context.subscriptions.push(watchClipboardPatches(), watchCreatedFiles(), watchDeletedFiles());
 	registerLineStatusCommands(ctx, scm);
@@ -245,7 +248,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 
 	return {
 		repositories: () => services().repos.repositories.map((r) => ({ root: r.root, branch: r.state.branch })),
-		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView },
+		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView, revisionTree },
 	};
 }
 
