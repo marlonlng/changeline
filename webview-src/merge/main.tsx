@@ -98,6 +98,8 @@ function App() {
 	const [data, setData] = useState<MergeData | null>(null);
 	const [states, setStates] = useState<Map<number, BlockState>>(new Map());
 	const [expanded, setExpanded] = useState<Set<number>>(new Set());
+	const [editing, setEditing] = useState<Set<number>>(new Set());
+	const caretLine = useRef<{ block: number; line: number } | undefined>(undefined);
 	const [current, setCurrent] = useState(-1);
 	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
 	const [blockMenu, setBlockMenu] = useState<{ x: number; y: number; i: number } | null>(null);
@@ -149,6 +151,8 @@ function App() {
 			eol: detectEol(data.left || data.right || data.base),
 		};
 	}, [data, settings?.whitespace]);
+
+	useEffect(() => setEditing(new Set()), [model]);
 
 	const marks = useMemo(() => {
 		const m = new Map<number, { left: TextRange[][]; right: TextRange[][] }>();
@@ -319,7 +323,12 @@ function App() {
 	const composeResult = (): string => {
 		const out: string[] = [];
 		model!.blocks.forEach((b, i) => {
-			if (b.type === 'stable') {
+			const edited = b.type === 'stable' ? states.get(i)?.edited : undefined;
+			if (edited !== undefined) {
+				if (edited) {
+					out.push(edited.endsWith('\n') || i === model!.blocks.length - 1 ? edited : edited + model!.eol);
+				}
+			} else if (b.type === 'stable') {
 				out.push(...model!.left.slice(b.leftStart, b.leftStart + (b.baseEnd - b.baseStart)));
 			} else {
 				const item = resultText(i);
@@ -468,13 +477,73 @@ function App() {
 			const head = i === 0 ? 0 : CONTEXT;
 			const tail = i === model.blocks.length - 1 ? 0 : CONTEXT;
 			const first = resultLine;
-			const lines = (from: number, to: number) => {
+			const lines = (from: number, to: number, withResult = true) => {
 				for (let k = from; k < to; k++) {
 					leftRows.push(<div class="line" key={`l${i}-${k}`}><span class="ln">{b.leftStart + k + 1}</span>{code(model.hlLeft[b.leftStart + k])}</div>);
-					resultRows.push(<div class="line" key={`c${i}-${k}`}><span class="ln">{first + k}</span>{code(model.hlLeft[b.leftStart + k])}</div>);
+					if (withResult) {
+						resultRows.push(
+							<div
+								class="line"
+								key={`c${i}-${k}`}
+								onClick={() => {
+									if (!data.readonly && !window.getSelection()?.toString()) {
+										caretLine.current = { block: i, line: k };
+										setEditing(new Set([...editing, i]));
+									}
+								}}
+							>
+								<span class="ln">{first + k}</span>
+								{code(model.hlLeft[b.leftStart + k])}
+							</div>,
+						);
+					}
 					rightRows.push(<div class="line" key={`r${i}-${k}`}><span class="ln">{b.rightStart + k + 1}</span>{code(model.hlRight[b.rightStart + k])}</div>);
 				}
 			};
+			const edited = states.get(i)?.edited;
+			if (!data.readonly && (edited !== undefined || editing.has(i))) {
+				const text = edited ?? model.left.slice(b.leftStart, b.leftStart + n).join('');
+				const count = text ? text.split('\n').length - (text.endsWith('\n') ? 1 : 0) : 0;
+				lines(0, n, false);
+				const numbers: string[] = [];
+				for (let k = 0; k < Math.max(1, count); k++) {
+					numbers.push(k < count ? String(first + k) : '');
+				}
+				resultRows.push(
+					<div class="stable-edit" key={`se${i}`}>
+						<div class="ta-row">
+							<div class="ln-col">{numbers.join('\n')}</div>
+							<textarea
+								class="result jg-code"
+								rows={Math.max(1, count)}
+								cols={settings.softWrap ? undefined : Math.max(20, ...text.split('\n').map((l) => l.length + 2))}
+								wrap={settings.softWrap ? 'soft' : 'off'}
+								spellcheck={false}
+								value={stripTrailingEol(text)}
+								ref={(el) => {
+									const want = caretLine.current;
+									if (el && want?.block === i) {
+										caretLine.current = undefined;
+										const offset = text.split('\n').slice(0, want.line).reduce((sum, l) => sum + l.length + 1, 0);
+										el.focus();
+										el.setSelectionRange(offset, offset);
+									}
+								}}
+								onInput={(e) => {
+									const v = (e.target as HTMLTextAreaElement).value;
+									change((prev) => {
+										const next = new Map(prev);
+										next.set(i, { left: 'none', right: 'none', order: [], edited: v.length ? v.replace(/\r?\n/g, model.eol) + model.eol : '' });
+										return next;
+									}, i);
+								}}
+							/>
+						</div>
+					</div>,
+				);
+				resultLine += count;
+				return;
+			}
 			if (settings.collapse && n > head + tail + 2 && !expanded.has(i)) {
 				lines(0, head);
 				const fold = (side: string) => (

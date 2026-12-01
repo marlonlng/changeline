@@ -285,9 +285,12 @@ test('conflicts dialog and merge window: accept theirs, resolve simple conflicts
 	await m.click('.acts button[title="Accept left change"]');
 	await m.click('.acts button[title="Ignore right change"]');
 	await m.waitFor(`document.querySelector('.jg-toolbar .counter').textContent === 'All changes have been processed'`, 'all processed');
+	await m.eval(`[...document.querySelectorAll('.pane.c .line')].find((l) => l.querySelector('.code')?.textContent === 'four').click()`);
+	await m.waitFor(`document.activeElement?.tagName === 'TEXTAREA' && !!document.activeElement.closest('.stable-edit')`, 'unchanged lines of the result can be edited');
+	await m.eval(`(() => { const ta = document.activeElement; ta.value = 'four edited'; ta.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 	await m.clickText('.m-footer .jg-btn.primary', 'Apply');
 	await waitFor(async () => (await r.refresh(), r.state.conflicts.length === 0), 'merge.txt resolved');
-	assert.equal(read('merge.txt'), 'one-ours\ntwo\nthree-ours\nfour\nALPHA beta GAMMA\nfive-b\nsix-theirs\n');
+	assert.equal(read('merge.txt'), 'one-ours\ntwo\nthree-ours\nfour edited\nALPHA beta GAMMA\nfive-b\nsix-theirs\n');
 	await r.continueOperation();
 	await r.refresh();
 	assert.equal(r.state.operation, 'none');
