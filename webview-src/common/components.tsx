@@ -146,8 +146,15 @@ export function FileTree(props: {
 	checked?: (file: FileItem) => boolean | undefined;
 	onCheck?: (file: FileItem, checked: boolean) => void;
 	checkTitle?: string;
+	/** Expand All / Collapse All: a new `n` applies `all` (true collapses every folder). */
+	collapseAll?: { all: boolean; n: number };
 }) {
 	const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+	useEffect(() => {
+		if (props.collapseAll) {
+			setCollapsed(props.collapseAll.all ? new Set(buildRows(props.files, props.groupByDir, new Set()).filter((r) => r.kind === 'dir').map((r) => r.key)) : new Set());
+		}
+	}, [props.collapseAll?.n]);
 	const rows = useMemo(() => buildRows(props.files, props.groupByDir, collapsed), [props.files, props.groupByDir, collapsed]);
 	const anchor = useRef<string | undefined>(undefined);
 	const selected = new Set(props.selected);

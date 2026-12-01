@@ -554,6 +554,13 @@ test('log: graph, labels, details, merge parents, text filter, highlight, collap
 	await v.click('button[title="Mark / Unmark as Favorite"]');
 	await v.waitFor(`!${featureRow}?.querySelector('.fav')`, 'favorite removed again');
 	assert.equal(await v.eval(`document.querySelector('button[title="Delete Branch"]').disabled`), false, 'a non-current branch can be deleted');
+	await v.waitFor(`/^In \\d+ branch/.test(document.querySelector('.details-pane .containing')?.textContent ?? '')`, 'branches containing the commit listed without a click');
+	await v.waitFor(`!!document.querySelector('.details-files .jg-file-tree .jg-row.selected') || !!document.querySelector('.details-files .jg-file-tree .jg-row')`, 'changed files listed');
+	await v.eval(`[...document.querySelectorAll('.details-files .jg-file-tree .jg-row')].find((r) => !r.querySelector('.detail'))?.click()`);
+	await v.waitFor(`!document.querySelector('.details-pane button[title="Show Diff"]').disabled`, 'Show Diff enabled for the selected file');
+	await v.click('.details-pane button[title="Show Diff"]');
+	await waitFor(() => vscode.window.tabGroups.all.some((g) => g.tabs.some((tab) => tab.label.startsWith('Diff: '))), 'diff of the changed file from the toolbar');
+	await closeAll();
 });
 
 test('file history: path column after a rename, Show Diff of two selected revisions, compare before with local', async () => {

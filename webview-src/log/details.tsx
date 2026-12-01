@@ -39,7 +39,9 @@ export function IssueText({ text, rules, onHash }: { text: string; rules?: Issue
 export function DetailsPane(props: { details?: Details; loading: boolean; logId: string; highlightPath?: string; parentIndex: number; onParentChange: (index: number) => void; onNavigate: (hash: string) => void; onFileSelect?: (file: FileChange | undefined) => void; issueRules?: IssueRule[]; diffPreview?: boolean; onToggleDiffPreview?: () => void }) {
 	const [groupByDir, setGroupByDir] = useState<boolean>(getState<{ detailsGroup: boolean }>().detailsGroup ?? true);
 	const [selected, setSelected] = useState<string[]>([]);
-	const [containing, setContaining] = useState<{ branches: string[]; tags: string[] } | 'loading' | undefined>(undefined);
+	const [containing, setContaining] = useState<{ hash: string; branches: string[]; tags: string[] } | undefined>(undefined);
+	const [allBranches, setAllBranches] = useState(false);
+	const [collapseAll, setCollapseAll] = useState<{ all: boolean; n: number } | undefined>(undefined);
 	const [verified, setVerified] = useState<{ hash: string; signature?: { status: string; signer: string }; checks?: { state: string; total?: number; url?: string } } | undefined>(undefined);
 	const singleHash = props.details?.commits.length === 1 ? props.details.commits[0].hash : undefined;
 	useEffect(() => {
@@ -51,12 +53,29 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 			);
 		}
 	}, [singleHash]);
+	useEffect(() => {
+		setContaining(undefined);
+		setAllBranches(false);
+		if (singleHash) {
+			let stale = false;
+			const timer = setTimeout(() => {
+				call<{ branches: string[]; tags: string[] }>('containing', { hash: singleHash, root: props.details?.root }).then(
+					(c) => !stale && setContaining({ hash: singleHash, ...c }),
+					() => undefined,
+				);
+			}, 150);
+			return () => {
+				stale = true;
+				clearTimeout(timer);
+			};
+		}
+		return undefined;
+	}, [singleHash]);
 	const [messageHeight, onSplit] = useSplitter('details-message', 140, { vertical: true, invert: true, min: 40 });
 	const d = props.details;
 	const single = d && d.commits.length === 1 ? d.commits[0] : undefined;
 
 	useEffect(() => {
-		setContaining(undefined);
 		const initial = props.highlightPath ?? (props.onFileSelect ? d?.files[0]?.path : undefined);
 		setSelected(initial ? [initial] : []);
 		props.onFileSelect?.(initial ? d?.files.find((f) => f.path === initial) : undefined);
@@ -66,6 +85,24 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 		return <div class="details-pane"><div class="jg-empty">{props.loading ? t('Loading…') : t('Select a commit to view changes')}</div></div>;
 	}
 	const hashes = d.commits.map((c) => c.hash);
+	const fileContext = (f: FileChange) => ({
+		webviewSection: 'logFile',
+		logId: props.logId,
+		path: f.path,
+		origPath: f.origPath,
+		status: f.status,
+		hash: d.commits[0].hash,
+		multiple: d.commits.length > 1,
+		isMergeCommit: d.commits.length === 1 && d.commits[0].parents.length > 1,
+		files: selected.length > 1 && selected.includes(f.path) ? d.files.filter((x) => selected.includes(x.path)).map((x) => ({ path: x.path, origPath: x.origPath, status: x.status })) : undefined,
+		multipleFiles: selected.length > 1 && selected.includes(f.path),
+	});
+	const runOnSelection = (command: string) => {
+		const f = d.files.find((x) => x.path === selected[0]);
+		if (f) {
+			void call('command', { command, args: [fileContext(f)] });
+		}
+	};
 	return (
 		<div class="details-pane">
 			<div class="jg-toolbar">
@@ -80,7 +117,12 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 						))}
 					</select>
 				)}
-				{props.onToggleDiffPreview && <IconButton icon="diff" title={t('Show Diff Preview')} active={props.diffPreview} onClick={props.onToggleDiffPreview} />}
+				<IconButton icon="diff" title={t('Show Diff')} disabled={!selected.length} onClick={() => runOnSelection('changeline.logFile.showDiff')} />
+				<IconButton icon="discard" title={t('Revert Selected Changes')} disabled={!selected.length || !single} onClick={() => runOnSelection('changeline.logFile.revertSelectedChanges')} />
+				<IconButton icon="history" title={t('History Up to Here')} disabled={selected.length !== 1 || !single} onClick={() => runOnSelection('changeline.logFile.historyUpToHere')} />
+				{groupByDir && <IconButton icon="expand-all" title={t('Expand All')} onClick={() => setCollapseAll({ all: false, n: (collapseAll?.n ?? 0) + 1 })} />}
+				{groupByDir && <IconButton icon="collapse-all" title={t('Collapse All')} onClick={() => setCollapseAll({ all: true, n: (collapseAll?.n ?? 0) + 1 })} />}
+				{props.onToggleDiffPreview && <IconButton icon="diff-single" title={t('Show Diff Preview')} active={props.diffPreview} onClick={props.onToggleDiffPreview} />}
 				<IconButton
 					icon="list-tree"
 					title={t('Group by Directory')}
@@ -95,6 +137,7 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 				<FileTree
 					files={d.files}
 					groupByDir={groupByDir}
+					collapseAll={collapseAll}
 					selected={selected}
 					highlight={props.highlightPath}
 					onSelect={(paths) => {
@@ -102,18 +145,7 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 						props.onFileSelect?.(paths.length === 1 ? d.files.find((f) => f.path === paths[0]) : undefined);
 					}}
 					onOpen={(f) => call('openDiff', { hashes, path: f.path, files: d.files, parentIndex: props.parentIndex, root: d.root })}
-					context={(f) => ({
-						webviewSection: 'logFile',
-						logId: props.logId,
-						path: f.path,
-						origPath: f.origPath,
-						status: f.status,
-						hash: d.commits[0].hash,
-						multiple: d.commits.length > 1,
-						isMergeCommit: d.commits.length === 1 && d.commits[0].parents.length > 1,
-						files: selected.length > 1 && selected.includes(f.path) ? d.files.filter((x) => selected.includes(x.path)).map((x) => ({ path: x.path, origPath: x.origPath, status: x.status })) : undefined,
-						multipleFiles: selected.length > 1 && selected.includes(f.path),
-					})}
+					context={(f) => fileContext(f as FileChange)}
 					emptyText={t('No changes')}
 				/>
 			</div>
@@ -174,22 +206,22 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 								))}
 							</div>
 						)}
-						<div class="meta">
-							{containing === undefined ? (
-								<a
-									class="jg-link"
-									onClick={async () => {
-										setContaining('loading');
-										setContaining(await call<{ branches: string[]; tags: string[] }>('containing', { hash: single.hash, root: d.root }));
-									}}
-								>
-									{t('Show branches containing this commit')}
-								</a>
-							) : containing === 'loading' ? (
+						<div class="meta containing">
+							{containing?.hash !== single.hash ? (
 								<span class="jg-muted">{t('Looking for branches…')}</span>
 							) : (
 								<span class="jg-muted">
-									{containing.branches.length === 1 ? t('In {0} branch: {1}', 1, containing.branches[0]) : t('In {0} branches: {1}', containing.branches.length, containing.branches.join(', ') || '–')}
+									{containing.branches.length === 1
+										? t('In {0} branch: {1}', 1, containing.branches[0])
+										: t('In {0} branches: {1}', containing.branches.length, (allBranches ? containing.branches : containing.branches.slice(0, 5)).join(', ') || '–')}
+									{!allBranches && containing.branches.length > 5 && (
+										<>
+											{' '}
+											<a class="jg-link" onClick={() => setAllBranches(true)}>
+												{t('Show All')}
+											</a>
+										</>
+									)}
 									{containing.tags.length > 0 && ' · ' + t('Tags: {0}', containing.tags.join(', '))}
 								</span>
 							)}
