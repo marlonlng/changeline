@@ -110,6 +110,8 @@ export interface HostingProvider {
 	readonly displayName: string;
 	readonly webUrl: string;
 	currentUser(): Promise<PrUser>;
+	/** Names or patterns of the branches the hosting service protects, for "Load branch protection rules". */
+	protectedBranches(): Promise<string[]>;
 	list(state: PrState | 'all'): Promise<PullRequest[]>;
 	details(n: number): Promise<PrDetails>;
 	create(params: CreatePrParams): Promise<PullRequest>;

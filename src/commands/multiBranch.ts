@@ -46,6 +46,7 @@ export async function showMultiRepoBranchesPopup(): Promise<void> {
 	const branchesOf = repos.map((r) => r.state.branch ?? 'detached');
 	const sameBranch = branchesOf.every((b) => b === branchesOf[0]);
 	const items: Item[] = [
+		...(sameBranch ? [] : [{ label: vscode.l10n.t('$(warning) Branches have diverged'), description: repos.map((r, i) => `${r.name}: ${branchesOf[i]}`).join(', '), action: 'diverged', alwaysShow: true }]),
 		{ label: vscode.l10n.t('$(arrow-down) Update Project...'), description: '⌘T', action: 'update', alwaysShow: true },
 		{ label: vscode.l10n.t('$(check) Commit...'), description: '⌘K', action: 'commit', alwaysShow: true },
 		{ label: vscode.l10n.t('$(arrow-up) Push...'), description: '⇧⌘K', action: 'push', alwaysShow: true },
@@ -136,23 +137,47 @@ async function commonRefActions(repos: Repository[], c: CommonRef): Promise<void
 export async function runCommonAction(repos: Repository[], c: CommonRef, id: string): Promise<void> {
 	const refName = c.type === 'tag' ? `refs/tags/${c.name}` : c.name;
 	const outcomes: { repo: Repository; outcome?: OperationOutcome }[] = [];
+	const failures: Repository[] = [];
 	const forEach = async (title: string, fn: (repo: Repository, ref: RefInfo) => Promise<OperationOutcome | void | undefined | boolean>) => {
 		await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, async (progress) => {
 			for (const repo of repos) {
 				progress.report({ message: repo.name });
 				try {
 					const r = await fn(repo, c.refs.get(repo)!);
+					if (r === false) {
+						failures.push(repo);
+					}
 					outcomes.push({ repo, outcome: r && typeof r === 'object' ? r : undefined });
 				} catch (e) {
+					failures.push(repo);
 					void vscode.window.showErrorMessage(`${repo.name}: ${e instanceof GitError ? e.summary : (e as Error).message}`);
 				}
 			}
 		});
 	};
 	switch (id) {
-		case 'checkout':
+		case 'checkout': {
+			const previous = new Map(repos.map((r) => [r, { ref: r.state.branch ?? r.state.head, detach: !r.state.branch }]));
 			await forEach(vscode.l10n.t('Checking out {0}...', c.name), (repo, ref) => (ref.type === 'remote' ? checkoutRemoteBranch(repo, ref) : checkoutRef(repo, refName, { detach: ref.type === 'tag' })));
+			const done = repos.filter((r) => !failures.includes(r));
+			if (failures.length && done.length) {
+				const rollback = vscode.l10n.t('Rollback');
+				const choice = await vscode.window.showWarningMessage(
+					vscode.l10n.t('Checkout of {0} failed in {1}. Roll back the checkout in {2}?', c.name, failures.map((r) => r.name).join(', '), done.map((r) => r.name).join(', ')),
+					{ modal: true },
+					rollback,
+				);
+				if (choice === rollback) {
+					for (const repo of done) {
+						const back = previous.get(repo);
+						if (back?.ref) {
+							await checkoutRef(repo, back.ref, { detach: back.detach }).catch((e) => void vscode.window.showErrorMessage(`${repo.name}: ${(e as Error).message}`));
+						}
+					}
+				}
+			}
 			break;
+		}
 		case 'newFrom':
 			await newBranchInAll(repos, refName);
 			return;

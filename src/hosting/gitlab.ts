@@ -48,6 +48,10 @@ export class GitLabProvider implements HostingProvider {
 		return user(await this.call<any>('/user'));
 	}
 
+	async protectedBranches(): Promise<string[]> {
+		return (await this.call<any[]>(`${this.base}/protected_branches?per_page=100`)).map((b) => String(b.name));
+	}
+
 	async list(state: PrState | 'all'): Promise<PullRequest[]> {
 		const apiState = state === 'open' ? 'opened' : state;
 		return (await this.call<any[]>(`${this.base}/merge_requests?state=${apiState}&per_page=100&order_by=updated_at`)).map(mr);

@@ -111,6 +111,9 @@ export interface MergeOptions {
 	strategyOption?: string;
 }
 
+/** JetBrains' "Fetch tags" setting: git's default (auto), remove tags deleted on the remote (sync), all tags (always) or none (never). */
+export const fetchDefaults: { tags: 'auto' | 'sync' | 'always' | 'never' } = { tags: 'auto' };
+
 export interface RebaseOptions {
 	interactive?: boolean;
 	rebaseMerges?: boolean;
@@ -120,6 +123,7 @@ export interface RebaseOptions {
 	newBase?: string;
 	branch?: string;
 	autostash?: boolean;
+	autosquash?: boolean;
 }
 
 export interface OperationOutcome {
@@ -929,10 +933,13 @@ export class Repository {
 	}
 
 
-	async checkout(ref: string, opts: { force?: boolean; detach?: boolean; newBranch?: string; track?: boolean; forceNewBranch?: boolean } = {}): Promise<void> {
+	async checkout(ref: string, opts: { force?: boolean; detach?: boolean; newBranch?: string; track?: boolean; forceNewBranch?: boolean; ignoreOtherWorktrees?: boolean } = {}): Promise<void> {
 		const args = ['checkout'];
 		if (opts.force) {
 			args.push('--force');
+		}
+		if (opts.ignoreOtherWorktrees) {
+			args.push('--ignore-other-worktrees');
 		}
 		if (opts.newBranch) {
 			args.push(opts.forceNewBranch ? '-B' : '-b', opts.newBranch);
@@ -1069,6 +1076,9 @@ export class Repository {
 		}
 		if (opts.autostash) {
 			args.push('--autostash');
+		}
+		if (opts.autosquash) {
+			args.push('--autosquash');
 		}
 		if (opts.newBase) {
 			args.push('--onto', opts.newBase);
@@ -1244,8 +1254,13 @@ export class Repository {
 		if (opts.prune !== false) {
 			args.push('--prune');
 		}
-		if (opts.tags) {
+		const tags = opts.tags ? 'always' : opts.refspec ? 'auto' : fetchDefaults.tags;
+		if (tags === 'always') {
 			args.push('--tags');
+		} else if (tags === 'never') {
+			args.push('--no-tags');
+		} else if (tags === 'sync') {
+			args.push('--prune-tags');
 		}
 		if (remote) {
 			args.push(remote);
@@ -1416,6 +1431,37 @@ export class Repository {
 
 	async removeWorktree(dir: string, force = false): Promise<void> {
 		await this.runOp(force ? ['worktree', 'remove', '--force', dir] : ['worktree', 'remove', dir]);
+	}
+
+	/** Branch heads of a remote without fetching (git ls-remote --heads), by branch name. */
+	async remoteHeads(remote: string): Promise<Map<string, string>> {
+		const r = await this.run(['ls-remote', '--heads', remote]);
+		const heads = new Map<string, string>();
+		for (const line of r.stdout.split('\n')) {
+			const m = /^([0-9a-f]{40,64})\trefs\/heads\/(.+)$/.exec(line.trim());
+			if (m) {
+				heads.set(m[2], m[1]);
+			}
+		}
+		return heads;
+	}
+
+	async lockWorktree(dir: string, lock: boolean): Promise<void> {
+		await this.runOp(['worktree', lock ? 'lock' : 'unlock', dir]);
+	}
+
+	async pruneWorktrees(): Promise<void> {
+		await this.runOp(['worktree', 'prune']);
+	}
+
+	/** Untracked and ignored files matching the patterns of `.worktreeinclude`, which are copied into new worktrees. */
+	async worktreeIncludes(): Promise<string[]> {
+		const file = path.join(this.root, '.worktreeinclude');
+		if (!fs.existsSync(file)) {
+			return [];
+		}
+		const r = await this.run(['ls-files', '--others', '--ignored', `--exclude-from=${file}`, '-z']);
+		return r.stdout.split('\0').filter(Boolean);
 	}
 
 

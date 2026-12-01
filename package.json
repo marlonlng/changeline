@@ -365,6 +365,18 @@
 				"icon": "$(repo-clone)"
 			},
 			{
+				"command": "changeline.unshallow",
+				"title": "%command.unshallow%",
+				"category": "Changeline",
+				"icon": "$(cloud-download)"
+			},
+			{
+				"command": "changeline.configureGpgKey",
+				"title": "%command.configureGpgKey%",
+				"category": "Changeline",
+				"icon": "$(key)"
+			},
+			{
 				"command": "changeline.init",
 				"title": "%command.init%",
 				"category": "Changeline",
@@ -3065,19 +3077,49 @@
 						"ask",
 						"merge",
 						"rebase",
-						"branchDefault"
+						"branchDefault",
+						"reset"
 					],
 					"enumDescriptions": [
 						"%config.update.method.ask%",
 						"%config.update.method.merge%",
 						"%config.update.method.rebase%",
-						"%config.update.method.branchDefault%"
+						"%config.update.method.branchDefault%",
+						"%config.update.method.reset%"
 					]
+				},
+				"changeline.update.filterPaths": {
+					"type": "array",
+					"default": [],
+					"markdownDescription": "%config.update.filterPaths%",
+					"items": {
+						"type": "string"
+					}
 				},
 				"changeline.update.submodules": {
 					"type": "boolean",
 					"default": true,
 					"markdownDescription": "%config.update.submodules%"
+				},
+				"changeline.branches.showRecent": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.branches.showRecent%"
+				},
+				"changeline.branches.showTags": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.branches.showTags%"
+				},
+				"changeline.update.checkIncoming": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.update.checkIncoming%"
+				},
+				"changeline.branches.nameCleanupSymbol": {
+					"type": "string",
+					"default": "_",
+					"markdownDescription": "%config.branches.nameCleanupSymbol%"
 				},
 				"changeline.branches.restoreWorkspace": {
 					"type": "boolean",
@@ -3120,6 +3162,11 @@
 						"type": "string"
 					}
 				},
+				"changeline.push.loadProtectionRules": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.push.loadProtectionRules%"
+				},
 				"changeline.cherryPick.addSourceReference": {
 					"type": "boolean",
 					"default": false,
@@ -3129,6 +3176,33 @@
 					"type": "boolean",
 					"default": true,
 					"markdownDescription": "%config.shelf.removeAfterUnshelve%"
+				},
+				"changeline.clone.recurseSubmodules": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.clone.recurseSubmodules%"
+				},
+				"changeline.worktrees.setupScript": {
+					"type": "string",
+					"default": "",
+					"markdownDescription": "%config.worktrees.setupScript%"
+				},
+				"changeline.fetch.tags": {
+					"type": "string",
+					"default": "auto",
+					"markdownDescription": "%config.fetch.tags%",
+					"enum": [
+						"auto",
+						"sync",
+						"always",
+						"never"
+					],
+					"enumDescriptions": [
+						"%config.fetch.tags.auto%",
+						"%config.fetch.tags.sync%",
+						"%config.fetch.tags.always%",
+						"%config.fetch.tags.never%"
+					]
 				},
 				"changeline.addNewFiles": {
 					"type": "string",

@@ -98,6 +98,10 @@ export class GitHubProvider implements HostingProvider {
 		return user(await this.call<any>('/user'));
 	}
 
+	async protectedBranches(): Promise<string[]> {
+		return (await this.call<any[]>(`${this.base}/branches?protected=true&per_page=100`)).map((b) => String(b.name));
+	}
+
 	async list(state: PrState | 'all'): Promise<PullRequest[]> {
 		const apiState = state === 'open' ? 'open' : state === 'all' ? 'all' : 'closed';
 		const list = await this.call<any[]>(`${this.base}/pulls?state=${apiState}&per_page=100&sort=updated&direction=desc`);

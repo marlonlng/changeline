@@ -20,6 +20,7 @@ import * as hosting from './hosting/service';
 import { CommitController } from './commit';
 import { GIT_SCHEME, GitContentProvider, TEXT_SCHEME, TextContentProvider } from './content';
 import { findGit, GitCli } from './git/gitCli';
+import { fetchDefaults } from './git/repository';
 import { RepositoryManager } from './git/repositoryManager';
 import { services, setServices } from './services';
 import { ShelfManager } from './shelf';
@@ -100,9 +101,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	const shelf = new ShelfManager(shelfLocation(defaultShelfDir));
 	context.subscriptions.push(repos, changelists);
 	setServices({ context, git, repos, changelists, shelf, console: output, scriptsDir });
+	const readFetchTags = () => (fetchDefaults.tags = vscode.workspace.getConfiguration('changeline').get<'auto' | 'sync' | 'always' | 'never'>('fetch.tags', 'auto'));
+	readFetchTags();
 	context.subscriptions.push(
 		changelists.onDidDeactivate((list) => void removeIfEmpty(list)),
 		vscode.workspace.onDidChangeConfiguration(async (e) => {
+			if (e.affectsConfiguration('changeline.fetch.tags')) {
+				readFetchTags();
+			}
 			if (e.affectsConfiguration('changeline.shelf.location')) {
 				const next = shelfLocation(defaultShelfDir);
 				if (next !== shelf.location) {

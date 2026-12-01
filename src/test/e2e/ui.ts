@@ -566,8 +566,10 @@ test('log: highlight not cherry-picked commits of a filtered branch', async () =
 test('dialogs: New Branch validates the name and creates the branch without checkout', async () => {
 	void vscode.commands.executeCommand('changeline.newBranch', repo());
 	const d = await webview(/^Create New Branch from /);
-	await d.type('.field input[type="text"]', 'bad name');
-	await d.waitFor(`document.querySelector('.field .error')?.textContent === 'Branch name cannot contain whitespace' && document.querySelector('.buttons .jg-btn.primary').disabled`, 'invalid name rejected');
+	await d.type('.field input[type="text"]', 'bad~name');
+	await d.waitFor(`document.querySelector('.field .error')?.textContent === "'bad~name' is not a valid branch name" && document.querySelector('.buttons .jg-btn.primary').disabled`, 'invalid name rejected');
+	await d.type('.field input[type="text"]', 'with space');
+	await d.waitFor(`!document.querySelector('.field .error')`, 'spaces are replaced by the cleanup symbol instead of being rejected');
 	await d.type('.field input[type="text"]', 'feature');
 	await d.waitFor(`document.querySelector('.field .error')?.textContent === "Branch 'feature' already exists"`, 'existing branch rejected');
 	await d.type('.field input[type="text"]', 'ui-branch');

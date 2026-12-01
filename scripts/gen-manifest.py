@@ -51,6 +51,8 @@ cmd('changeline.compareWithClipboard', 'Compare with Clipboard', 'clippy')
 cmd('changeline.showLogInNewTab', 'Show Git Log in New Tab', 'add')
 cmd('changeline.testGit', 'Test Git Executable')
 cmd('changeline.clone', 'Clone...', 'repo-clone')
+cmd('changeline.unshallow', 'Unshallow Repository', 'cloud-download')
+cmd('changeline.configureGpgKey', 'Configure GPG Key...', 'key')
 cmd('changeline.init', 'Create Git Repository...', 'repo')
 cmd('changeline.applyPatch', 'Apply Patch...', 'file-add')
 cmd('changeline.applyPatchFromClipboard', 'Apply Patch from Clipboard...', 'clippy')
@@ -522,15 +524,24 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.annotate.showCommitTimestamp', setting('boolean', False, 'Show and color by the commit timestamp instead of the author timestamp (*Show Commit Timestamp*).')),
     ('changeline.annotate.datePattern', setting('string', '', 'Date pattern of annotations, e.g. `dd.MM.yyyy` or `yy-MM-dd HH:mm` (tokens yyyy, yy, MM, M, dd, d, HH, mm). Empty: ISO date.')),
     ('changeline.saveChanges', setting('string', 'stash', 'How local changes are put aside before smart checkout, update and rebase, like *Save changes* in JetBrains IDEs.', enum=['stash', 'shelve'], enumDescriptions=['Stash', 'Shelve'])),
-    ('changeline.update.method', setting('string', 'ask', 'How "Update Project" integrates incoming changes.', enum=['ask', 'merge', 'rebase', 'branchDefault'], enumDescriptions=['Ask with the Update Project dialog', 'Merge', 'Rebase', 'Use the branch configuration (pull.rebase / branch.<name>.rebase)'])),
+    ('changeline.update.method', setting('string', 'ask', 'How "Update Project" integrates incoming changes.', enum=['ask', 'merge', 'rebase', 'branchDefault', 'reset'], enumDescriptions=['Ask with the Update Project dialog', 'Merge', 'Rebase', 'Use the branch configuration (pull.rebase / branch.<name>.rebase)', 'Reset to the remote branch (drops local commits)'])),
+    ('changeline.update.filterPaths', setting('array', [], 'Paths the update information (*View Commits*, *Show Files*) is filtered by (*Filter "Update Project" information by paths*).', items={'type': 'string'})),
     ('changeline.update.submodules', setting('boolean', True, 'Update submodules (`git submodule update --init --recursive`) after "Update Project".')),
+    ('changeline.branches.showRecent', setting('boolean', True, 'Show the recently checked out branches in the branches popup (*Show Recent Branches*).')),
+    ('changeline.branches.showTags', setting('boolean', True, 'Show tags in the branches popup (*Show Tags*).')),
+    ('changeline.update.checkIncoming', setting('boolean', False, 'Mark branches with commits on the remote that are not fetched yet in the branches popup, using `git ls-remote` (*Check remote for incoming changes*).')),
+    ('changeline.branches.nameCleanupSymbol', setting('string', '_', 'Character that replaces spaces in new branch names (*Branch name cleanup symbol*).')),
     ('changeline.branches.restoreWorkspace', setting('boolean', True, 'Restore workspace on branch switching like JetBrains IDEs: the editors open on a branch are closed when another branch is checked out and opened again when the branch is checked out again.')),
     ('changeline.branches.groupByPrefix', setting('boolean', True, 'Group branches with a prefix (`feature/…`) into folders in the branches popup, like *Group by Prefix* in JetBrains IDEs.')),
     ('changeline.branches.syncControl', setting('boolean', True, 'Synchronous branch control: with several repositories, branch operations from the branches popup are executed on all repositories (*Execute branch operations on all roots*).')),
     ('changeline.push.autoUpdateOnReject', setting('string', 'ask', 'What to do when a push is rejected because the remote has new commits.', enum=['ask', 'merge', 'rebase'], enumDescriptions=['Ask', 'Merge the remote changes and push again', 'Rebase onto the remote changes and push again'])),
     ('changeline.push.protectedBranches', setting('array', ['master', 'main'], 'Branches that cannot be force-pushed (wildcards allowed).', items=O(type='string'))),
+    ('changeline.push.loadProtectionRules', setting('boolean', False, 'Also treat the branches protected on GitHub or GitLab as protected (*Load branch protection rules from GitHub*).')),
     ('changeline.cherryPick.addSourceReference', setting('boolean', False, 'Add "(cherry picked from commit ...)" to cherry-picked commits (-x).')),
     ('changeline.shelf.removeAfterUnshelve', setting('boolean', True, 'Remove successfully applied files from the shelf.')),
+    ('changeline.clone.recurseSubmodules', setting('boolean', True, 'Clone submodules recursively by default (*Recursively clone submodules*).')),
+    ('changeline.worktrees.setupScript', setting('string', '', 'Command run in a terminal in every new worktree, e.g. `npm install`. Ignored files listed in `.worktreeinclude` (gitignore syntax) are copied into new worktrees.')),
+    ('changeline.fetch.tags', setting('string', 'auto', 'Which tags *Fetch*, *Update Project* and auto fetch get (*Fetch tags*).', enum=['auto', 'sync', 'always', 'never'], enumDescriptions=['Tags that point to fetched commits (git default)', 'Also remove local tags that were deleted on the remote (--prune-tags)', 'All tags (--tags)', 'No tags (--no-tags)'])),
     ('changeline.addNewFiles', setting('string', 'ask', 'What happens when a file is created in VS Code inside a repository (*When files are created*).', enum=['ask', 'silently', 'never'], enumDescriptions=['Ask whether to add it to Git', 'Add it to Git silently', 'Do not add it'])),
     ('changeline.patch.detectInClipboard', setting('boolean', True, 'Offer to apply a patch found in the clipboard when the window gets focus (*Analyze and apply patch from clipboard on the fly*).')),
     ('changeline.shelf.location', setting('string', '', 'Folder of the shelf (*Change Shelves Location*). Relative paths are below the first workspace folder, e.g. `.shelf` to keep it with the project. Empty: the extension\'s workspace storage.')),

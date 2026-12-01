@@ -455,6 +455,80 @@ test('branch action Checkout and Update checks out a tracked branch and pulls it
 	}
 });
 
+test('branches and remotes: rename with unset upstream, tag at a commit, update by reset, rebase with autosquash, worktree include files', async () => {
+	const repo = mainRepo();
+	const os = await import('os');
+	const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-br-'));
+	const wtDir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-wt-')), 'wt');
+	const original = repo.state.branch!;
+	await repo.run(['init', '--bare', '-q', bare]);
+	await repo.addRemote('brremote', bare);
+	const answers: Record<string, (spec: any) => any> = {};
+	api._test.setDialogResponder((spec) => {
+		const key = Object.keys(answers).find((k) => spec.title.startsWith(k));
+		return key ? answers[key](spec) : undefined;
+	});
+	const restore = stubWindow({ info: () => undefined, warning: (_m, items) => items.find((i) => i === 'Reset') ?? items[0] });
+	try {
+		await repo.run(['checkout', '-q', '-b', 'ren-src']);
+		await repo.run(['push', '-q', '-u', 'brremote', 'ren-src']);
+		await repo.refresh();
+		await repo.getRefs();
+		answers['Rename Branch'] = () => ({ button: 'ok', values: { name: 'ren dst', unsetUpstream: true } });
+		await vscode.commands.executeCommand('changeline.renameBranch', repo);
+		await repo.refresh();
+		assert.equal(repo.state.branch, 'ren_dst', 'the space became the cleanup symbol');
+		assert.equal(await repo.getConfig('branch.ren_dst.remote'), undefined, 'upstream unset');
+
+		const parent = (await repo.revParse('HEAD~1'))!;
+		answers['Create New Tag'] = () => ({ button: 'ok', values: { name: 'at-parent', force: false, commit: 'HEAD~1', message: '' } });
+		await vscode.commands.executeCommand('changeline.newTag', repo);
+		assert.equal(await repo.revParse('refs/tags/at-parent^{commit}'), parent, 'tag created at the commit of the dialog');
+
+		await repo.run(['branch', '--set-upstream-to=brremote/ren-src', 'ren_dst']);
+		const remoteHead = (await repo.revParse('HEAD'))!;
+		await commitFile('reset-me.txt', 'local only\n', 'local commit to drop');
+		await repo.refresh();
+		await setting('update.method', 'reset');
+		await vscode.commands.executeCommand('changeline.updateProject');
+		await waitFor(async () => (await repo.refresh(), (await repo.revParse('HEAD')) === remoteHead), 'reset to the remote branch dropped the local commit', 20000);
+
+		const target = await commitFile('squash.txt', 'one\n', 'squash target');
+		await commitFile('squash.txt', 'one\ntwo\n', 'fixup! squash target');
+		answers['Rebase'] = () => ({ button: 'ok', values: { onto: parent, autosquash: true, interactive: false, root: false, useOnto: false, otherBranch: false } });
+		await vscode.commands.executeCommand('changeline.rebase', repo);
+		await repo.refresh();
+		assert.equal((await repo.getCommit('HEAD')).subject, 'squash target', 'fixup folded by --autosquash');
+		assert.notEqual(await repo.revParse('HEAD'), target);
+		assert.equal((await repo.getContent('HEAD', 'squash.txt')).toString(), 'one\ntwo\n');
+
+		fs.writeFileSync(path.join(ws, '.worktreeinclude'), '.env.local\n');
+		fs.writeFileSync(path.join(ws, '.env.local'), 'SECRET=1\n');
+		fs.appendFileSync(path.join(ws, '.git', 'info', 'exclude'), '\n.env.local\n.worktreeinclude\n');
+		answers['Create Worktree'] = () => ({ button: 'ok', values: { ref: 'ren_dst', createBranch: true, branch: 'wt-branch', dir: wtDir } });
+		await vscode.commands.executeCommand('changeline.showLog');
+		const log = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+		await repo.getRefs();
+		await vscode.commands.executeCommand('changeline.logBranch.worktree', { logId: log.id, ref: 'ren_dst', refType: 'head' });
+		await waitFor(() => fs.existsSync(path.join(wtDir, '.env.local')), 'files of .worktreeinclude copied into the new worktree', 15000);
+		assert.equal(fs.readFileSync(path.join(wtDir, '.env.local'), 'utf8'), 'SECRET=1\n');
+	} finally {
+		restore();
+		api._test.setDialogResponder(undefined);
+		await setting('update.method', undefined);
+		await repo.run(['worktree', 'remove', '--force', wtDir]).catch(() => undefined);
+		await repo.run(['branch', '-D', 'wt-branch']).catch(() => undefined);
+		await repo.run(['checkout', '-q', original]).catch(() => undefined);
+		await repo.run(['branch', '-D', 'ren_dst', 'ren-src']).catch(() => undefined);
+		await repo.run(['tag', '-d', 'at-parent']).catch(() => undefined);
+		await repo.removeRemote('brremote').catch(() => undefined);
+		fs.rmSync(path.join(ws, '.worktreeinclude'), { force: true });
+		fs.rmSync(path.join(ws, '.env.local'), { force: true });
+		await repo.refresh();
+		fs.rmSync(bare, { recursive: true, force: true });
+	}
+});
+
 test('partial changelists: new changes go to the active changelist, edited chunks keep theirs', async () => {
 	const repo = mainRepo();
 	const cl = api._test.services().changelists;
@@ -1126,6 +1200,11 @@ test('log context menus on commits and changed files', async () => {
 		assert.equal((await repo.getCommit('HEAD')).subject, 'side commit');
 		await repo.refresh();
 		await onCommit('changeline.log.revertCommit', repo.state.head!);
+		assert.equal((await repo.getCommit('HEAD')).subject, 'side commit', 'revert waits for the commit like the Commit Changes dialog');
+		assert.match(api._test.commit.message, /^Revert "side commit"\n\nThis reverts commit [0-9a-f]{40}\.$/);
+		assert.equal(repo.state.operation, 'none');
+		await waitFor(() => api._test.changesView.allFiles().some((f) => f.change.path === 'side.txt'), 'reverted file listed');
+		assert.equal(await api._test.commit.commit({ message: api._test.commit.message, amend: false, push: false, options: api._test.commit.options }), true);
 		assert.equal((await repo.getCommit('HEAD')).subject, 'Revert "side commit"');
 		assert.ok(!fs.existsSync(path.join(ws, 'side.txt')));
 		await repo.refresh();

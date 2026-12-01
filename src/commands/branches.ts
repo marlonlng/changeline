@@ -4,7 +4,7 @@ import { GitError } from '../git/gitCli';
 import type { Repository } from '../git/repository';
 import { services } from '../services';
 import type { RefInfo } from '../shared/types';
-import { capitalize, config, isValidBranchName, plural, shortHash } from '../util';
+import { capitalize, config, isValidBranchName, plural, shortHash, showError } from '../util';
 import { ComparePanel } from '../webviews/comparePanel';
 import { showDialog } from '../webviews/dialogPanel';
 import { favoriteBranches, LogController, toggleFavoriteBranch } from '../views/logController';
@@ -22,10 +22,13 @@ interface BranchItem extends vscode.QuickPickItem {
 const INDENT = '\u2003';
 
 
-function trackInfo(r: RefInfo): string {
+function trackInfo(r: RefInfo, unfetched = false): string {
 	const parts: string[] = [];
 	if (r.behind) {
 		parts.push(`↓${r.behind}`);
+	}
+	if (unfetched) {
+		parts.push(vscode.l10n.t('↓ new on remote'));
 	}
 	if (r.ahead) {
 		parts.push(`↑${r.ahead}`);
@@ -56,7 +59,32 @@ export async function showBranchesPopup(arg?: unknown, singleRepository = false)
 	qp.matchOnDescription = true;
 	const collapsedFolders = new Set<string>();
 	const groupButton = { iconPath: new vscode.ThemeIcon('list-tree'), tooltip: vscode.l10n.t('Group by Prefix') };
-	qp.buttons = [groupButton];
+	const fetchButton = { iconPath: new vscode.ThemeIcon('repo-fetch'), tooltip: vscode.l10n.t('Fetch') };
+	const recentButton = { iconPath: new vscode.ThemeIcon('history'), tooltip: vscode.l10n.t('Show Recent Branches') };
+	const tagsButton = { iconPath: new vscode.ThemeIcon('tag'), tooltip: vscode.l10n.t('Show Tags') };
+	qp.buttons = [fetchButton, recentButton, tagsButton, groupButton];
+	const unfetched = new Map<string, Set<string>>();
+	const checkIncoming = async (r: Repository) => {
+		if (!config('update.checkIncoming', false) || unfetched.has(r.root)) {
+			return;
+		}
+		const found = new Set<string>();
+		unfetched.set(r.root, found);
+		const tracked = r.refs.filter((x) => x.type === 'head' && x.upstream);
+		for (const remote of new Set(tracked.map((x) => r.refs.find((y) => y.type === 'remote' && y.shortName === x.upstream)?.remote).filter((x): x is string => !!x))) {
+			const heads = await Promise.race([r.remoteHeads(remote).catch(() => new Map<string, string>()), new Promise<Map<string, string>>((res) => setTimeout(() => res(new Map()), 5000))]);
+			for (const x of tracked) {
+				const tracking = r.refs.find((y) => y.type === 'remote' && y.shortName === x.upstream);
+				const head = tracking && tracking.remote === remote ? heads.get(tracking.shortName.slice(remote.length + 1)) : undefined;
+				if (head && tracking && head !== tracking.hash) {
+					found.add(x.shortName);
+				}
+			}
+		}
+		if (found.size) {
+			await build(r);
+		}
+	};
 	const build = async (r: Repository) => {
 		const grouped = config('branches.groupByPrefix', true) && !qp.value;
 		const refs = await r.getRefs();
@@ -84,13 +112,13 @@ export async function showBranchesPopup(arg?: unknown, singleRepository = false)
 			const fav = favorites.has(x.shortName);
 			return {
 				label: `${INDENT.repeat(depth)}${x.current ? '$(check)' : x.type === 'remote' ? '$(cloud)' : x.type === 'tag' ? '$(tag)' : '$(git-branch)'} ${label}`,
-				description: [x.current ? vscode.l10n.t('current') : '', x.upstream && x.type === 'head' ? `→ ${x.upstream}` : '', trackInfo(x)].filter(Boolean).join('  '),
+				description: [x.current ? vscode.l10n.t('current') : '', x.upstream && x.type === 'head' ? `→ ${x.upstream}` : '', trackInfo(x, x.type === 'head' && !!unfetched.get(r.root)?.has(x.shortName))].filter(Boolean).join('  '),
 				ref: x,
 				buttons: x.type !== 'tag' ? [{ iconPath: fav ? STAR : STAR_EMPTY, tooltip: fav ? vscode.l10n.t('Remove from Favorites') : vscode.l10n.t('Add to Favorites') }] : [],
 			};
 		};
 		const sortFav = (a: RefInfo, b: RefInfo) => Number(favorites.has(b.shortName)) - Number(favorites.has(a.shortName)) || Number(!!b.current) - Number(!!a.current) || a.shortName.localeCompare(b.shortName);
-		const recentRefs = recent.map((n) => byName.get(n)).filter((x): x is RefInfo => !!x);
+		const recentRefs = config('branches.showRecent', true) ? recent.map((n) => byName.get(n)).filter((x): x is RefInfo => !!x) : [];
 		if (recentRefs.length) {
 			items.push({ label: vscode.l10n.t('Recent'), kind: vscode.QuickPickItemKind.Separator });
 			items.push(...recentRefs.map((x) => branchItem(x)));
@@ -112,7 +140,7 @@ export async function showBranchesPopup(arg?: unknown, singleRepository = false)
 			items.push({ label: vscode.l10n.t('Remote'), kind: vscode.QuickPickItemKind.Separator });
 			items.push(...section(remote, 'remote', (x) => x.shortName));
 		}
-		const tags = refs.filter((x) => x.type === 'tag').sort((a, b) => b.shortName.localeCompare(a.shortName, undefined, { numeric: true }));
+		const tags = config('branches.showTags', true) ? refs.filter((x) => x.type === 'tag').sort((a, b) => b.shortName.localeCompare(a.shortName, undefined, { numeric: true })) : [];
 		if (tags.length) {
 			items.push({ label: vscode.l10n.t('Tags'), kind: vscode.QuickPickItemKind.Separator });
 			items.push(...tags.map((x) => branchItem(x)));
@@ -127,6 +155,7 @@ export async function showBranchesPopup(arg?: unknown, singleRepository = false)
 		qp.items = items;
 	};
 	await build(repo);
+	void checkIncoming(repo);
 	let wasFiltering = false;
 	qp.onDidChangeValue((v) => {
 		if (!!v !== wasFiltering) {
@@ -135,9 +164,28 @@ export async function showBranchesPopup(arg?: unknown, singleRepository = false)
 		}
 	});
 	qp.onDidTriggerButton(async (b) => {
-		if (b === groupButton) {
-			await vscode.workspace.getConfiguration('changeline').update('branches.groupByPrefix', !config('branches.groupByPrefix', true), vscode.ConfigurationTarget.Global);
+		const toggle = async (key: string) => {
+			await vscode.workspace.getConfiguration('changeline').update(key, !config(key, true), vscode.ConfigurationTarget.Global);
 			await build(repo!);
+		};
+		if (b === groupButton) {
+			await toggle('branches.groupByPrefix');
+		} else if (b === recentButton) {
+			await toggle('branches.showRecent');
+		} else if (b === tagsButton) {
+			await toggle('branches.showTags');
+		} else if (b === fetchButton) {
+			qp.busy = true;
+			try {
+				await repo!.fetch();
+				unfetched.delete(repo!.root);
+				await repo!.refresh();
+				await build(repo!);
+			} catch (e) {
+				await showError(e, vscode.l10n.t('Fetch failed'));
+			} finally {
+				qp.busy = false;
+			}
 		}
 	});
 	qp.onDidTriggerItemButton(async (e) => {
@@ -364,6 +412,19 @@ export async function checkoutRef(repo: Repository, ref: string, opts: { detach?
 		}
 		return !!done;
 	} catch (e) {
+		const worktree = e instanceof GitError ? /already (?:checked out|used by worktree) at '([^']+)'/.exec(e.stderr) : null;
+		if (worktree) {
+			const anyway = vscode.l10n.t('Checkout Anyway');
+			const open = vscode.l10n.t('Open Existing Worktree');
+			const choice = await vscode.window.showWarningMessage(vscode.l10n.t('{0} is already checked out in the worktree {1}.', ref, worktree[1]), { modal: true }, open, anyway);
+			if (choice === open) {
+				await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(worktree[1]), { forceNewWindow: true });
+			} else if (choice === anyway) {
+				await repo.checkout(ref, { ...opts, ignoreOtherWorktrees: true });
+				return true;
+			}
+			return false;
+		}
 		if (e instanceof GitError && /untracked working tree files would be overwritten/.test(e.stderr)) {
 			const files = await repo.getUntrackedOverwrittenFiles(e.stderr);
 			const ok = await confirm(
@@ -428,14 +489,20 @@ export async function checkoutRemoteBranch(repo: Repository, ref: RefInfo): Prom
 	}
 }
 
+/** Replaces whitespace in a typed branch name with the cleanup symbol (`changeline.branches.nameCleanupSymbol`), like JetBrains does. */
+export function cleanBranchName(name: string): string {
+	return name.trim().replace(/\s+/g, config('branches.nameCleanupSymbol', '_'));
+}
+
 export async function newBranch(repo: Repository, startPoint?: string, suggested?: string): Promise<void> {
 	const base = startPoint ?? repo.state.branch ?? 'HEAD';
 	const existing = new Set(repo.refs.filter((r) => r.type === 'head').map((r) => r.shortName));
+	const prefixes = [...new Set([...existing].filter((b) => b.includes('/')).map((b) => b.slice(0, b.lastIndexOf('/') + 1)))].sort();
 	const result = await showDialog(
 		{
 			title: vscode.l10n.t('Create New Branch from {0}', base.replace(/^refs\/tags\//, '')),
 			fields: [
-				{ id: 'name', type: 'text', label: vscode.l10n.t('New branch name:'), value: suggested ?? '', required: true, focus: true },
+				{ id: 'name', type: 'combo', label: vscode.l10n.t('New branch name:'), value: suggested ?? '', options: prefixes.map((p) => ({ value: p, label: p })), required: true, focus: true },
 				{ id: 'checkout', type: 'checkbox', label: vscode.l10n.t('Checkout branch'), value: true },
 				{ id: 'overwrite', type: 'checkbox', label: vscode.l10n.t('Overwrite existing branch'), value: false },
 			],
@@ -444,7 +511,7 @@ export async function newBranch(repo: Repository, startPoint?: string, suggested
 			width: 520,
 		},
 		(v) => {
-			const name = String(v.name ?? '').trim();
+			const name = cleanBranchName(String(v.name ?? ''));
 			if (!name) {
 				return {};
 			}
@@ -461,7 +528,7 @@ export async function newBranch(repo: Repository, startPoint?: string, suggested
 	if (!result) {
 		return;
 	}
-	const name = String(result.values.name).trim();
+	const name = cleanBranchName(String(result.values.name));
 	const force = result.values.overwrite === true;
 	if (result.values.checkout) {
 		await checkoutRef(repo, startPoint ?? 'HEAD', { newBranch: name, forceNewBranch: force });
@@ -510,18 +577,35 @@ export async function renameBranch(repo: Repository, oldName?: string): Promise<
 		return;
 	}
 	const existing = new Set(repo.refs.filter((r) => r.type === 'head').map((r) => r.shortName));
-	const newName = await vscode.window.showInputBox({
-		title: vscode.l10n.t('Rename Branch \'{0}\'', name),
-		prompt: vscode.l10n.t('New branch name'),
-		value: name,
-		valueSelection: [name.lastIndexOf('/') + 1, name.length],
-		validateInput: (v) => (v.trim() === name ? undefined : isValidBranchName(v.trim()) ?? (existing.has(v.trim()) ? vscode.l10n.t("Branch '{0}' already exists", v.trim()) : undefined)),
-	});
-	if (!newName || newName.trim() === name) {
+	const upstream = repo.refs.find((r) => r.type === 'head' && r.shortName === name)?.upstream;
+	const result = await showDialog(
+		{
+			title: vscode.l10n.t('Rename Branch \'{0}\'', name),
+			fields: [
+				{ id: 'name', type: 'text', label: vscode.l10n.t('New branch name'), value: name, required: true, focus: true },
+				...(upstream ? [{ id: 'unsetUpstream', type: 'checkbox' as const, label: vscode.l10n.t('Unset upstream branch ({0})', upstream), value: false }] : []),
+			],
+			okLabel: vscode.l10n.t('Rename'),
+			liveValidation: true,
+			width: 480,
+		},
+		(v) => {
+			const n = cleanBranchName(String(v.name ?? ''));
+			const error = n === name || !n ? undefined : isValidBranchName(n) ?? (existing.has(n) ? vscode.l10n.t("Branch '{0}' already exists", n) : undefined);
+			return error ? { name: error } : {};
+		},
+	);
+	const newName = cleanBranchName(String(result?.values.name ?? ''));
+	if (!result || !newName || (newName === name && result.values.unsetUpstream !== true)) {
 		return;
 	}
-	await repo.renameBranch(name, newName.trim());
-	void vscode.window.showInformationMessage(vscode.l10n.t('Branch \'{0}\' renamed to \'{1}\'.', name, newName.trim()));
+	if (newName !== name) {
+		await repo.renameBranch(name, newName);
+	}
+	if (result.values.unsetUpstream === true) {
+		await repo.setUpstream(newName, undefined);
+	}
+	void vscode.window.showInformationMessage(vscode.l10n.t('Branch \'{0}\' renamed to \'{1}\'.', name, newName));
 }
 
 export async function deleteBranch(repo: Repository, name: string): Promise<void> {
@@ -605,6 +689,7 @@ export async function newTag(repo: Repository, ref = 'HEAD'): Promise<void> {
 			fields: [
 				{ id: 'name', type: 'text', label: vscode.l10n.t('Tag name:'), required: true, focus: true },
 				{ id: 'force', type: 'checkbox', label: vscode.l10n.t('Force (replace an existing tag)'), value: false },
+				...(ref === 'HEAD' ? [{ id: 'commit', type: 'text' as const, label: vscode.l10n.t('Commit:'), value: 'HEAD', description: vscode.l10n.t('Commit hash or expression, e.g. HEAD~2 or a branch name') }] : []),
 				{ id: 'message', type: 'textarea', label: vscode.l10n.t('Message (creates an annotated tag):'), rows: 4 },
 			],
 			okLabel: vscode.l10n.t('Create Tag'),
@@ -629,7 +714,12 @@ export async function newTag(repo: Repository, ref = 'HEAD'): Promise<void> {
 		return;
 	}
 	const name = String(result.values.name).trim();
-	await repo.createTag(name, ref, String(result.values.message ?? '').trim() || undefined, result.values.force === true);
+	const target = String(result.values.commit ?? ref).trim() || ref;
+	if (target !== ref && !(await repo.revParse(target).catch(() => undefined))) {
+		void vscode.window.showErrorMessage(vscode.l10n.t('Cannot find the commit {0}.', target));
+		return;
+	}
+	await repo.createTag(name, target, String(result.values.message ?? '').trim() || undefined, result.values.force === true);
 	void vscode.window.showInformationMessage(vscode.l10n.t('Created tag {0}', name), vscode.l10n.t('Push Tag')).then(async (c) => {
 		if (c) {
 			const remote = await pickRemote(repo);
@@ -734,38 +824,50 @@ export async function mergeDialog(repo: Repository): Promise<void> {
 export async function rebaseDialog(repo: Repository): Promise<void> {
 	const current = repo.state.branch ?? 'HEAD';
 	const refs = repo.refs.filter((r) => !r.current);
-	const result = await showDialog({
-		title: vscode.l10n.t('Rebase {0}', current),
-		fields: [
-			{ id: 'onto', type: 'combo', label: vscode.l10n.t('Onto:'), options: refs.map((b) => ({ value: b.type === 'tag' ? `refs/tags/${b.shortName}` : b.shortName, label: b.shortName })), required: true, focus: true },
-			{ id: 'interactive', type: 'checkbox', label: vscode.l10n.t('Interactive (--interactive)') },
-			{ id: 'rebaseMerges', type: 'checkbox', label: vscode.l10n.t('Rebase merges (--rebase-merges)') },
-			{ id: 'keepEmpty', type: 'checkbox', label: vscode.l10n.t('Keep empty commits (--keep-empty)') },
-			{ id: 'updateRefs', type: 'checkbox', label: vscode.l10n.t('Update refs (--update-refs)') },
-			{ id: 'useOnto', type: 'checkbox', label: vscode.l10n.t('Select another base (--onto)') },
-			{ id: 'newBase', type: 'combo', label: vscode.l10n.t('New base:'), options: refs.map((b) => ({ value: b.shortName, label: b.shortName })), visibleWhen: 'useOnto' },
-		],
-		okLabel: vscode.l10n.t('Rebase'),
-	});
+	const locals = repo.refs.filter((r) => r.type === 'head');
+	const result = await showDialog(
+		{
+			title: vscode.l10n.t('Rebase {0}', current),
+			fields: [
+				{ id: 'onto', type: 'combo', label: vscode.l10n.t('Onto:'), options: refs.map((b) => ({ value: b.type === 'tag' ? `refs/tags/${b.shortName}` : b.shortName, label: b.shortName })), focus: true },
+				{ id: 'interactive', type: 'checkbox', label: vscode.l10n.t('Interactive (--interactive)') },
+				{ id: 'rebaseMerges', type: 'checkbox', label: vscode.l10n.t('Rebase merges (--rebase-merges)') },
+				{ id: 'keepEmpty', type: 'checkbox', label: vscode.l10n.t('Keep empty commits (--keep-empty)') },
+				{ id: 'updateRefs', type: 'checkbox', label: vscode.l10n.t('Update refs (--update-refs)') },
+				{ id: 'autosquash', type: 'checkbox', label: vscode.l10n.t('Autosquash fixup! and squash! commits (--autosquash)') },
+				{ id: 'root', type: 'checkbox', label: vscode.l10n.t('Rebase all reachable commits (--root)') },
+				{ id: 'useOnto', type: 'checkbox', label: vscode.l10n.t('Select another base (--onto)') },
+				{ id: 'newBase', type: 'combo', label: vscode.l10n.t('New base:'), options: refs.map((b) => ({ value: b.shortName, label: b.shortName })), visibleWhen: 'useOnto' },
+				{ id: 'otherBranch', type: 'checkbox', label: vscode.l10n.t('Select another branch to rebase') },
+				{ id: 'branch', type: 'combo', label: vscode.l10n.t('Branch:'), value: repo.state.branch ?? '', options: locals.map((b) => ({ value: b.shortName, label: b.shortName })), visibleWhen: 'otherBranch' },
+			],
+			okLabel: vscode.l10n.t('Rebase'),
+		},
+		(v) => (!v.root && !String(v.onto ?? '').trim() ? { onto: vscode.l10n.t('Choose the branch to rebase onto') } : {}),
+	);
 	if (!result) {
 		return;
 	}
 	const v = result.values;
-	const onto = String(v.onto).trim();
-	if (v.interactive) {
+	const onto = String(v.onto ?? '').trim();
+	const branch = v.otherBranch ? String(v.branch ?? '').trim() || undefined : undefined;
+	if (v.interactive && !v.root && !branch) {
 		const base = await repo.mergeBase('HEAD', onto);
 		await vscode.commands.executeCommand('changeline.interactiveRebase', { repo: repo.root, base: base, onto });
 		return;
 	}
 	const outcome = await withSmartStash(repo, vscode.l10n.t('Rebase'), () =>
-		repo.rebase(onto, {
+		repo.rebase(onto || undefined, {
 			rebaseMerges: v.rebaseMerges === true,
 			keepEmpty: v.keepEmpty === true,
 			updateRefs: v.updateRefs === true,
-			newBase: v.useOnto ? String(v.newBase ?? '').trim() || undefined : undefined,
+			autosquash: v.autosquash === true,
+			root: v.root === true,
+			branch,
+			newBase: v.useOnto ? String(v.newBase ?? '').trim() || undefined : v.root && onto ? onto : undefined,
 		}),
 	);
-	await handleOutcome(repo, outcome, vscode.l10n.t('Rebased {0} onto {1}', current, onto));
+	await handleOutcome(repo, outcome, vscode.l10n.t('Rebased {0} onto {1}', branch ?? current, onto || '--root'));
 }
 
 export async function resetDialog(repo: Repository, ref = 'HEAD', label?: string): Promise<void> {

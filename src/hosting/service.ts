@@ -72,6 +72,38 @@ function tokenGetter(target: HostingTarget, interactive: boolean): () => Promise
 	};
 }
 
+/** Access token for a hosting service, asking for it when it is not stored yet. */
+export function hostingToken(target: HostingTarget, interactive = true): Promise<string> {
+	return tokenGetter(target, interactive)();
+}
+
+/** JetBrains' "Get from Version Control" → GitLab: the projects of the user on a GitLab instance. */
+export async function pickGitLabProject(): Promise<string | undefined> {
+	const host = await vscode.window.showInputBox({ title: vscode.l10n.t('Clone from GitLab'), prompt: vscode.l10n.t('GitLab server'), value: 'gitlab.com', ignoreFocusOut: true });
+	if (!host?.trim()) {
+		return undefined;
+	}
+	const server = host.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+	const target: HostingTarget = { kind: 'gitlab', host: server, path: '', remote: '', webUrl: `https://${server}`, apiUrl: `https://${server}/api/v4` };
+	const token = await hostingToken(target);
+	const projects = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Loading your GitLab projects...') }, async () => {
+		const res = await fetch(`${target.apiUrl}/projects?membership=true&per_page=100&order_by=last_activity_at&simple=true`, { headers: { 'PRIVATE-TOKEN': token } });
+		if (!res.ok) {
+			throw new Error(vscode.l10n.t('GitLab answered {0}', String(res.status)));
+		}
+		return (await res.json()) as { path_with_namespace: string; description?: string; http_url_to_repo: string; ssh_url_to_repo: string; visibility?: string }[];
+	});
+	const pick = await vscode.window.showQuickPick(
+		projects.map((p) => ({ label: `${p.visibility === 'public' ? '$(repo)' : '$(lock)'} ${p.path_with_namespace}`, description: p.description ?? undefined, project: p })),
+		{ title: vscode.l10n.t('Clone from GitLab'), matchOnDescription: true, placeHolder: vscode.l10n.t('Select a repository') },
+	);
+	if (!pick) {
+		return undefined;
+	}
+	const protocol = await vscode.window.showQuickPick([{ label: 'HTTPS', url: pick.project.http_url_to_repo }, { label: 'SSH', url: pick.project.ssh_url_to_repo }], { placeHolder: vscode.l10n.t('Clone with') });
+	return protocol?.url;
+}
+
 /** Pull request service of a repository, or undefined when its remote is not GitHub/GitLab. */
 export async function hostingFor(repo: Repository, interactive = true): Promise<Hosting | undefined> {
 	if (cache.has(repo.root)) {

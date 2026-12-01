@@ -15,6 +15,7 @@ interface Data {
 	files: FileChange[];
 	sections: { title: string; commits: CommitInfo[] }[];
 	swappable: boolean;
+	getFrom?: string;
 }
 
 function App() {
@@ -93,6 +94,11 @@ function App() {
 				<div class="jg-scroll files-only">
 					<div class="files-head jg-muted">
 						{data.leftLabel} ↔ {data.rightLabel} · {plural(data.files.length, '{0} changed file', '{0} changed files')} · {t('double-click to compare')}
+						{data.getFrom && (
+							<button class="jg-btn get" disabled={!selFiles.length} title={t('Replace the selected local files with their version from {0}', data.getFrom)} onClick={async () => setData(await call<Data>('getFromBranch', { paths: selFiles }))}>
+								<Icon name="cloud-download" /> {t('Get from {0}', data.getFrom)}
+							</button>
+						)}
 					</div>
 					<FileTree files={data.files} groupByDir={groupByDir} selected={selFiles} onSelect={setSelFiles} onOpen={(f) => call('openDiff', { path: f.path, files: data.files })} emptyText={t('No differences')} />
 				</div>

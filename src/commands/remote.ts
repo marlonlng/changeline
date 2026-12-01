@@ -1,3 +1,4 @@
+import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -8,7 +9,7 @@ import { config, plural, showError } from '../util';
 import { ComparePanel } from '../webviews/comparePanel';
 import { showDialog } from '../webviews/dialogPanel';
 import { PushPanel } from '../webviews/pushPanel';
-import { CommandContext, gitProgress, handleOutcome, hasLocalChanges, resolveRepo, saveLocalChanges, withProgress, withSmartStash } from './common';
+import { CommandContext, confirm, gitProgress, handleOutcome, hasLocalChanges, resolveRepo, saveLocalChanges, withProgress, withSmartStash } from './common';
 
 export async function fetchAll(repos: readonly Repository[], silent = false): Promise<void> {
 	if (!repos.length) {
@@ -48,7 +49,7 @@ interface UpdateSummary {
 
 /** JetBrains "Update Project" (⌘T): fetch, then merge or rebase every tracked branch. */
 export async function updateProject(repos: readonly Repository[]): Promise<void> {
-	let method = config<'merge' | 'rebase' | 'ask' | 'branchDefault'>('update.method', 'ask');
+	let method = config<'merge' | 'rebase' | 'ask' | 'branchDefault' | 'reset'>('update.method', 'ask');
 	if (method === 'ask') {
 		const result = await showDialog({
 			title: vscode.l10n.t('Update Project'),
@@ -62,6 +63,7 @@ export async function updateProject(repos: readonly Repository[]): Promise<void>
 						{ value: 'merge', label: vscode.l10n.t('Merge incoming changes into the current branch') },
 						{ value: 'rebase', label: vscode.l10n.t('Rebase the current branch on top of incoming changes') },
 						{ value: 'branchDefault', label: vscode.l10n.t('Use branch default'), description: 'pull.rebase / branch.<name>.rebase' },
+						{ value: 'reset', label: vscode.l10n.t('Reset to the remote branch'), description: vscode.l10n.t('Drops the local commits of the branch') },
 					],
 				},
 				{
@@ -82,7 +84,7 @@ export async function updateProject(repos: readonly Repository[]): Promise<void>
 		if (!result) {
 			return;
 		}
-		method = result.values.method as 'merge' | 'rebase' | 'branchDefault';
+		method = result.values.method as 'merge' | 'rebase' | 'branchDefault' | 'reset';
 		if (result.values.saveChanges && result.values.saveChanges !== config('saveChanges', 'stash')) {
 			await vscode.workspace.getConfiguration('changeline').update('saveChanges', result.values.saveChanges, vscode.ConfigurationTarget.Global);
 		}
@@ -113,11 +115,24 @@ export async function updateProject(repos: readonly Repository[]): Promise<void>
 				continue;
 			}
 			await repo.refresh();
-			if (repo.state.behind === 0) {
+			if (repo.state.behind === 0 && (method !== 'reset' || !repo.state.ahead)) {
 				summaries.push({ repo, commits: 0, files: 0 });
 				continue;
 			}
 			const before = repo.state.head;
+			if (method === 'reset') {
+				if (repo.state.ahead && !(await confirm(vscode.l10n.t('Reset {0} to {1}? {2} of {0} will be dropped.', st.branch, st.upstream, plural(repo.state.ahead, '{0} local commit', '{0} local commits')), vscode.l10n.t('Reset')))) {
+					continue;
+				}
+				const saved = hasLocalChanges(repo) ? await saveLocalChanges(repo, vscode.l10n.t('Update')) : undefined;
+				report(vscode.l10n.t('Resetting {0}...', repo.name));
+				await repo.reset('@{u}', 'hard');
+				await saved?.restore();
+				const after = repo.state.head;
+				const commits = before && after && before !== after ? Number((await repo.run(['rev-list', '--count', `${before}..${after}`])).stdout.trim()) || 0 : 0;
+				summaries.push({ repo, before, after, commits, files: before && after && before !== after ? (await repo.diffFiles(before, after)).length : 0 });
+				continue;
+			}
 			let useRebase = method === 'rebase';
 			if (method === 'branchDefault') {
 				const cfg = (await repo.getConfig(`branch.${st.branch}.rebase`)) ?? (await repo.getConfig('pull.rebase'));
@@ -166,12 +181,15 @@ export async function updateProject(repos: readonly Repository[]): Promise<void>
 	}
 	const files = changed.reduce((n, s) => n + s.files, 0);
 	const commits = changed.reduce((n, s) => n + s.commits, 0);
+	const paths = config<string[]>('update.filterPaths', []).filter((p) => p.trim());
 	const choice = await vscode.window.showInformationMessage(vscode.l10n.t('{0} updated in {1}', plural(files, '{0} file', '{0} files'), plural(commits, '{0} commit', '{0} commits')), vscode.l10n.t('View Commits'), vscode.l10n.t('Show Files'));
-	const first = changed[0];
-	if (choice === vscode.l10n.t('View Commits')) {
-		await vscode.commands.executeCommand('changeline.showLog', { repo: first.repo.root, revisions: [`${first.before}..${first.after}`], title: vscode.l10n.t('Updated') });
-	} else if (choice === vscode.l10n.t('Show Files')) {
-		await ComparePanel.show({ repo: first.repo, title: vscode.l10n.t('Update Info: {0}', first.repo.name), left: first.before!, right: first.after!, leftLabel: first.before!.slice(0, 8), rightLabel: first.after!.slice(0, 8) });
+	for (const s of choice ? changed : []) {
+		const title = changed.length > 1 ? vscode.l10n.t('Update Info: {0}', s.repo.name) : vscode.l10n.t('Updated');
+		if (choice === vscode.l10n.t('View Commits')) {
+			await vscode.commands.executeCommand('changeline.showLog', { repo: s.repo.root, revisions: [`${s.before}..${s.after}`], title, paths });
+		} else if (choice === vscode.l10n.t('Show Files') && s.before && s.after) {
+			await ComparePanel.show({ repo: s.repo, title: vscode.l10n.t('Update Info: {0}', s.repo.name), left: s.before, right: s.after, leftLabel: s.before.slice(0, 8), rightLabel: s.after.slice(0, 8), paths: paths.length ? paths : undefined });
+		}
 	}
 }
 
@@ -305,6 +323,7 @@ export async function cloneRepository(): Promise<void> {
 		[
 			{ label: vscode.l10n.t('$(link) Repository URL'), id: 'url' },
 			{ label: vscode.l10n.t('$(github) GitHub'), description: vscode.l10n.t('your repositories and organizations'), id: 'github' },
+			{ label: vscode.l10n.t('$(repo) GitLab'), description: vscode.l10n.t('your projects on gitlab.com or a self-managed server'), id: 'gitlab' },
 		],
 		{ title: vscode.l10n.t('Get from Version Control') },
 	);
@@ -318,12 +337,21 @@ export async function cloneRepository(): Promise<void> {
 		if (!presetUrl) {
 			return;
 		}
+	} else if (source.id === 'gitlab') {
+		const { pickGitLabProject } = await import('../hosting/service');
+		presetUrl = (await pickGitLabProject()) ?? '';
+		if (!presetUrl) {
+			return;
+		}
 	}
 	const result = await showDialog({
 		title: vscode.l10n.t('Get from Version Control'),
 		fields: [
 			{ id: 'url', type: 'text', label: vscode.l10n.t('URL:'), required: true, focus: !presetUrl, value: presetUrl, placeholder: 'https://github.com/user/repo.git' },
 			{ id: 'dir', type: 'text', label: vscode.l10n.t('Directory:'), required: true, value: path.join(os.homedir(), 'Projects'), description: vscode.l10n.t('Parent directory; the repository folder is created inside it.') },
+			{ id: 'shallow', type: 'checkbox', label: vscode.l10n.t('Shallow clone with a history truncated to'), value: false },
+			{ id: 'depth', type: 'text', label: vscode.l10n.t('Commits:'), value: '1', visibleWhen: 'shallow' },
+			{ id: 'submodules', type: 'checkbox', label: vscode.l10n.t('Clone submodules recursively'), value: config('clone.recurseSubmodules', true) },
 		],
 		okLabel: vscode.l10n.t('Clone'),
 		width: 640,
@@ -342,7 +370,9 @@ export async function cloneRepository(): Promise<void> {
 	await fs.promises.mkdir(parent, { recursive: true });
 	const git = services().git;
 	try {
-		await withProgress(vscode.l10n.t('Cloning {0}...', name), (report, token) => git.exec(parent, ['clone', '--progress', url, target], { log: true, onStderr: gitProgress(report), cancel: token }), true);
+		const depth = Number.parseInt(String(result.values.depth ?? ''), 10);
+		const extra = [...(result.values.shallow === true && depth > 0 ? ['--depth', String(depth)] : []), ...(result.values.submodules === true ? ['--recurse-submodules'] : [])];
+		await withProgress(vscode.l10n.t('Cloning {0}...', name), (report, token) => git.exec(parent, ['clone', '--progress', ...extra, url, target], { log: true, onStderr: gitProgress(report), cancel: token }), true);
 	} catch (e) {
 		await showError(e, vscode.l10n.t('Clone failed'));
 		return;
@@ -418,5 +448,66 @@ export function registerRemoteCommands(ctx: CommandContext): void {
 		}
 	});
 	ctx.register('changeline.clone', cloneRepository);
+	ctx.register('changeline.configureGpgKey', async (arg?: unknown) => {
+		const repo = await resolveRepo(arg);
+		if (!repo) {
+			return;
+		}
+		const program = (await repo.getConfig('gpg.program')) || 'gpg';
+		const keys = await new Promise<{ id: string; uid: string }[]>((resolve) =>
+			cp.execFile(program, ['--list-secret-keys', '--keyid-format=long', '--with-colons'], { timeout: 10000 }, (err, stdout) => {
+				if (err) {
+					resolve([]);
+					return;
+				}
+				const out: { id: string; uid: string }[] = [];
+				for (const line of stdout.split('\n')) {
+					const f = line.split(':');
+					if (f[0] === 'sec') {
+						out.push({ id: f[4], uid: '' });
+					} else if (f[0] === 'uid' && out.length && !out[out.length - 1].uid) {
+						out[out.length - 1].uid = f[9];
+					}
+				}
+				resolve(out);
+			}),
+		);
+		const current = await repo.getConfig('user.signingkey');
+		const pick = await vscode.window.showQuickPick(
+			[
+				...keys.map((k) => ({ label: `$(key) ${k.id}`, description: k.uid, detail: k.id === current ? vscode.l10n.t('current') : undefined, id: k.id })),
+				...(keys.length ? [] : [{ label: vscode.l10n.t('$(edit) Enter a key ID...'), id: '__enter' }]),
+				{ label: vscode.l10n.t('$(close) Do not sign commits'), id: '__none' },
+			],
+			{ title: vscode.l10n.t('Configure GPG Key · {0}', repo.name), placeHolder: keys.length ? vscode.l10n.t('Sign commits of this repository with the key') : vscode.l10n.t('No secret keys found with {0}', program) },
+		);
+		if (!pick) {
+			return;
+		}
+		if (pick.id === '__none') {
+			await repo.setConfig('commit.gpgsign', 'false');
+			void vscode.window.showInformationMessage(vscode.l10n.t('Commits of {0} are not signed.', repo.name));
+			return;
+		}
+		const id = pick.id === '__enter' ? (await vscode.window.showInputBox({ title: vscode.l10n.t('GPG key ID'), value: current ?? '' }))?.trim() : pick.id;
+		if (!id) {
+			return;
+		}
+		await repo.setConfig('user.signingkey', id);
+		await repo.setConfig('commit.gpgsign', 'true');
+		void vscode.window.showInformationMessage(vscode.l10n.t('Commits of {0} are signed with the GPG key {1}.', repo.name, id));
+	});
+	ctx.register('changeline.unshallow', async (arg?: unknown) => {
+		const repo = await resolveRepo(arg);
+		if (!repo) {
+			return;
+		}
+		if ((await repo.run(['rev-parse', '--is-shallow-repository'])).stdout.trim() !== 'true') {
+			void vscode.window.showInformationMessage(vscode.l10n.t('{0} already has its full history.', repo.name));
+			return;
+		}
+		await withProgress(vscode.l10n.t('Fetching the full history of {0}...', repo.name), (report) => repo.runOp(['fetch', '--unshallow', '--progress'], { onStderr: gitProgress(report) }), false);
+		void vscode.window.showInformationMessage(vscode.l10n.t('{0} now has its full history.', repo.name));
+	});
 	ctx.register('changeline.init', initRepository);
 }

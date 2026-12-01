@@ -4,6 +4,7 @@ import type { PushParams, Repository } from '../git/repository';
 import { services } from '../services';
 import type { CommitInfo } from '../shared/types';
 import { config, errorMessage, plural, showError } from '../util';
+import { showDialog } from './dialogPanel';
 import { RpcHandlers, WebviewPanelBase } from './host';
 
 interface PushTarget {
@@ -97,9 +98,9 @@ export class PushPanel extends WebviewPanelBase {
 
 	protected handlers(): RpcHandlers {
 		return {
-			ready: () => ({
+			ready: async () => ({
 				targets: this.targets,
-				protectedBranches: config<string[]>('push.protectedBranches', ['master', 'main']),
+				protectedBranches: await protectedBranches(this.targets.map((t) => this.repo(t.root))),
 				pushTags: services().context.workspaceState.get('changeline.push.tags', 'none'),
 				runHooks: services().context.workspaceState.get('changeline.push.runHooks', true),
 			}),
@@ -110,6 +111,22 @@ export class PushPanel extends WebviewPanelBase {
 				t.selected = old.selected || t.commits.length > 0;
 				this.targets[idx] = t;
 				return t;
+			},
+			editAllTargets: async () => {
+				const first = this.targets.find((t) => t.remote);
+				const name = await vscode.window.showInputBox({ title: vscode.l10n.t('Edit All Targets'), prompt: vscode.l10n.t('Target branch for all repositories'), value: first?.remoteBranch ?? '' });
+				if (!name?.trim()) {
+					return undefined;
+				}
+				for (let i = 0; i < this.targets.length; i++) {
+					const old = this.targets[i];
+					if (old.remote) {
+						const t = await buildTarget(this.repo(old.root), old.source === 'HEAD' ? undefined : old.source, old.remote, name.trim());
+						t.selected = old.selected || t.commits.length > 0;
+						this.targets[i] = t;
+					}
+				}
+				return this.targets;
 			},
 			files: async (p: { root: string; hash: string }) => {
 				const repo = this.repo(p.root);
@@ -145,8 +162,8 @@ export class PushPanel extends WebviewPanelBase {
 					return false;
 				}
 				if (p.force) {
-					const protectedBranches = config<string[]>('push.protectedBranches', ['master', 'main']);
-					const blocked = jobs.find((j) => protectedBranches.some((pb) => matchBranch(pb, j.remoteBranch)));
+					const protectedList = await protectedBranches(jobs.map((j) => this.repo(j.root)));
+					const blocked = jobs.find((j) => protectedList.some((pb) => matchBranch(pb, j.remoteBranch)));
 					if (blocked) {
 						void vscode.window.showErrorMessage(vscode.l10n.t('Force push to the protected branch \'{0}\' is not allowed (setting changeline.push.protectedBranches).', blocked.remoteBranch));
 						return false;
@@ -187,6 +204,29 @@ export class PushPanel extends WebviewPanelBase {
 	}
 }
 
+const loaded = new Map<string, { at: number; names: string[] }>();
+
+/**
+ * Protected branches for force push: `changeline.push.protectedBranches` plus, with "Load branch protection rules
+ * from GitHub" on, the rules of the hosting service (cached for ten minutes).
+ */
+export async function protectedBranches(repos: Repository[]): Promise<string[]> {
+	const names = new Set(config<string[]>('push.protectedBranches', ['master', 'main']));
+	if (config('push.loadProtectionRules', false)) {
+		const { hostingFor } = await import('../hosting/service');
+		for (const repo of repos) {
+			let entry = loaded.get(repo.root);
+			if (!entry || Date.now() - entry.at > 600_000) {
+				const hosting = await hostingFor(repo, false).catch(() => undefined);
+				entry = { at: Date.now(), names: hosting ? await hosting.provider.protectedBranches().catch(() => []) : [] };
+				loaded.set(repo.root, entry);
+			}
+			entry.names.forEach((n) => names.add(n));
+		}
+	}
+	return [...names];
+}
+
 export function matchBranch(pattern: string, name: string): boolean {
 	const re = new RegExp('^' + pattern.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
 	return re.test(name);
@@ -206,16 +246,38 @@ export async function pushWithProgress(repo: Repository, params: PushParams, com
 		);
 		if (result.rejected) {
 			const auto = config<'ask' | 'merge' | 'rebase'>('push.autoUpdateOnReject', 'ask');
-			const choice = auto !== 'ask' ? (auto === 'rebase' ? vscode.l10n.t('Rebase') : vscode.l10n.t('Merge')) : await vscode.window.showWarningMessage(
-				vscode.l10n.t('Push of {0} to {1} was rejected: the remote contains commits that you do not have locally. Update your branch first.', repo.state.branch ?? params.source, target),
-				{ modal: true },
-				vscode.l10n.t('Rebase'),
-				vscode.l10n.t('Merge'),
-			);
-			if (!choice) {
-				return false;
+			let method: 'merge' | 'rebase' | undefined = auto !== 'ask' ? auto : undefined;
+			let all = false;
+			if (!method) {
+				const others = services().repos.repositories.filter((r) => r !== repo && r.state.upstream);
+				const answer = await showDialog({
+					title: vscode.l10n.t('Push Rejected'),
+					description: vscode.l10n.t('Push of {0} to {1} was rejected: the remote contains commits that you do not have locally. Update your branch first.', repo.state.branch ?? params.source, target),
+					fields: [
+						...(others.length ? [{ id: 'all', type: 'checkbox' as const, label: vscode.l10n.t('Update all repositories'), value: false }] : []),
+						{ id: 'remember', type: 'checkbox', label: vscode.l10n.t('Remember the update method choice and silently update in the future'), value: false },
+					],
+					okLabel: vscode.l10n.t('Rebase'),
+					extraButtons: [{ id: 'merge', label: vscode.l10n.t('Merge') }],
+					width: 560,
+				});
+				if (!answer) {
+					return false;
+				}
+				method = answer.button === 'merge' ? 'merge' : 'rebase';
+				all = answer.values.all === true;
+				if (answer.values.remember === true) {
+					await vscode.workspace.getConfiguration('changeline').update('push.autoUpdateOnReject', method, vscode.ConfigurationTarget.Global);
+				}
+				for (const other of all ? others : []) {
+					const remote = other.state.upstream!.split('/')[0];
+					const outcome = await other.pull(remote, [other.state.upstream!.slice(remote.length + 1)], { rebase: method === 'rebase' });
+					if (!outcome.ok && outcome.conflicts) {
+						void vscode.commands.executeCommand('changeline.resolveConflicts');
+					}
+				}
 			}
-			const pull = await repo.pull(params.remote, [params.remoteBranch], { rebase: choice === vscode.l10n.t('Rebase') });
+			const pull = await repo.pull(params.remote, [params.remoteBranch], { rebase: method === 'rebase' });
 			if (!pull.ok) {
 				if (pull.conflicts) {
 					void vscode.commands.executeCommand('changeline.resolveConflicts');

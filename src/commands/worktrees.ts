@@ -1,8 +1,9 @@
+import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { GitError } from '../git/gitCli';
 import type { Repository } from '../git/repository';
-import { isValidBranchName, shortHash } from '../util';
+import { config, isValidBranchName, shortHash } from '../util';
 import { showDialog } from '../webviews/dialogPanel';
 import { CommandContext, confirm, resolveRepo } from './common';
 
@@ -30,6 +31,19 @@ export async function newWorktree(repo: Repository, ref?: string, local = false)
 	const dir = String(v.dir).trim();
 	const newBranch = v.createBranch ? String(v.branch ?? '').trim() || undefined : undefined;
 	await repo.addWorktree(dir, String(v.ref).trim(), newBranch);
+	for (const rel of await repo.worktreeIncludes().catch(() => [])) {
+		const target = path.join(dir, rel);
+		if (!fs.existsSync(target)) {
+			await fs.promises.mkdir(path.dirname(target), { recursive: true });
+			await fs.promises.copyFile(repo.absolutePath(rel), target).catch(() => undefined);
+		}
+	}
+	const script = config('worktrees.setupScript', '').trim();
+	if (script) {
+		const terminal = vscode.window.createTerminal({ name: vscode.l10n.t('Worktree setup'), cwd: dir });
+		terminal.show(true);
+		terminal.sendText(script);
+	}
 	const choice = await vscode.window.showInformationMessage(vscode.l10n.t('Created worktree in {0}.', dir), vscode.l10n.t('Open in New Window'), vscode.l10n.t('Add to Workspace'));
 	if (choice === vscode.l10n.t('Open in New Window')) {
 		await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(dir), true);
@@ -43,25 +57,30 @@ export async function manageWorktrees(repo: Repository): Promise<void> {
 		const worktrees = await repo.listWorktrees();
 		const open = { iconPath: new vscode.ThemeIcon('empty-window'), tooltip: vscode.l10n.t('Open in New Window') };
 		const remove = { iconPath: new vscode.ThemeIcon('trash'), tooltip: vscode.l10n.t('Remove Worktree') };
-		const items: (vscode.QuickPickItem & { dir?: string; add?: boolean })[] = worktrees.map((w, i) => ({
+		const lock = { iconPath: new vscode.ThemeIcon('lock'), tooltip: vscode.l10n.t('Lock') };
+		const unlock = { iconPath: new vscode.ThemeIcon('unlock'), tooltip: vscode.l10n.t('Unlock') };
+		const items: (vscode.QuickPickItem & { dir?: string; add?: boolean; prune?: boolean })[] = worktrees.map((w, i) => ({
 			label: `${i === 0 ? '$(home)' : '$(folder)'} ${w.branch ?? (w.head ? `detached at ${shortHash(w.head)}` : 'bare')}`,
 			description: w.path,
 			detail: [i === 0 ? 'main worktree' : '', w.locked ? 'locked' : '', w.prunable ? 'prunable (directory missing)' : ''].filter(Boolean).join(' · ') || undefined,
 			dir: w.path,
-			buttons: i === 0 ? [open] : [open, remove],
+			buttons: i === 0 ? [open] : [open, w.locked ? unlock : lock, remove],
 		}));
 		items.push({ label: vscode.l10n.t('$(add) New Worktree...'), add: true });
+		if (worktrees.some((w) => w.prunable)) {
+			items.push({ label: vscode.l10n.t('$(trash) Prune Worktrees'), detail: vscode.l10n.t('Removes the information about worktrees whose directory is missing'), prune: true });
+		}
 		const qp = vscode.window.createQuickPick<(typeof items)[number]>();
 		qp.title = vscode.l10n.t('Worktrees · {0}', repo.name);
 		qp.items = items;
-		const action = await new Promise<{ type: 'add' | 'open' | 'remove'; dir?: string } | undefined>((resolve) => {
+		const action = await new Promise<{ type: 'add' | 'open' | 'remove' | 'lock' | 'unlock' | 'prune'; dir?: string } | undefined>((resolve) => {
 			qp.onDidAccept(() => {
 				const it = qp.selectedItems[0];
-				resolve(it?.add ? { type: 'add' } : it?.dir ? { type: 'open', dir: it.dir } : undefined);
+				resolve(it?.add ? { type: 'add' } : it?.prune ? { type: 'prune' } : it?.dir ? { type: 'open', dir: it.dir } : undefined);
 				qp.hide();
 			});
 			qp.onDidTriggerItemButton((e) => {
-				resolve({ type: e.button === remove ? 'remove' : 'open', dir: e.item.dir });
+				resolve({ type: e.button === remove ? 'remove' : e.button === lock ? 'lock' : e.button === unlock ? 'unlock' : 'open', dir: e.item.dir });
 				qp.hide();
 			});
 			qp.onDidHide(() => resolve(undefined));
@@ -74,6 +93,14 @@ export async function manageWorktrees(repo: Repository): Promise<void> {
 		if (action.type === 'add') {
 			await newWorktree(repo);
 			return;
+		}
+		if (action.type === 'prune') {
+			await repo.pruneWorktrees();
+			continue;
+		}
+		if ((action.type === 'lock' || action.type === 'unlock') && action.dir) {
+			await repo.lockWorktree(action.dir, action.type === 'lock');
+			continue;
 		}
 		if (action.type === 'open' && action.dir) {
 			await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(action.dir), true);

@@ -73,7 +73,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | View options as in JetBrains: Show (commit timestamp, tag names, compact references view, references on the left, columns), Highlight (my commits, merge commits, current branch, not cherry-picked commits), Graph Options (sort by commit date / topologically, long edges, show first parent, no merges, collapse / expand linear branches) | View options | U, V |
 | Commit details, changed files tree, merge commit parent selection | Right pane | V, H |
 | Show Diff Preview next to the changed files | Log toolbar | V |
-| Commit context menu (cherry-pick, revert, reset, undo with Select Target Changelist, edit message, fixup, squash into, squash commits, drop, interactive rebase from here, push up to here, new branch / tag, checkout revision, show repository at revision, compare with local, create patch, copy revision, go to parent / child, open in browser) | Right-click on a commit; dialogs open as overlay in the log | I (operations), E, V (menu context of the rows, edit message overlay, reset quick pick), H, S 14 |
+| Commit context menu (cherry-pick, revert through the commit with a generated message and mainline choice for merges, reset, undo with Select Target Changelist, edit message, fixup, squash into, squash commits, drop, interactive rebase from here, push up to here, new branch / tag, checkout revision, show repository at revision, compare with local, create patch, copy revision, go to parent / child, open in browser) | Right-click on a commit; dialogs open as overlay in the log | I (operations), E, V (menu context of the rows, edit message overlay, reset quick pick), H, S 14 |
 | Changed file context menu (show diff, compare with local, compare before with local, edit source, open repository version, revert / cherry-pick selected changes, history up to here, Get, annotate revision, open in browser) | Right-click on a file | E |
 | New Log tab | Log toolbar (+), branch → Show in New Log Tab | E |
 | Console | *Show Git Console* | E |
@@ -82,21 +82,21 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 
 | JetBrains | Changeline | Evidence |
 | --- | --- | --- |
-| Branches popup (recent, local, remote by remote, tags, favorites, search, Group by Prefix folders) | Status bar branch | U, V, S 04 |
-| Checkout (smart / force), new branch, checkout and rebase, compare, diff with working tree, rebase onto, merge into, pull using rebase / merge, update, push, rename, edit tracking, delete with Restore | Branch actions | I, E, V (actions list, compare, New Branch dialog) |
-| Synchronous branch control for several repositories | Branches popup with several repositories | E |
+| Branches popup (recent, local, remote by remote, tags, favorites, search, Group by Prefix folders; Fetch, Show Recent Branches and Show Tags buttons; branches with unfetched commits on the remote with `changeline.update.checkIncoming`) | Status bar branch | U, V, S 04 |
+| Checkout (smart / force; Checkout Anyway or Open Existing Worktree when the branch is used by another worktree), new branch (prefix suggestions, spaces replaced by `changeline.branches.nameCleanupSymbol`), checkout and rebase, compare (with Get from Branch), diff with working tree, rebase onto, merge into, pull using rebase / merge, update, push, rename (with Unset upstream branch), edit tracking, delete with Restore | Branch actions | I, E, V (actions list, compare, New Branch dialog) |
+| Synchronous branch control for several repositories (warning when the branches have diverged, rollback after a partial checkout failure) | Branches popup with several repositories | E |
 | Restore workspace on branch switching | `changeline.branches.restoreWorkspace` | E |
-| Checkout Tag or Revision, New Tag, Reset HEAD (soft / mixed / hard / keep) | Commands, dialogs | I |
-| Merge… and Rebase… dialogs with all options | Commands | I |
+| Checkout Tag or Revision, New Tag (at any commit), Reset HEAD (soft / mixed / hard / keep) | Commands, dialogs | I, E |
+| Merge… and Rebase… dialogs with all options (Rebase: --onto, --root, --autosquash, another branch to rebase) | Commands | I, E |
 | Interactive rebase dialog (pick / edit / reword / squash / fixup / drop, reorder) | Dialog | I, V, S 09 |
 | Continue / Abort / Skip | Status bar, Commit view banner, VCS popup | I, S 13 |
-| Update Project (merge / rebase / branch default, submodules) | ⌘T | I (fetch, merge, rebase) |
+| Update Project (merge / rebase / branch default / reset to the remote branch, submodules); update info for every updated repository, filtered by `changeline.update.filterPaths` | ⌘T | I (fetch, merge, rebase), E (reset) |
 | Clean working tree before update / smart checkout / rebase: Using Stash or Using Shelf | `changeline.saveChanges`, radio in the Update Project dialog | E |
-| Pull dialog, Fetch, auto fetch | Commands | I |
-| Push dialog (target editing, new branch, tags, hooks, force with lease, protected branches, rejected-push update) | ⇧⌘K | I, V (push, new branch), S 08 |
-| Manage Remotes, Clone (URL or GitHub list), Create Git Repository, Worktrees | Commands | I |
+| Pull dialog, Fetch, auto fetch, Fetch tags (auto / sync / always / never) | Commands, `changeline.fetch.tags` | I |
+| Push dialog (target editing, Edit all targets, new branch, tags, hooks, force with lease, protected branches incl. rules loaded from GitHub / GitLab, rejected push with Rebase / Merge, Update all repositories and Remember the update method) | ⇧⌘K | I, V (push, new branch), S 08 |
+| Manage Remotes, Clone (URL, GitHub or GitLab list, shallow clone, recursive submodules), Unshallow Repository, Create Git Repository, Worktrees, Configure GPG Key | Commands | I |
 | Checkout & Update (2026.1): checkout a tracked branch and pull its upstream | Branch actions, log branches pane | E |
-| Worktrees (2026.1): Checkout in New Worktree, worktrees listed in the branches popup and opened in a new window | Branches popup, log branches pane | I (worktree add / list) |
+| Worktrees (2026.1): Checkout in New Worktree, worktrees listed in the branches popup and opened in a new window, Lock / Unlock, Prune, files of `.worktreeinclude` copied, setup script (`changeline.worktrees.setupScript`) | Branches popup, log branches pane, Manage Worktrees | I (worktree add / list), E (.worktreeinclude) |
 | Commit File / Rollback on files and folders from the explorer and editor | Explorer / editor → Git | E, W |
 | Credentials: HTTPS username / password, SSH passphrase | VS Code input boxes via askpass | I |
 | Annotate with Git Blame (age / author colors, name format, annotate previous revision; per line Show Diff, Show in Git Log, Copy Revision, Open in Browser, Hide Revision / Restore Hidden Revisions; options Ignore Whitespaces, Detect Movements Within File / Across Files, Show Commit Timestamp, date pattern; lines of the annotated revision in bold) | Editor gutter and its context menu, *Annotation Options...* | E, S 06 |
@@ -120,7 +120,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 
 ## Platforms
 
-All suites run in GitHub Actions on every push (`.github/workflows/ci.yml`): 88 unit and integration tests (including the two checks against the real GitHub and GitLab APIs and the completeness check of the German translation), 32 end-to-end tests through commands, 23 end-to-end tests in the real UI and 2 end-to-end tests with the German display language. The end-to-end tests run with an isolated Git configuration (`GIT_CONFIG_GLOBAL`) and lay VS Code out at a fixed 1280 × 800, so the machine's settings and screen cannot change the results.
+All suites run in GitHub Actions on every push (`.github/workflows/ci.yml`): 88 unit and integration tests (including the two checks against the real GitHub and GitLab APIs and the completeness check of the German translation), 33 end-to-end tests through commands, 23 end-to-end tests in the real UI and 2 end-to-end tests with the German display language. The end-to-end tests run with an isolated Git configuration (`GIT_CONFIG_GLOBAL`) and lay VS Code out at a fixed 1280 × 800, so the machine's settings and screen cannot change the results.
 
 - **Windows (windows-latest):** all suites pass (2026-10-26). The SSH passphrase test is skipped there, because it starts `ssh-agent` on a Unix socket. The path logic (drive letter case, backslashes against git's forward slashes, UNC paths, named pipe for askpass, script paths for Git for Windows' `sh`) is additionally unit-tested with `path.win32` on every platform. Day-to-day use on a Windows desktop has not happened yet.
 - **macOS (macos-latest and locally):** all suites pass locally (2026-11-26), plus the screenshot run.

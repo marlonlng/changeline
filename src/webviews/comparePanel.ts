@@ -1,7 +1,10 @@
+import * as fs from 'fs';
 import * as vscode from 'vscode';
+import { confirm } from '../commands/common';
 import { commitFileTarget, openDiff, revisionTarget } from '../diff';
 import type { Repository } from '../git/repository';
 import { services } from '../services';
+import { plural } from '../util';
 import type { CommitInfo, FileChange } from '../shared/types';
 import { RpcHandlers, WebviewPanelBase } from './host';
 
@@ -42,16 +45,48 @@ export class ComparePanel extends WebviewPanelBase {
 		super(services().context.extensionUri, 'changeline.compare', req.title, 'compare', null, vscode.ViewColumn.Active);
 	}
 
+	/** The side "Get from Branch" takes files from: the branch compared with the working tree or with HEAD. */
+	private getSource(): { ref: string; label: string } | undefined {
+		if (this.req.right === undefined) {
+			return { ref: this.req.left, label: this.req.leftLabel };
+		}
+		if (this.req.left === 'HEAD') {
+			return { ref: this.req.right, label: this.req.rightLabel };
+		}
+		return undefined;
+	}
+
+	private async data() {
+		return { ...(await load(this.req)), getFrom: this.getSource()?.label };
+	}
+
 	protected handlers(): RpcHandlers {
 		return {
-			ready: () => load(this.req),
+			ready: () => this.data(),
+			getFromBranch: async (p: { paths: string[] }) => {
+				const source = this.getSource();
+				const repo = this.req.repo;
+				if (!source || !p.paths.length || !(await confirm(vscode.l10n.t('Replace {0} with the version from {1}?', plural(p.paths.length, '{0} local file', '{0} local files'), source.label), vscode.l10n.t('Get'), vscode.l10n.t('Local changes to these files are overwritten.')))) {
+					return this.data();
+				}
+				for (const rel of p.paths) {
+					if (await repo.hasFile(source.ref, rel)) {
+						await repo.restore([rel], source.ref, { staged: false, worktree: true });
+					} else {
+						await fs.promises.rm(repo.absolutePath(rel), { force: true });
+					}
+				}
+				await repo.refresh();
+				void vscode.window.showInformationMessage(vscode.l10n.t('Got {0} from {1}.', plural(p.paths.length, '{0} file', '{0} files'), source.label));
+				return this.data();
+			},
 			swap: async () => {
 				if (!this.req.right) {
-					return load(this.req);
+					return this.data();
 				}
 				this.req = { ...this.req, left: this.req.right, right: this.req.left, leftLabel: this.req.rightLabel, rightLabel: this.req.leftLabel, title: vscode.l10n.t('Compare {0} with {1}', this.req.rightLabel, this.req.leftLabel) };
 				this.panel.title = this.req.title;
-				return load(this.req);
+				return this.data();
 			},
 			commitFiles: async (p: { hash: string }) => {
 				const c = await this.req.repo.getCommit(p.hash);
@@ -69,7 +104,7 @@ export class ComparePanel extends WebviewPanelBase {
 				await openDiff({ targets, index: Math.max(0, p.files.findIndex((f) => f.path === p.path)) });
 			},
 			showInLog: async (p: { hash: string }) => vscode.commands.executeCommand('changeline.showLog', { repo: this.req.repo.root, hash: p.hash }),
-			refresh: () => load(this.req),
+			refresh: () => this.data(),
 		};
 	}
 }

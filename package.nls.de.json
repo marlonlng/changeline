@@ -314,5 +314,21 @@
 	"config.addNewFiles.never": "Nicht hinzufügen",
 	"command.commitAndPush": "Commit und Push...",
 	"config.changelists.createAutomatically": "Aus einem Commit übernommene Änderungen (Cherry-Pick / Revert Selected Changes) in eine neue Changelist mit dem Namen des Commits legen (*Create changelists automatically*).",
-	"command.amendSpecificCommit": "Bestimmten Commit amenden..."
+	"command.amendSpecificCommit": "Bestimmten Commit amenden...",
+	"config.branches.nameCleanupSymbol": "Zeichen, das Leerzeichen in neuen Branch-Namen ersetzt (*Branch name cleanup symbol*).",
+	"config.fetch.tags": "Welche Tags *Fetch*, *Update Project* und das automatische Fetch holen (*Fetch tags*).",
+	"config.fetch.tags.auto": "Tags, die auf geholte Commits zeigen (Git-Standard)",
+	"config.fetch.tags.sync": "Zusätzlich lokale Tags entfernen, die auf dem Remote gelöscht wurden (--prune-tags)",
+	"config.fetch.tags.always": "Alle Tags (--tags)",
+	"config.fetch.tags.never": "Keine Tags (--no-tags)",
+	"config.worktrees.setupScript": "Befehl, der in jedem neuen Worktree in einem Terminal läuft, z. B. `npm install`. Ignorierte Dateien, die in `.worktreeinclude` (gitignore-Syntax) stehen, werden in neue Worktrees kopiert.",
+	"command.unshallow": "Vollständige Historie holen (Unshallow)",
+	"config.clone.recurseSubmodules": "Submodule standardmäßig rekursiv klonen (*Recursively clone submodules*).",
+	"config.update.method.reset": "Auf den Remote-Branch zurücksetzen (verwirft lokale Commits)",
+	"config.update.filterPaths": "Pfade, nach denen die Update-Informationen (*View Commits*, *Show Files*) gefiltert werden (*Filter \"Update Project\" information by paths*).",
+	"config.push.loadProtectionRules": "Auch die auf GitHub oder GitLab geschützten Branches als geschützt behandeln (*Load branch protection rules from GitHub*).",
+	"config.branches.showRecent": "Die zuletzt ausgecheckten Branches im Branches-Popup zeigen (*Show Recent Branches*).",
+	"config.branches.showTags": "Tags im Branches-Popup zeigen (*Show Tags*).",
+	"config.update.checkIncoming": "Branches, für die auf dem Remote noch nicht geholte Commits liegen, im Branches-Popup markieren, über `git ls-remote` (*Check remote for incoming changes*).",
+	"command.configureGpgKey": "GPG-Schlüssel konfigurieren..."
 }

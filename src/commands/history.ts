@@ -123,7 +123,7 @@ async function applyPartialPatch(repo: Repository, from: string | undefined, to:
 		} else {
 			await repo.unstage([file.path]).catch(() => undefined);
 			const subject = (await repo.getCommit(to).catch(() => undefined))?.subject;
-			const list = subject && automaticChangelist(reverse ? vscode.l10n.t('Revert "{0}"', subject) : subject);
+			const list = subject && (automaticChangelist(reverse ? vscode.l10n.t('Revert "{0}"', subject) : subject) ?? (reverse ? undefined : await selectTargetChangelist(subject)));
 			if (list) {
 				services().changelists.move([repo.absolutePath(file.path)], list);
 			}
@@ -159,9 +159,9 @@ export async function openInBrowser(repo: Repository, kind: 'commit' | 'file', h
 }
 
 export function registerHistoryCommands(ctx: CommandContext, logView: LogViewProvider, commit: CommitController): void {
-	ctx.register('changeline.showLog', async (arg?: { repo?: string; hash?: string; revisions?: string[]; title?: string; branches?: string[] }) => {
+	ctx.register('changeline.showLog', async (arg?: { repo?: string; hash?: string; revisions?: string[]; title?: string; branches?: string[]; paths?: string[] }) => {
 		if (arg?.revisions) {
-			openLogPanel({ kind: 'log', repoRoot: arg.repo, revisions: arg.revisions, title: arg.title }, arg.title ?? vscode.l10n.t('Log'));
+			openLogPanel({ kind: 'log', repoRoot: arg.repo, revisions: arg.revisions, title: arg.title, filters: arg.paths?.length ? { paths: arg.paths } : undefined }, arg.title ?? vscode.l10n.t('Log'));
 			return;
 		}
 		await logView.show((c) => {
@@ -329,8 +329,39 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		}
 		const { repo, commits } = sel;
 		const merge = commits.find((c) => c.parents.length > 1);
-		const outcome = await withSmartStash(repo, vscode.l10n.t('Revert'), () => repo.revert(commits.map((c) => c.hash), { mainline: merge ? 1 : undefined }));
-		await handleOutcome(repo, outcome, commits.length === 1 ? vscode.l10n.t('Reverted {0}', shortHash(commits[0].hash)) : vscode.l10n.t('Reverted {0}', plural(commits.length, '{0} commit', '{0} commits')));
+		let mainline: number | undefined;
+		if (merge) {
+			const parents = await Promise.all(merge.parents.map((p) => repo.getCommit(p).catch(() => undefined)));
+			const pick = await vscode.window.showQuickPick(
+				merge.parents.map((p, i) => ({ label: `${i + 1}: ${shortHash(p)}`, description: parents[i]?.subject, n: i + 1 })),
+				{ title: vscode.l10n.t('Revert merge commit {0}', shortHash(merge.hash)), placeHolder: vscode.l10n.t('The parent whose side is kept (mainline)') },
+			);
+			if (!pick) {
+				return;
+			}
+			mainline = pick.n;
+		}
+		if (commits.length > 1) {
+			const outcome = await withSmartStash(repo, vscode.l10n.t('Revert'), () => repo.revert(commits.map((c) => c.hash), { mainline }));
+			await handleOutcome(repo, outcome, vscode.l10n.t('Reverted {0}', plural(commits.length, '{0} commit', '{0} commits')));
+			return;
+		}
+		const c = commits[0];
+		const message = `Revert "${c.subject}"\n\nThis reverts commit ${c.hash}.`;
+		const outcome = await withSmartStash(repo, vscode.l10n.t('Revert'), () => repo.revert([c.hash], { mainline, noCommit: true }));
+		if (outcome?.ok) {
+			await repo.runOp(['revert', '--quit']).catch(() => undefined);
+			const files = await repo.getCommitFiles(c.hash, c.parents);
+			if (!config('commit.useStagingArea', false)) {
+				services().changelists.includeOnly(files.map((f) => repo.absolutePath(f.path)));
+			}
+		} else if (!outcome?.conflicts) {
+			await handleOutcome(repo, outcome, '');
+			return;
+		} else {
+			void vscode.commands.executeCommand('changeline.resolveConflicts');
+		}
+		await vscode.commands.executeCommand('changeline.commit', { message });
 	});
 	ctx.register('changeline.log.undoCommit', async (arg?: LogArg) => {
 		const sel = await selectedCommits(arg);

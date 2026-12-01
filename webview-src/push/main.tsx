@@ -176,6 +176,19 @@ function App() {
 				</select>
 				<Checkbox checked={runHooks} onChange={setRunHooks} label={t('Run Git hooks')} />
 				<span class="spacer" />
+				{targets.length > 1 && (
+					<a
+						class="jg-link"
+						onClick={async () => {
+							const all = await call<Target[] | undefined>('editAllTargets');
+							if (all) {
+								setTargets(all);
+							}
+						}}
+					>
+						{t('Edit all targets')}
+					</a>
+				)}
 				<button class="jg-btn" disabled={busy} onClick={() => call('cancel')}>
 					{t('Cancel')}
 				</button>
