@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { filterPatch, formatPatchInfo, isPatch, patchFiles, rebasePatch, reversePatch } from '../../shared/patch';
+import { filterPatch, formatPatchInfo, isPatch, patchFiles, rebasePatch, reversePatch, rewritePatchPaths } from '../../shared/patch';
 
 const formatPatch = [
 	'From 0123456789abcdef0123456789abcdef01234567 Mon Sep 17 00:00:00 2001',
@@ -56,4 +56,17 @@ test('filterPatch keeps the sections of the given files', () => {
 	assert.deepEqual(patchFiles(filterPatch(patch, ['a.txt', 'new.txt'])), ['a.txt', 'new.txt']);
 	assert.equal(filterPatch(patch, ['c.txt']), 'diff --git a/c.txt b/c.txt\n--- a/c.txt\n+++ b/c.txt\n@@ -1 +1 @@\n-c\n+C\n');
 	assert.equal(filterPatch(patch, ['x.txt']), '');
+});
+
+test('rewritePatchPaths maps the files of git and plain patches', () => {
+	const git = 'diff --git a/src/a.txt b/src/a.txt\nindex 1..2 100644\n--- a/src/a.txt\n+++ b/src/a.txt\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/old.txt b/new.txt\nsimilarity index 90%\nrename from old.txt\nrename to new.txt\n--- a/old.txt\n+++ b/new.txt\n@@ -1 +1 @@\n-x\n+y\n--- /dev/null\n';
+	const out = rewritePatchPaths(git, (p) => (p === 'src/a.txt' ? 'lib/b.txt' : `moved/${p}`));
+	assert.deepEqual(patchFiles(out), ['lib/b.txt', 'moved/new.txt']);
+	assert.match(out, /^--- a\/lib\/b\.txt$/m);
+	assert.match(out, /^\+\+\+ b\/lib\/b\.txt$/m);
+	assert.match(out, /^rename from moved\/old\.txt$/m);
+	assert.match(out, /^-a$/m, 'content lines stay');
+	assert.match(out, /^--- \/dev\/null$/m);
+	const plain = '--- one.txt\t2026-01-01\n+++ one.txt\t2026-01-02\n@@ -1 +1 @@\n-1\n+2\n';
+	assert.equal(rewritePatchPaths(plain, (p) => `dir/${p}`), '--- a/dir/one.txt\t2026-01-01\n+++ b/dir/one.txt\t2026-01-02\n@@ -1 +1 @@\n-1\n+2\n');
 });

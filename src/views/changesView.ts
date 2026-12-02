@@ -54,7 +54,7 @@ const MIME = 'application/vnd.code.tree.changeline.changes';
 
 export class ChangesView implements vscode.TreeDataProvider<ChangeNode>, vscode.TreeDragAndDropController<ChangeNode>, vscode.Disposable {
 	readonly dragMimeTypes = [MIME, 'text/uri-list'];
-	readonly dropMimeTypes = [MIME, SHELF_MIME];
+	readonly dropMimeTypes = [MIME, SHELF_MIME, 'text/uri-list'];
 
 	private roots: GroupNode[] = [];
 	private readonly onDidChangeTreeDataEmitter = new vscode.EventEmitter<ChangeNode | undefined | void>();
@@ -395,6 +395,19 @@ export class ChangesView implements vscode.TreeDataProvider<ChangeNode>, vscode.
 			return;
 		}
 		const item = data.get(MIME);
+		const uris = data.get('text/uri-list');
+		if (!item && uris) {
+			const patches = String(await uris.asString())
+				.split(/\r?\n/)
+				.map((l) => l.trim())
+				.filter((l) => l && !l.startsWith('#'))
+				.map((l) => vscode.Uri.parse(l))
+				.filter((u) => u.scheme === 'file' && /\.(patch|diff)$/i.test(u.path));
+			for (const patch of patches) {
+				await vscode.commands.executeCommand('changeline.applyPatch', patch, target?.group === 'changelist' ? target.listId : undefined);
+			}
+			return;
+		}
 		if (!item || !target) {
 			return;
 		}

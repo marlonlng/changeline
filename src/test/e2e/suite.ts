@@ -3011,6 +3011,51 @@ test('status bar: incoming arrow when the remote has commits that are not fetche
 	}
 });
 
+test('Apply Patch: from a .patch file, dropped on Local Changes, Map File to another file', async () => {
+	const repo = mainRepo();
+	const os = await import('os');
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-patch-'));
+	await commitFile('patch-src.txt', 'one\ntwo\n', 'patch source');
+	await commitFile('patch-target.txt', 'one\ntwo\n', 'patch target');
+	const patch = path.join(dir, 'change.patch');
+	fs.writeFileSync(patch, 'diff --git a/patch-src.txt b/patch-src.txt\n--- a/patch-src.txt\n+++ b/patch-src.txt\n@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n');
+	const w = vscode.window as any;
+	const open = w.showOpenDialog;
+	const labels: string[] = [];
+	let round = 0;
+	const restore = stubWindow({ info: () => undefined, warning: () => undefined });
+	try {
+		api._test.setDialogResponder((spec) => {
+			if (spec.title !== 'Apply Patch') {
+				return undefined;
+			}
+			round++;
+			labels.push(...((spec.fields.find((f) => f.id === 'files') as { options: { label: string }[] }).options.map((o) => o.label)));
+			return { button: round === 1 ? 'map' : 'ok', values: { files: ['patch-src.txt'], strip: '1', directory: '', threeWay: true, index: false } };
+		});
+		w.showOpenDialog = async () => [vscode.Uri.file(repo.absolutePath('patch-target.txt'))];
+		await vscode.commands.executeCommand('changeline.applyPatch', vscode.Uri.file(patch));
+		assert.equal(round, 2, 'the dialog comes back after Map File');
+		assert.ok(labels.includes('patch-src.txt → patch-target.txt'), labels.join(' | '));
+		assert.equal(read('patch-target.txt'), 'one\nTWO\n', 'applied to the mapped file');
+		assert.equal(read('patch-src.txt'), 'one\ntwo\n', 'the file of the patch is untouched');
+
+		await repo.run(['checkout', '--', 'patch-target.txt']);
+		round = 1;
+		const data = new vscode.DataTransfer();
+		data.set('text/uri-list', new vscode.DataTransferItem(vscode.Uri.file(patch).toString()));
+		await api._test.changesView.handleDrop(undefined, data);
+		await waitFor(() => read('patch-src.txt') === 'one\nTWO\n', 'a .patch file dropped on Local Changes is applied');
+	} finally {
+		restore();
+		w.showOpenDialog = open;
+		api._test.setDialogResponder(undefined);
+		await repo.run(['checkout', '--', 'patch-src.txt', 'patch-target.txt']).catch(() => undefined);
+		await repo.refresh();
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

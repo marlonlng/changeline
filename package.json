@@ -3192,6 +3192,11 @@
 					"submenu": "changeline.editorGit",
 					"when": "changeline.hasRepository && resourceScheme == file",
 					"group": "z_changeline@1"
+				},
+				{
+					"command": "changeline.applyPatch",
+					"when": "changeline.hasRepository && resourceScheme == file && resourceExtname =~ /^\\.(patch|diff)$/",
+					"group": "z_changeline@2"
 				}
 			],
 			"explorer/context": [
@@ -3219,6 +3224,11 @@
 					"command": "changeline.compareDirectories",
 					"when": "explorerResourceIsFolder",
 					"group": "3_compare@11"
+				},
+				{
+					"command": "changeline.applyPatch",
+					"when": "changeline.hasRepository && !explorerResourceIsFolder && resourceExtname =~ /^\\.(patch|diff)$/",
+					"group": "7_modification@10"
 				}
 			],
 			"editor/title/context": [
@@ -3385,6 +3395,11 @@
 					"command": "changeline.pr.toggleReviewMode",
 					"when": "changeline.reviewModeAvailable && resourceScheme == file",
 					"group": "navigation@98"
+				},
+				{
+					"command": "changeline.applyPatch",
+					"when": "changeline.hasRepository && resourceScheme == file && resourceExtname =~ /^\\.(patch|diff)$/",
+					"group": "navigation@97"
 				}
 			]
 		},

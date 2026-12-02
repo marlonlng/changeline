@@ -12,7 +12,7 @@ import { ComparePanel } from '../webviews/comparePanel';
 import { ConflictsPanel } from '../webviews/conflictsPanel';
 import { showDialog } from '../webviews/dialogPanel';
 import type { Repository } from '../git/repository';
-import { formatPatchInfo, isPatch, patchFiles } from '../shared/patch';
+import { formatPatchInfo, isPatch, patchFiles, rewritePatchPaths } from '../shared/patch';
 import { showThreeSide } from '../webviews/mergePanel';
 import { changedFilesUnder, ignoreInRepository, rollbackDialog } from './changes';
 import { CommandContext, confirm, handleOutcome, resolveRepo, uriOf } from './common';
@@ -224,14 +224,16 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 			await handleOutcome(repo, await repo.skipOperation(), vscode.l10n.t('Skipped commit'));
 		}
 	});
-	ctx.register('changeline.applyPatch', async (arg?: unknown) => {
-		const repo = await resolveRepo(arg);
+	ctx.register('changeline.applyPatch', async (arg?: unknown, listId?: unknown) => {
+		const patchUri = arg instanceof vscode.Uri && /\.(patch|diff)$/i.test(arg.path) ? arg : undefined;
+		const repo = patchUri ? services().repos.getRepository(patchUri) ?? (await resolveRepo()) : await resolveRepo(arg);
 		if (!repo) {
 			return;
 		}
-		const uris = await vscode.window.showOpenDialog({ filters: { Patch: ['patch', 'diff'] }, defaultUri: vscode.Uri.file(repo.root) });
+		const uris = patchUri ? [patchUri] : await vscode.window.showOpenDialog({ filters: { Patch: ['patch', 'diff'] }, defaultUri: vscode.Uri.file(repo.root) });
 		if (uris?.length) {
-			await applyPatchText(repo, await fs.promises.readFile(uris[0].fsPath, 'utf8'), basename(uris[0].path));
+			const list = typeof listId === 'string' ? services().changelists.get(listId)?.name : undefined;
+			await applyPatchText(repo, await fs.promises.readFile(uris[0].fsPath, 'utf8'), basename(uris[0].path), list);
 		}
 	});
 	ctx.register('changeline.applyPatchFromClipboard', async (arg?: unknown) => {
@@ -347,19 +349,33 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
  * JetBrains' Apply Patch dialog: the files to apply, the changelist that gets the changes and git apply options.
  * A patch made with git format-patch also fills in the commit message and author.
  */
-export async function applyPatchText(repo: Repository, text: string, label: string): Promise<void> {
+export async function applyPatchText(repo: Repository, text: string, label: string, changelist?: string): Promise<void> {
 	const files = patchFiles(text);
 	const cl = services().changelists;
 	const staging = config('commit.useStagingArea', false);
 	let values: Record<string, unknown> = {};
 	let result: Awaited<ReturnType<typeof showDialog>>;
+	const overrides = new Map<string, string>();
 	const mapped = (v: Record<string, unknown>, f: string) => {
+		const override = overrides.get(f);
+		if (override) {
+			return override;
+		}
 		const strip = Math.max(0, Number.parseInt(String(v.strip ?? '1'), 10) || 0);
 		const rest = f.split('/').slice(Math.max(0, strip - 1)).join('/');
 		const dir = String(v.directory ?? '').trim().replace(/\/+$/, '');
 		return dir ? `${dir}/${rest}` : rest;
 	};
 	const patchFile = path.join(os.tmpdir(), `changeline-${Date.now()}.patch`);
+	const mappedFile = path.join(os.tmpdir(), `changeline-${Date.now()}-mapped.patch`);
+	/** The patch to apply: as it is, or with all paths mapped (Map File) so it applies with -p1 from the repository root. */
+	const prepared = async (v: Record<string, unknown>) => {
+		if (!overrides.size) {
+			return { file: patchFile, strip: Number.parseInt(String(v.strip ?? '1'), 10), directory: String(v.directory ?? '').trim() || undefined };
+		}
+		await fs.promises.writeFile(mappedFile, rewritePatchPaths(text, (f) => mapped(v, f)), 'utf8');
+		return { file: mappedFile, strip: 1, directory: undefined };
+	};
 	await fs.promises.writeFile(patchFile, text, 'utf8');
 	try {
 		for (;;) {
@@ -367,8 +383,8 @@ export async function applyPatchText(repo: Repository, text: string, label: stri
 				title: vscode.l10n.t('Apply Patch'),
 				description: `${label} → ${repo.name}`,
 				fields: [
-					{ id: 'files', type: 'checklist', label: plural(files.length, '{0} file', '{0} files'), value: (values.files as string[] | undefined) ?? files, options: files.map((f) => ({ value: f, label: f })) },
-					...(staging ? [] : [{ id: 'changelist', type: 'combo' as const, label: vscode.l10n.t('To changelist:'), value: String(values.changelist ?? cl.active.name), options: cl.all.map((l) => ({ value: l.name, label: l.name })) }]),
+					{ id: 'files', type: 'checklist', label: plural(files.length, '{0} file', '{0} files'), value: (values.files as string[] | undefined) ?? files, options: files.map((f) => ({ value: f, label: overrides.has(f) ? `${f} → ${overrides.get(f)}` : f })) },
+					...(staging ? [] : [{ id: 'changelist', type: 'combo' as const, label: vscode.l10n.t('To changelist:'), value: String(values.changelist ?? changelist ?? cl.active.name), options: cl.all.map((l) => ({ value: l.name, label: l.name })) }]),
 					{ id: 'strip', type: 'text', label: vscode.l10n.t('Strip leading directories (-p):'), value: String(values.strip ?? '1') },
 					{ id: 'directory', type: 'text', label: vscode.l10n.t('Base directory in the repository:'), value: String(values.directory ?? ''), placeholder: vscode.l10n.t('empty = repository root') },
 					{ id: 'threeWay', type: 'checkbox', label: vscode.l10n.t('Use three-way merge when the patch does not apply cleanly (--3way)'), value: values.threeWay !== false },
@@ -376,6 +392,7 @@ export async function applyPatchText(repo: Repository, text: string, label: stri
 				],
 				okLabel: vscode.l10n.t('Apply'),
 				extraButtons: [
+					{ id: 'map', label: vscode.l10n.t('Map File...') },
 					{ id: 'preview', label: vscode.l10n.t('Show Diff') },
 					{ id: 'shelf', label: vscode.l10n.t('Import to Shelf') },
 				],
@@ -386,11 +403,17 @@ export async function applyPatchText(repo: Repository, text: string, label: stri
 				void vscode.window.showInformationMessage(vscode.l10n.t('Imported {0} to the shelf.', label));
 				return;
 			}
+			if (result?.button === 'map') {
+				values = result.values;
+				await mapPatchFile(repo, files, overrides, (f) => mapped(values, f));
+				continue;
+			}
 			if (result?.button !== 'preview') {
 				break;
 			}
 			values = result.values;
-			await previewPatch(repo, patchFile, (values.files as string[]).map((f) => mapped(values, f)), Number.parseInt(String(values.strip ?? '1'), 10), String(values.directory ?? '').trim() || undefined);
+			const p = await prepared(values);
+			await previewPatch(repo, p.file, (values.files as string[]).map((f) => mapped(values, f)), p.strip, p.directory);
 		}
 		const chosen = (result?.values.files as string[] | undefined) ?? [];
 		if (!result || !chosen.length) {
@@ -399,9 +422,10 @@ export async function applyPatchText(repo: Repository, text: string, label: stri
 		const v = result.values;
 		const targets = chosen.map((f) => mapped(v, f));
 		const include = chosen.length === files.length ? [] : targets;
-		const common = { include, strip: Number.parseInt(String(v.strip ?? '1'), 10), directory: String(v.directory ?? '').trim() || undefined };
-		const check = await repo.applyPatch(patchFile, { ...common, check: true, index: v.index === true });
-		const outcome = check.ok || !v.threeWay ? await repo.applyPatch(patchFile, { ...common, index: v.index === true }) : await repo.applyPatch(patchFile, { ...common, threeWay: true });
+		const p = await prepared(v);
+		const common = { include, strip: p.strip, directory: p.directory };
+		const check = await repo.applyPatch(p.file, { ...common, check: true, index: v.index === true });
+		const outcome = check.ok || !v.threeWay ? await repo.applyPatch(p.file, { ...common, index: v.index === true }) : await repo.applyPatch(p.file, { ...common, threeWay: true });
 		if (!(await handleOutcome(repo, outcome, vscode.l10n.t('Applied {0} ({1})', label, plural(chosen.length, '{0} file', '{0} files'))))) {
 			return;
 		}
@@ -412,10 +436,23 @@ export async function applyPatchText(repo: Repository, text: string, label: stri
 		}
 	} finally {
 		await fs.promises.rm(patchFile, { force: true });
+		await fs.promises.rm(mappedFile, { force: true });
 	}
 	const info = formatPatchInfo(text);
 	if (info) {
 		await vscode.commands.executeCommand('changeline.commit', { message: info.message, author: info.author });
+	}
+}
+
+/** JetBrains' Map File of Apply Patch: a file of the patch is applied to another file of the repository. */
+async function mapPatchFile(repo: Repository, files: string[], overrides: Map<string, string>, current: (f: string) => string): Promise<void> {
+	const pick = files.length === 1 ? { file: files[0] } : await vscode.window.showQuickPick(files.map((f) => ({ label: f, description: overrides.has(f) ? `→ ${overrides.get(f)}` : undefined, file: f })), { title: vscode.l10n.t('Map File'), placeHolder: vscode.l10n.t('File of the patch to map') });
+	if (!pick) {
+		return;
+	}
+	const target = await vscode.window.showOpenDialog({ title: vscode.l10n.t('Map {0} to', pick.file), defaultUri: vscode.Uri.file(repo.absolutePath(current(pick.file))), canSelectFiles: true, canSelectFolders: false, openLabel: vscode.l10n.t('Map') });
+	if (target?.[0] && repo.contains(target[0].fsPath)) {
+		overrides.set(pick.file, repo.relativePath(target[0].fsPath));
 	}
 }
 

@@ -1533,5 +1533,10 @@
 	"Merge changes (compared to all parents)": "Merge-Änderungen (gegenüber allen Eltern-Commits)",
 	"Changes to All Parents": "Änderungen zu allen Eltern-Commits",
 	"Changes to {0}": "Änderungen zu {0}",
-	"Next Problem (F2), Previous Problem (Shift+F2)": "Nächstes Problem (F2), vorheriges Problem (Umschalt+F2)"
+	"Next Problem (F2), Previous Problem (Shift+F2)": "Nächstes Problem (F2), vorheriges Problem (Umschalt+F2)",
+	"Map File...": "Datei zuordnen…",
+	"Map File": "Datei zuordnen",
+	"File of the patch to map": "Datei des Patches, die zugeordnet wird",
+	"Map {0} to": "{0} zuordnen zu",
+	"Map": "Zuordnen"
 }

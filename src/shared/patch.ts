@@ -12,6 +12,32 @@ export function patchFiles(text: string): string[] {
 	return [...new Set([...text.matchAll(/^\+\+\+ (?:b\/)?([^\t\n]+)/gm)].map((m) => m[1]).filter((p) => p !== '/dev/null'))];
 }
 
+/**
+ * The patch with other file paths: `rename` gets each path as {@link patchFiles} reports it and returns the path in the
+ * repository; the result has git's a/ and b/ prefixes, so it applies with -p1 (JetBrains' Map File in Apply Patch).
+ */
+export function rewritePatchPaths(text: string, rename: (path: string) => string): string {
+	const strip = (p: string) => p.replace(/^[ab]\//, '');
+	return text
+		.split('\n')
+		.map((line) => {
+			let m = /^diff --git a\/(.+?) b\/(.+?)(\r?)$/.exec(line);
+			if (m) {
+				return `diff --git a/${rename(m[1])} b/${rename(m[2])}${m[3]}`;
+			}
+			m = /^(---|\+\+\+) (?!\/dev\/null)([^\t\r]+)(.*)$/.exec(line);
+			if (m) {
+				return `${m[1]} ${m[1] === '---' ? 'a' : 'b'}/${rename(strip(m[2]))}${m[3]}`;
+			}
+			m = /^(rename|copy) (from|to) (.+?)(\r?)$/.exec(line);
+			if (m) {
+				return `${m[1]} ${m[2]} ${rename(m[3])}${m[4]}`;
+			}
+			return line;
+		})
+		.join('\n');
+}
+
 /** The file sections of a git patch for the given new paths (Copy as Patch of some files of a shelved changelist). */
 export function filterPatch(text: string, paths: readonly string[]): string {
 	const wanted = new Set(paths);

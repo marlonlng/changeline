@@ -496,13 +496,17 @@ GIT_FILE_ITEMS = [
 ]
 menus['changeline.editorGit'] = [O(command=c, group=g, **({'when': w} if w else {})) for c, g, w in GIT_FILE_ITEMS]
 menus['changeline.explorerGit'] = [O(command=c, group=g) for c, g, w in GIT_FILE_ITEMS if c not in ('changeline.showHistoryForSelection',)]
-menus['editor/context'] = [O(submenu='changeline.editorGit', when='changeline.hasRepository && resourceScheme == file', group='z_changeline@1')]
+menus['editor/context'] = [
+    O(submenu='changeline.editorGit', when='changeline.hasRepository && resourceScheme == file', group='z_changeline@1'),
+    O(command='changeline.applyPatch', when='changeline.hasRepository && resourceScheme == file && resourceExtname =~ /^\\.(patch|diff)$/', group='z_changeline@2'),
+]
 menus['explorer/context'] = [
     O(submenu='changeline.explorerGit', when='changeline.hasRepository', group='7_modification@9'),
     O(command='changeline.compareFiles', when='listMultiSelection && !explorerResourceIsFolder', group='3_compare@9'),
     O(command='changeline.compareWith', when='!listMultiSelection && !explorerResourceIsFolder', group='3_compare@9'),
     O(command='changeline.compareWithEditor', when='!listMultiSelection && !explorerResourceIsFolder && activeEditor', group='3_compare@10'),
     O(command='changeline.compareDirectories', when='explorerResourceIsFolder', group='3_compare@11'),
+    O(command='changeline.applyPatch', when='changeline.hasRepository && !explorerResourceIsFolder && resourceExtname =~ /^\\.(patch|diff)$/', group='7_modification@10'),
 ]
 menus['editor/title/context'] = [O(submenu='changeline.editorGit', when='changeline.hasRepository && resourceScheme == file', group='z_changeline@1')]
 AN = 'changeline.annotateActive'
@@ -550,6 +554,7 @@ menus['comments/commentThread/title'] = [
 menus['editor/title'] = [
     O(command='changeline.annotate.close', when='changeline.annotateActive', group='navigation@99'),
     O(command='changeline.pr.toggleReviewMode', when='changeline.reviewModeAvailable && resourceScheme == file', group='navigation@98'),
+    O(command='changeline.applyPatch', when='changeline.hasRepository && resourceScheme == file && resourceExtname =~ /^\\.(patch|diff)$/', group='navigation@97'),
 ]
 
 submenus = [
