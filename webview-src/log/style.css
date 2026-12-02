@@ -544,6 +544,22 @@ body {
 	color: var(--jg-muted);
 }
 
+.commit-row .td.sig {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--jg-muted);
+}
+
+.commit-row .td.sig-G {
+	color: var(--jg-added);
+}
+
+.commit-row .td.sig-B,
+.commit-row .td.sig-R {
+	color: var(--vscode-errorForeground);
+}
+
 .commit-row .td.ci {
 	display: flex;
 	align-items: center;

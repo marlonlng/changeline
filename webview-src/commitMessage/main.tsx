@@ -17,6 +17,7 @@ interface Options {
 	checkTodo: boolean;
 	reformatCode: boolean;
 	optimizeImports: boolean;
+	rearrangeCode: boolean;
 	cleanupCode: boolean;
 	gpgSign: boolean;
 	runTests: boolean;
@@ -320,6 +321,7 @@ function App() {
 					<Checkbox checked={st.options.gpgSign} onChange={(v) => setOption('gpgSign', v)} label={t('Sign commit with GPG key')} />
 					<div class="options-title">{t('Before Commit')}</div>
 					<Checkbox checked={st.options.reformatCode} onChange={(v) => setOption('reformatCode', v)} label={t('Reformat code')} />
+					<Checkbox checked={st.options.rearrangeCode} onChange={(v) => setOption('rearrangeCode', v)} label={t('Rearrange code')} />
 					<Checkbox checked={st.options.optimizeImports} onChange={(v) => setOption('optimizeImports', v)} label={t('Optimize imports')} />
 					<Checkbox checked={st.options.cleanupCode} onChange={(v) => setOption('cleanupCode', v)} label={t('Cleanup (fix all)')} />
 					<Checkbox checked={st.options.analyzeCode} onChange={(v) => setOption('analyzeCode', v)} label={t('Analyze code (problems in changed files)')} />

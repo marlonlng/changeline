@@ -26,6 +26,7 @@ import { fetchDefaults, Repository } from './git/repository';
 import { RepositoryManager } from './git/repositoryManager';
 import { services, setServices } from './services';
 import { ShelfManager } from './shelf';
+import { StagedMarkers } from './stagedMarkers';
 import { StatusBar } from './statusBar';
 import { config, onAuthenticationFailure } from './util';
 import type { DialogOverlay } from './webviews/dialogOverlay';
@@ -37,7 +38,7 @@ import { StatusDecorationProvider } from './views/decorations';
 import { LogViewProvider } from './views/logController';
 import { createPullRequest, PullRequestsView } from './views/pullRequestsView';
 import { ScmIntegration } from './views/scmProvider';
-import { BranchWorkspace } from './branchWorkspace';
+import { BranchWorkspace, ChangelistContext } from './branchWorkspace';
 import { LogIndexes } from './git/logIndexes';
 import { RevisionTreeView } from './views/revisionTreeView';
 import type { PrEditorComment } from './views/prEditorComments';
@@ -47,7 +48,7 @@ import { StashView } from './views/stashView';
 
 export interface ChangelineApi {
 	readonly repositories: () => { root: string; branch?: string }[];
-	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView; revisionTree: RevisionTreeView; worktreesView: WorktreesView; statusBar: StatusBar };
+	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView; revisionTree: RevisionTreeView; worktreesView: WorktreesView; statusBar: StatusBar; stagedMarkers: StagedMarkers; codeAuthor: CodeAuthorLens; decorations: StatusDecorationProvider; changelistContext: ChangelistContext };
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<ChangelineApi | undefined> {
@@ -170,7 +171,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	const blame = new BlameController();
 	const statusBar = new StatusBar();
 	const scm = new ScmIntegration();
+	const stagedMarkers = new StagedMarkers();
+	context.subscriptions.push(
+		commit.onDidCommit(() => {
+			if (config('commit.closeToolWindow', false) && changesView.treeView.visible) {
+				void vscode.commands.executeCommand('workbench.action.closeSidebar');
+			}
+		}),
+	);
 	context.subscriptions.push(new BranchWorkspace(context.workspaceState));
+	const changelistContext = new ChangelistContext(context.workspaceState);
+	context.subscriptions.push(changelistContext);
 	context.subscriptions.push(
 		changesView,
 		commit,
@@ -181,6 +192,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 		blame,
 		statusBar,
 		scm,
+		stagedMarkers,
 		vscode.window.registerWebviewViewProvider(CommitMessageView.viewId, messageView, { webviewOptions: { retainContextWhenHidden: true } }),
 		vscode.window.registerWebviewViewProvider(LogViewProvider.viewId, logView, { webviewOptions: { retainContextWhenHidden: true } }),
 		pullRequests,
@@ -298,7 +310,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 
 	return {
 		repositories: () => services().repos.repositories.map((r) => ({ root: r.root, branch: r.state.branch })),
-		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView, revisionTree, worktreesView, statusBar },
+		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView, revisionTree, worktreesView, statusBar, stagedMarkers, codeAuthor, decorations, changelistContext },
 	};
 }
 

@@ -4,7 +4,7 @@ import { checkoutRef, checkoutRemoteBranch } from '../commands/branches';
 import { commitFileTarget, DiffTarget, openDiff, ReviewComment, revisionTarget } from '../diff';
 import type { Repository } from '../git/repository';
 import { fetchPullRequest, forgetHosting, Hosting, hostingFor, setToken } from '../hosting/service';
-import type { LineCommentParams, PrDetails, PrState, PrTimelineItem, PullRequest, ReviewVerdict } from '../hosting/types';
+import type { HostingProvider, LineCommentParams, PrDetails, PrState, PrTimelineItem, PullRequest, ReviewVerdict } from '../hosting/types';
 import { services } from '../services';
 import type { FileChange } from '../shared/types';
 import { config, errorMessage, plural, showError } from '../util';
@@ -61,9 +61,25 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 		return services().context.workspaceState.get<string[]>(this.key('viewed', n), []);
 	}
 
+	/**
+	 * Like JetBrains for GitLab: a file marked as viewed (kept in the workspace) is unmarked when a later commit of the
+	 * request changes it.
+	 */
+	private async resetChangedViewed(n: number, provider: HostingProvider, headSha: string): Promise<void> {
+		const state = services().context.workspaceState;
+		const viewed = this.localViewed(n);
+		const at = state.get<string>(this.key('viewedHead', n));
+		if (viewed.length && at && at !== headSha && provider.changedPaths) {
+			const changed = new Set(await provider.changedPaths(at, headSha).catch(() => [] as string[]));
+			await state.update(this.key('viewed', n), viewed.filter((p) => !changed.has(p)));
+		}
+		await state.update(this.key('viewedHead', n), headSha);
+	}
+
 	private async loadDetails(n: number): Promise<PrDetails> {
 		const h = await this.hosting(true);
 		const d = await h.provider.details(n);
+		await this.resetChangedViewed(n, h.provider, d.headSha);
 		const viewed = new Set(this.localViewed(n));
 		const merged = { ...d, files: d.files.map((f) => ({ ...f, viewed: f.viewed ?? viewed.has(f.path) })) };
 		this.details.set(n, merged);

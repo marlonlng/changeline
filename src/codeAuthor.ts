@@ -14,16 +14,58 @@ export class CodeAuthorLens implements vscode.CodeLensProvider, vscode.Disposabl
 	private readonly emitter = new vscode.EventEmitter<void>();
 	readonly onDidChangeCodeLenses = this.emitter.event;
 	private readonly subscriptions: vscode.Disposable[];
+	private readonly right = vscode.window.createTextEditorDecorationType({ after: { color: new vscode.ThemeColor('editorCodeLens.foreground'), margin: '0 0 0 3em' } });
+	private timer?: NodeJS.Timeout;
 
 	constructor() {
+		const changed = () => {
+			this.emitter.fire();
+			this.scheduleRight();
+		};
 		this.subscriptions = [
-			vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('changeline.codeVision') && this.emitter.fire()),
-			vscode.workspace.onDidSaveTextDocument(() => this.emitter.fire()),
-			services().repos.onDidChangeState(() => this.emitter.fire()),
+			vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('changeline.codeVision') && changed()),
+			vscode.workspace.onDidSaveTextDocument(changed),
+			services().repos.onDidChangeState(changed),
+			vscode.window.onDidChangeVisibleTextEditors(() => this.scheduleRight()),
+			vscode.workspace.onDidChangeTextDocument((e) => vscode.window.visibleTextEditors.some((ed) => ed.document === e.document) && this.scheduleRight(800)),
+			this.right,
 		];
+		this.scheduleRight();
+	}
+
+	private scheduleRight(delay = 200): void {
+		if (this.timer) {
+			clearTimeout(this.timer);
+		}
+		this.timer = setTimeout(() => vscode.window.visibleTextEditors.forEach((e) => void this.renderRight(e)), delay);
+	}
+
+	/** Code author "On the right": the hint at the end of the declaration line instead of a lens above it. */
+	async renderRight(editor: vscode.TextEditor): Promise<vscode.DecorationOptions[]> {
+		const options: vscode.DecorationOptions[] = [];
+		if (config<'above' | 'right'>('codeVision.authorPosition', 'above') === 'right') {
+			const tokenSource = new vscode.CancellationTokenSource();
+			for (const e of await this.entries(editor.document, tokenSource.token)) {
+				const line = editor.document.lineAt(e.range.start.line);
+				const hover = new vscode.MarkdownString(`${e.tooltip.replace(/\n/g, '  \n')}\n\n[${vscode.l10n.t('Annotate with Git Blame')}](command:changeline.annotate?${encodeURIComponent(JSON.stringify([editor.document.uri]))})`);
+				hover.isTrusted = { enabledCommands: ['changeline.annotate'] };
+				options.push({ range: new vscode.Range(line.range.end, line.range.end), hoverMessage: hover, renderOptions: { after: { contentText: e.label } } });
+			}
+			tokenSource.dispose();
+		}
+		editor.setDecorations(this.right, options);
+		return options;
 	}
 
 	async provideCodeLenses(doc: vscode.TextDocument, token: vscode.CancellationToken): Promise<vscode.CodeLens[]> {
+		if (config<'above' | 'right'>('codeVision.authorPosition', 'above') === 'right') {
+			return [];
+		}
+		return (await this.entries(doc, token)).map((e) => new vscode.CodeLens(e.range, { title: `$(account) ${e.label}`, tooltip: e.tooltip, command: 'changeline.annotate', arguments: [doc.uri] }));
+	}
+
+	/** The declarations with the author of most of their lines and the number of other authors. */
+	private async entries(doc: vscode.TextDocument, token: vscode.CancellationToken): Promise<{ range: vscode.Range; label: string; tooltip: string }[]> {
 		if (!config('codeVision.author', true) || doc.uri.scheme !== 'file' || doc.lineCount > 5000) {
 			return [];
 		}
@@ -40,7 +82,7 @@ export class CodeAuthorLens implements vscode.CodeLensProvider, vscode.Disposabl
 		if (!authors) {
 			return [];
 		}
-		const lenses: vscode.CodeLens[] = [];
+		const lenses: { range: vscode.Range; label: string; tooltip: string }[] = [];
 		const visit = (list: vscode.DocumentSymbol[], depth: number) => {
 			for (const s of list) {
 				if (KINDS.has(s.kind)) {
@@ -50,8 +92,8 @@ export class CodeAuthorLens implements vscode.CodeLensProvider, vscode.Disposabl
 					}
 					const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]);
 					if (sorted.length) {
-						const title = sorted.length > 1 ? `$(account) ${sorted[0][0]} +${sorted.length - 1}` : `$(account) ${sorted[0][0]}`;
-						lenses.push(new vscode.CodeLens(s.selectionRange, { title, tooltip: sorted.map(([a, n]) => `${a}: ${n}`).join('\n'), command: 'changeline.annotate', arguments: [doc.uri] }));
+						const label = sorted.length > 1 ? `${sorted[0][0]} +${sorted.length - 1}` : sorted[0][0];
+						lenses.push({ range: s.selectionRange, label, tooltip: sorted.map(([a, n]) => `${a}: ${n}`).join('\n') });
 					}
 				}
 				if (depth < 2) {
@@ -84,6 +126,9 @@ export class CodeAuthorLens implements vscode.CodeLensProvider, vscode.Disposabl
 	}
 
 	dispose(): void {
+		if (this.timer) {
+			clearTimeout(this.timer);
+		}
 		this.subscriptions.forEach((d) => d.dispose());
 		this.emitter.dispose();
 	}

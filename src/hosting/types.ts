@@ -146,6 +146,8 @@ export interface HostingProvider {
 	submitReview(n: number, verdict: ReviewVerdict, body: string, comments: LineCommentParams[]): Promise<void>;
 	update(n: number, patch: PrUpdate): Promise<void>;
 	markReady(n: number, title: string): Promise<void>;
+	/** Paths changed between two commits of the request, for resetting the viewed state kept in the workspace. */
+	changedPaths?(from: string, to: string): Promise<string[]>;
 	/** Asks the reviewers for a new review after they reviewed (JetBrains: Re-request Review). */
 	rerequestReview(n: number, logins: string[]): Promise<void>;
 	resolveThread(n: number, thread: string, resolved: boolean): Promise<void>;

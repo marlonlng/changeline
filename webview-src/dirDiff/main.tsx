@@ -3,7 +3,7 @@ import '../diff/style.css';
 import './style.css';
 import { render } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { defaultOp, SyncOp } from '../../src/shared/dirDiff';
+import { defaultOp, mirrorOp, pathFilter, SyncOp } from '../../src/shared/dirDiff';
 import { buildBlocks, buildModel, DiffData, renderUnified, Settings } from '../common/diffRender';
 import { Icon, IconButton, PopupMenu, useKeys } from '../common/components';
 import { call } from '../common/rpc';
@@ -26,6 +26,8 @@ interface Data {
 	entries: Entry[];
 	truncated: boolean;
 	compareBy: string;
+	warnWhenDelete: boolean;
+	externalDiff: boolean;
 }
 
 const ICON: Record<State, { icon: string; label: () => string }> = {
@@ -143,8 +145,31 @@ function App() {
 		void run('syncActions', { ops: entries.map((e) => ({ path: e.path, op: opOf(e) })) }).then(() => setOps(new Map()));
 	};
 
-	const f = filter.trim().toLowerCase();
-	const shown = (data?.entries ?? []).filter((e) => show[e.state] && (!f || e.path.toLowerCase().includes(f)));
+	const matches = useMemo(() => pathFilter(filter), [filter]);
+	const shown = (data?.entries ?? []).filter((e) => show[e.state] && matches(e.path));
+	const mirror = (to: 'right' | 'left') => {
+		const next = new Map(ops);
+		for (const e of shown) {
+			const op = mirrorOp(e.state, to);
+			if (op === defaultOp(e.state)) {
+				next.delete(e.path);
+			} else {
+				next.set(e.path, op);
+			}
+		}
+		setOps(next);
+	};
+	/** F7 / Shift+F7: the next or previous file that differs, with its preview. */
+	const step = (delta: number) => {
+		const list = shown.filter((e) => e.state !== 'equal');
+		if (!list.length) {
+			return;
+		}
+		const at = list.findIndex((e) => e.path === selected[0]);
+		const next = list[at < 0 ? (delta > 0 ? 0 : list.length - 1) : Math.min(list.length - 1, Math.max(0, at + delta))];
+		setSelected([next.path]);
+		setTimeout(() => document.querySelector(`.entry[data-path="${CSS.escape(next.path)}"]`)?.scrollIntoView({ block: 'nearest' }), 0);
+	};
 	const pair = selected.map((p) => byPath.get(p)).filter((e): e is Entry => !!e);
 	const newPair = pair.length === 2 && pair.some((e) => e.state === 'left') && pair.some((e) => e.state === 'right') ? { left: pair.find((e) => e.state === 'left')!.path, right: pair.find((e) => e.state === 'right')!.path } : undefined;
 
@@ -152,7 +177,13 @@ function App() {
 		if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') {
 			return;
 		}
-		if (e.key === ' ' && selected.length) {
+		if (e.key === 'F7') {
+			e.preventDefault();
+			step(e.shiftKey ? -1 : 1);
+		} else if (e.key === 'F4' && selected.length) {
+			e.preventDefault();
+			void call('editSource', { path: selected[0] });
+		} else if (e.key === ' ' && selected.length) {
 			e.preventDefault();
 			cycle(selected);
 		} else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
@@ -176,7 +207,7 @@ function App() {
 					<IconButton icon={ICON[s].icon} title={`${ICON[s].label()} (${counts(s)})`} active={show[s]} onClick={() => setShow({ ...show, [s]: !show[s] })} />
 				))}
 				<span class="sep" />
-				<input type="search" placeholder={t('Filter by name')} value={filter} onInput={(e) => setFilter((e.target as HTMLInputElement).value)} />
+				<input type="search" placeholder={t('Filter: *.ts & !*.test.ts | docs')} title={t('Wildcards * and ?, ! negates, & and | combine')} value={filter} onInput={(e) => setFilter((e.target as HTMLInputElement).value)} />
 				<select title={t('Compare by')} value={data.compareBy} onChange={(e) => run('compareBy', { by: (e.target as HTMLSelectElement).value })}>
 					<option value="contents">{t('Compare by contents')}</option>
 					<option value="text">{t('Compare by text (ignore line separators)')}</option>
@@ -192,6 +223,10 @@ function App() {
 				<IconButton icon="arrow-left" title={t('Synchronize Selected to the Left')} disabled={!selected.length} onClick={() => run('sync', { paths: selected, to: 'left' })} />
 				<IconButton icon="check" title={t('Synchronize Selected (Enter)')} disabled={!selected.length} onClick={() => synchronize(pair)} />
 				<IconButton icon="check-all" title={t('Synchronize All (Ctrl+Enter)')} disabled={!shown.some((e) => opOf(e) !== 'none')} onClick={() => synchronize(shown)} />
+				<IconButton icon="arrow-circle-right" title={t('Mirror to Right')} disabled={!shown.length} onClick={() => mirror('right')} />
+				<IconButton icon="arrow-circle-left" title={t('Mirror to Left')} disabled={!shown.length} onClick={() => mirror('left')} />
+				<IconButton icon="warning" title={t('Warn When Delete')} active={data.warnWhenDelete} onClick={() => run('setWarnWhenDelete', { on: !data.warnWhenDelete })} />
+				{data.externalDiff && <IconButton icon="link-external" title={t('Compare with External Tool')} onClick={() => call('external')} />}
 				<IconButton icon="refresh" title={t('Refresh')} onClick={() => run('refresh')} />
 			</div>
 			<div class="heads">
@@ -220,6 +255,7 @@ function App() {
 					return (
 						<div
 							key={e.path}
+							data-path={e.path}
 							class={`jg-row entry ${e.state}${selected.includes(e.path) ? ' selected' : ''}`}
 							title={ICON[e.state].label()}
 							onClick={(ev) => setSelected(ev.metaKey || ev.ctrlKey ? (selected.includes(e.path) ? selected.filter((p) => p !== e.path) : [...selected, e.path]) : [e.path])}
@@ -276,6 +312,10 @@ function App() {
 						{ label: t('Set Delete'), icon: 'trash', onClick: () => setOp(selected, 'delete') },
 						{ label: t('Set Do Nothing'), icon: 'blank', onClick: () => setOp(selected, 'none') },
 						{ label: t('Set Default'), icon: 'discard', onClick: () => setOp(selected, undefined) },
+						'sep',
+						{ label: t('Mirror to Right'), icon: 'arrow-circle-right', onClick: () => mirror('right') },
+						{ label: t('Mirror to Left'), icon: 'arrow-circle-left', onClick: () => mirror('left') },
+						{ label: t('Edit Source (F4)'), icon: 'go-to-file', onClick: () => void call('editSource', { path: selected[0] }) },
 						'sep',
 						{ label: t('Synchronize Selected (Enter)'), icon: 'check', onClick: () => synchronize(pair) },
 						...(newPair ? [{ label: t('Compare New Files with Each Other'), icon: 'git-compare', onClick: () => void call('compareNew', newPair) }] : []),

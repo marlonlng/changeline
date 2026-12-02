@@ -341,6 +341,11 @@ export class GitLabProvider implements HostingProvider {
 		});
 	}
 
+	async changedPaths(from: string, to: string): Promise<string[]> {
+		const res = await this.call<{ diffs?: { old_path?: string; new_path?: string }[] }>(`${this.base}/repository/compare?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+		return [...new Set((res.diffs ?? []).flatMap((d) => [d.old_path, d.new_path]).filter((p): p is string => !!p))];
+	}
+
 	/** GitLab has no REST call for it: the GraphQL mutation mergeRequestReviewerRereview, per reviewer. */
 	async rerequestReview(n: number, logins: string[]): Promise<void> {
 		const token = await this.token();

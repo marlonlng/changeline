@@ -21,6 +21,8 @@ export interface MergeRequest {
 	rightTitle: string;
 	/** Read-only three-side diff (JetBrains' three-side viewer): the middle shows `base` with the changes of both sides. */
 	readonly?: { middleTitle: string };
+	/** Revisions of the sides for Annotate with Git Blame in the side panes. */
+	annotate?: { repo: Repository; path: string; left?: string; right?: string };
 	apply(result: string): Promise<void>;
 }
 
@@ -84,7 +86,25 @@ export class MergePanel extends WebviewPanelBase {
 				leftTitle: this.req.leftTitle,
 				rightTitle: this.req.rightTitle,
 				readonly: this.req.readonly,
+				annotate: !!this.req.annotate,
 			}),
+			blame: async () => {
+				const a = this.req.annotate;
+				const side = async (revision?: string) => {
+					const blame = a && revision ? await a.repo.blame(a.path, { revision }).catch(() => undefined) : undefined;
+					if (!blame) {
+						return undefined;
+					}
+					const out: { author: string; date: number; hash: string; summary: string }[] = [];
+					for (const l of blame.lines) {
+						const c = blame.commits.get(l.hash);
+						out[l.line - 1] = { author: c?.author ?? '', date: c?.authorTime ?? 0, hash: l.hash, summary: c?.summary ?? '' };
+					}
+					return out;
+				};
+				const [left, right] = await Promise.all([side(a?.left), side(a?.right)]);
+				return { left, right };
+			},
 			aiResolve: async (p: { conflicts: { base: string; left: string; right: string }[] }) => {
 				const model = await pickModel();
 				if (!model) {
@@ -192,9 +212,17 @@ export async function openGitConflictMerge(repo: Repository, conflict: ConflictI
 		repo.getContentOrEmpty(':3', conflict.path, { filters: true }),
 	]);
 	const titles = await conflictTitles(repo);
+	let theirs: string | undefined;
+	for (const head of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'REBASE_HEAD']) {
+		theirs = await repo.revParse(head).catch(() => undefined);
+		if (theirs) {
+			break;
+		}
+	}
 	return MergePanel.show({
 		title: titles.title,
 		path: repo.absolutePath(conflict.path),
+		annotate: { repo, path: conflict.path, left: 'HEAD', right: theirs },
 		base: base?.toString('utf8') ?? '',
 		left: left?.toString('utf8') ?? '',
 		right: right?.toString('utf8') ?? '',

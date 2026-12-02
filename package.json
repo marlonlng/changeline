@@ -3692,6 +3692,16 @@
 					"default": "",
 					"markdownDescription": "%config.commit.testTask%"
 				},
+				"changeline.commit.rearrangeCodeAction": {
+					"type": "string",
+					"default": "source.sortMembers",
+					"markdownDescription": "%config.commit.rearrangeCodeAction%"
+				},
+				"changeline.commit.closeToolWindow": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.commit.closeToolWindow%"
+				},
 				"changeline.commit.afterCommitTask": {
 					"type": "string",
 					"default": "",
@@ -3857,6 +3867,11 @@
 					"default": true,
 					"markdownDescription": "%config.log.indexing%"
 				},
+				"changeline.log.showSignatures": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.log.showSignatures%"
+				},
 				"changeline.log.showChecks": {
 					"type": "boolean",
 					"default": true,
@@ -3935,6 +3950,24 @@
 					"type": "boolean",
 					"default": true,
 					"markdownDescription": "%config.codeVision.author%"
+				},
+				"changeline.codeVision.authorPosition": {
+					"type": "string",
+					"default": "above",
+					"markdownDescription": "%config.codeVision.authorPosition%",
+					"enum": [
+						"above",
+						"right"
+					],
+					"enumDescriptions": [
+						"%config.codeVision.authorPosition.above%",
+						"%config.codeVision.authorPosition.right%"
+					]
+				},
+				"changeline.annotate.onOpen": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.annotate.onOpen%"
 				},
 				"changeline.annotate.ignoreWhitespace": {
 					"type": "boolean",
@@ -4288,6 +4321,17 @@
 						"%config.changelists.removeEmptyInactive.never%"
 					]
 				},
+				"changeline.gutter.whitespaceOnlyColor": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.gutter.whitespaceOnlyColor%"
+				},
+				"changeline.decorations.recentDays": {
+					"type": "number",
+					"default": 0,
+					"markdownDescription": "%config.decorations.recentDays%",
+					"minimum": 0
+				},
 				"changeline.decorations.explorer": {
 					"type": "boolean",
 					"default": false,
@@ -4435,6 +4479,16 @@
 					"light": "#7A7A7A",
 					"highContrast": "#9E9E9E",
 					"highContrastLight": "#7A7A7A"
+				}
+			},
+			{
+				"id": "changeline.recentlyChangedForeground",
+				"description": "%color.recentlyChangedForeground%",
+				"defaults": {
+					"dark": "#D5B778",
+					"light": "#9E880D",
+					"highContrast": "#D5B778",
+					"highContrastLight": "#9E880D"
 				}
 			},
 			{

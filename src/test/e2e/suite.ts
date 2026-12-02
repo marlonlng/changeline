@@ -645,26 +645,37 @@ test('partial changelists: new changes go to the active changelist, edited chunk
 	}
 });
 
-test('restore workspace on branch switching reopens the editors of a branch', async () => {
+test('restore workspace on branch switching reopens the editors and breakpoints of a branch', async () => {
 	const repo = mainRepo();
 	const original = repo.state.branch!;
 	await setting('branches.restoreWorkspace', true);
 	const labels = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs.map((t) => t.label)).sort();
+	const bp = (file: string, line: number) => new vscode.SourceBreakpoint(new vscode.Location(vscode.Uri.file(repo.absolutePath(file)), new vscode.Position(line, 0)));
+	const breakpoints = () => vscode.debug.breakpoints.filter((b): b is vscode.SourceBreakpoint => b instanceof vscode.SourceBreakpoint).map((b) => `${path.basename(b.location.uri.fsPath)}:${b.location.range.start.line}`).sort();
+	vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
 	try {
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 		await vscode.window.showTextDocument(vscode.Uri.file(repo.absolutePath('a.txt')), { preview: false });
+		vscode.debug.addBreakpoints([bp('a.txt', 0)]);
 		await repo.run(['checkout', '-q', '-b', 'ws-branch']);
 		await repo.refresh();
 		await waitFor(() => repo.state.branch === 'ws-branch', 'on ws-branch');
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 		await vscode.window.showTextDocument(vscode.Uri.file(repo.absolutePath('b.txt')), { preview: false });
+		vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
+		vscode.debug.addBreakpoints([bp('b.txt', 0)]);
 		await repo.run(['checkout', '-q', original]);
 		await repo.refresh();
-		await waitFor(() => JSON.stringify(labels()) === JSON.stringify(['a.txt']), `editors of ${original} restored`, 10000);
+		await waitFor(() => JSON.stringify(labels()) === JSON.stringify(['a.txt']), `editors of ${original} restored`, 10000).catch((e) => {
+			throw new Error(`${(e as Error).message}: ${JSON.stringify(labels())} ${JSON.stringify(breakpoints())}`);
+		});
+		await waitFor(() => JSON.stringify(breakpoints()) === JSON.stringify(['a.txt:0']), `breakpoints of ${original} restored: ${breakpoints()}`, 10000);
 		await repo.run(['checkout', '-q', 'ws-branch']);
 		await repo.refresh();
 		await waitFor(() => JSON.stringify(labels()) === JSON.stringify(['b.txt']), 'editors of ws-branch restored', 10000);
+		await waitFor(() => JSON.stringify(breakpoints()) === JSON.stringify(['b.txt:0']), `breakpoints of ws-branch restored: ${breakpoints()}`, 10000);
 	} finally {
+		vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
 		await setting('branches.restoreWorkspace', undefined);
 		await repo.run(['checkout', '-q', original]).catch(() => undefined);
 		await repo.run(['branch', '-D', 'ws-branch']).catch(() => undefined);
@@ -1228,6 +1239,24 @@ test('before-commit checks: analyze code, check TODO, run tests, reformat, optim
 		assert.equal(await run('cleaned', { cleanupCode: true }), true);
 		assert.equal(await head('imp.fmt'), 'x();\n', 'Cleanup ran the fix-all code action before the commit');
 		fixAll.dispose();
+		const sortMembers = vscode.CodeActionKind.Source.append('sortMembers');
+		const rearrange = vscode.languages.registerCodeActionsProvider(selector, {
+			provideCodeActions: (doc) => {
+				const action = new vscode.CodeAction('Sort members', sortMembers);
+				action.edit = new vscode.WorkspaceEdit();
+				action.edit.replace(doc.uri, new vscode.Range(0, 0, doc.lineCount, 0), doc.getText().split('\n').filter(Boolean).reverse().join('\n') + '\n');
+				return [action];
+			},
+		}, { providedCodeActionKinds: [sortMembers] });
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		const rAbs = await changeOnly('imp.fmt', 'first\nsecond\n');
+		await waitFor(() => {
+			const open = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === vscode.Uri.file(rAbs).fsPath);
+			return !open || open.getText() === 'first\nsecond\n';
+		}, 'editor model caught up with the file');
+		assert.equal(await run('rearranged', { rearrangeCode: true }), true);
+		assert.equal(await head('imp.fmt'), 'second\nfirst\n', 'Rearrange code ran the configured code action before the commit');
+		rearrange.dispose();
 	} finally {
 		restore();
 		await setting('commit.testTask', undefined, vscode.ConfigurationTarget.Workspace);
@@ -3053,6 +3082,161 @@ test('Apply Patch: from a .patch file, dropped on Local Changes, Map File to ano
 		await repo.run(['checkout', '--', 'patch-src.txt', 'patch-target.txt']).catch(() => undefined);
 		await repo.refresh();
 		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('gutter: hollow markers for staged changes, a different color for whitespace-only modifications', async () => {
+	const repo = mainRepo();
+	await commitFile('staged-marks.txt', 'one\ntwo\nthree\nfour\n', 'staged marks base');
+	await setting('commit.useStagingArea', true);
+	try {
+		fs.writeFileSync(repo.absolutePath('staged-marks.txt'), 'one\nTWO\nthree\nfour\nfive\n');
+		await repo.stage(['staged-marks.txt']);
+		fs.writeFileSync(repo.absolutePath('staged-marks.txt'), 'zero\none\nTWO\nthree\nfour\nfive\n');
+		await repo.refresh();
+		const editor = await vscode.window.showTextDocument(vscode.Uri.file(repo.absolutePath('staged-marks.txt')));
+		const marks = await api._test.stagedMarkers.render(editor);
+		assert.deepEqual(marks, { added: [5], modified: [2], deleted: [] }, 'staged lines in the coordinates of the editor');
+		await setting('commit.useStagingArea', false);
+		assert.deepEqual(await api._test.stagedMarkers.render(editor), { added: [], modified: [], deleted: [] }, 'no hollow markers without the staging area');
+		await repo.run(['reset', '-q', '--', 'staged-marks.txt']);
+		fs.writeFileSync(repo.absolutePath('staged-marks.txt'), 'one\n  two\nTHREE\nfour\n');
+		await repo.refresh();
+		await waitFor(() => editor.document.getText() === 'one\n  two\nTHREE\nfour\n', 'editor reloaded');
+		assert.deepEqual(await api._test.stagedMarkers.renderWhitespace(editor), [], 'off by default');
+		await setting('gutter.whitespaceOnlyColor', true);
+		assert.deepEqual(await api._test.stagedMarkers.renderWhitespace(editor), [1], 'the line with a whitespace-only modification');
+	} finally {
+		await setting('commit.useStagingArea', undefined);
+		await setting('gutter.whitespaceOnlyColor', undefined);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await repo.run(['reset', '-q', '--', 'staged-marks.txt']);
+		await repo.run(['checkout', '--', 'staged-marks.txt']);
+		await repo.refresh();
+	}
+});
+
+test('code author above or on the right, files changed in the last days, annotations on open', async () => {
+	const repo = mainRepo();
+	await commitFile('author-vision.txt', 'function a() {\n  return 1;\n}\n', 'code author base');
+	const name = (await repo.getConfig('user.name'))!;
+	const reg = vscode.languages.registerDocumentSymbolProvider({ pattern: '**/author-vision.txt' }, { provideDocumentSymbols: () => [new vscode.DocumentSymbol('a', '', vscode.SymbolKind.Function, new vscode.Range(0, 0, 2, 1), new vscode.Range(0, 9, 0, 10))] });
+	const uri = vscode.Uri.file(repo.absolutePath('author-vision.txt'));
+	try {
+		const editor = await vscode.window.showTextDocument(uri);
+		await waitFor(async () => (await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', uri))?.some((l) => l.command?.title === `$(account) ${name}`), 'code author lens above the declaration');
+		await setting('codeVision.authorPosition', 'right');
+		assert.ok(!(await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', uri))?.some((l) => l.command?.title.includes(name)), 'no lens when the hint is on the right');
+		const right = await api._test.codeAuthor.renderRight(editor);
+		assert.equal(right.length, 1);
+		assert.equal(right[0].renderOptions?.after?.contentText, name);
+		assert.equal(right[0].range.start.line, 0);
+
+		const deco = api._test.decorations;
+		await setting('decorations.recentDays', 3);
+		await deco.updateRecent();
+		assert.ok(deco.isRecent(uri.fsPath), 'committed just now');
+		assert.equal((deco.provideFileDecoration(uri)?.color as unknown as { id: string } | undefined)?.id, 'changeline.recentlyChangedForeground');
+		await setting('decorations.recentDays', undefined);
+		await deco.updateRecent();
+		assert.ok(!deco.isRecent(uri.fsPath));
+
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await setting('annotate.onOpen', true);
+		await vscode.window.showTextDocument(uri);
+		await waitFor(() => api._test.blame.isActive(uri), 'annotated when opened');
+	} finally {
+		reg.dispose();
+		await setting('codeVision.authorPosition', undefined);
+		await setting('decorations.recentDays', undefined);
+		await setting('annotate.onOpen', undefined);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+	}
+});
+
+test('Shelve Changes dialog: changelist selector and Show Differences', async () => {
+	const repo = mainRepo();
+	const cl = api._test.services().changelists;
+	await commitFile('shelve-a.txt', 'a\n', 'shelve a');
+	await commitFile('shelve-b.txt', 'b\n', 'shelve b');
+	fs.writeFileSync(repo.absolutePath('shelve-a.txt'), 'a changed\n');
+	fs.writeFileSync(repo.absolutePath('shelve-b.txt'), 'b changed\n');
+	await repo.refresh();
+	const other = cl.create('Shelve other');
+	cl.move([repo.absolutePath('shelve-b.txt')], other.id);
+	const view = api._test.changesView;
+	await waitFor(() => view.groups.some((g) => g.listId === other.id && g.files.length === 1), 'second changelist with its file');
+	let round = 0;
+	let changelists: string[] = [];
+	const restore = stubWindow({ info: () => undefined });
+	try {
+		api._test.setDialogResponder((spec) => {
+			if (spec.title !== 'Shelve Changes') {
+				return undefined;
+			}
+			round++;
+			const select = spec.fields.find((f) => f.id === 'changelist') as { options: { value: string; label: string }[] } | undefined;
+			changelists = select?.options.map((o) => o.label) ?? [];
+			const gi = select ? select.options.findIndex((o) => o.value === other.id) : -1;
+			return { button: round === 1 ? 'diff' : 'ok', values: { name: 'From other', changelist: other.id, [`files${gi}`]: ['0'], keep: false } };
+		});
+		const node = view.groups.find((g) => g.listId === cl.active.id)!;
+		await vscode.commands.executeCommand('changeline.changes.shelve', node);
+		assert.equal(round, 2, 'the dialog comes back after Show Differences');
+		assert.ok(changelists.includes('Shelve other') && changelists.length >= 2, changelists.join(', '));
+		await waitFor(() => api._test.diffPanel(), 'Show Differences opened the diff');
+		const shelved = (await api._test.services().shelf.list()).find((l) => l.name === 'From other');
+		assert.ok(shelved, 'shelved');
+		assert.deepEqual(shelved!.repos.flatMap((r) => r.files.map((f) => f.path)), ['shelve-b.txt'], 'the files of the chosen changelist');
+		assert.equal(read('shelve-b.txt'), 'b\n');
+		assert.equal(read('shelve-a.txt'), 'a changed\n', 'the other changelist stays');
+		await api._test.services().shelf.delete(shelved!);
+	} finally {
+		restore();
+		api._test.setDialogResponder(undefined);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await repo.run(['checkout', '--', 'shelve-a.txt', 'shelve-b.txt']).catch(() => undefined);
+		cl.remove(other.id);
+		await repo.refresh();
+	}
+});
+
+test('changelists with Track context bring back their editors and breakpoints', async () => {
+	const repo = mainRepo();
+	const cl = api._test.services().changelists;
+	const ctx = api._test.changelistContext;
+	const original = cl.active.id;
+	const labels = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs.map((t) => t.label)).sort();
+	const a = cl.create('Context A', undefined, false, true);
+	const b = cl.create('Context B', undefined, false, true);
+	vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
+	try {
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		cl.setActive(a.id);
+		await ctx.settled();
+		await vscode.window.showTextDocument(vscode.Uri.file(repo.absolutePath('a.txt')), { preview: false });
+		vscode.debug.addBreakpoints([new vscode.SourceBreakpoint(new vscode.Location(vscode.Uri.file(repo.absolutePath('a.txt')), new vscode.Position(0, 0)))]);
+		cl.setActive(b.id);
+		await ctx.settled();
+		assert.deepEqual(labels(), ['a.txt'], 'a changelist without a saved context keeps the editors');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await vscode.window.showTextDocument(vscode.Uri.file(repo.absolutePath('b.txt')), { preview: false });
+		vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
+		cl.setActive(a.id);
+		await ctx.settled();
+		await waitFor(() => JSON.stringify(labels()) === JSON.stringify(['a.txt']), `editors of Context A back: ${labels()}`);
+		await waitFor(() => vscode.debug.breakpoints.length === 1, 'breakpoint of Context A back');
+		cl.setActive(b.id);
+		await ctx.settled();
+		await waitFor(() => JSON.stringify(labels()) === JSON.stringify(['b.txt']), `editors of Context B back: ${labels()}`);
+		await waitFor(() => vscode.debug.breakpoints.length === 0, 'Context B has no breakpoints');
+	} finally {
+		cl.setActive(original);
+		await ctx.settled();
+		cl.remove(a.id);
+		cl.remove(b.id);
+		vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 	}
 });
 

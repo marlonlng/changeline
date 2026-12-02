@@ -20,6 +20,7 @@ export interface CommitOptions {
 	cleanupWhitespace: boolean;
 	reformatCode: boolean;
 	optimizeImports: boolean;
+	rearrangeCode: boolean;
 	cleanupCode: boolean;
 	gpgSign: boolean;
 	runTests: boolean;
@@ -45,6 +46,9 @@ export class CommitController implements vscode.Disposable {
 	private rebaseTarget?: { repo: Repository; hash: string };
 	private readonly onDidChangeEmitter = new vscode.EventEmitter<{ message?: boolean }>();
 	readonly onDidChange = this.onDidChangeEmitter.event;
+	private readonly onDidCommitEmitter = new vscode.EventEmitter<void>();
+	/** Fired after a successful commit. */
+	readonly onDidCommit = this.onDidCommitEmitter.event;
 	busy = false;
 
 	constructor(private readonly view: ChangesView) {
@@ -138,6 +142,7 @@ export class CommitController implements vscode.Disposable {
 			cleanupWhitespace: st.get('changeline.commit.cleanupWhitespace', false),
 			reformatCode: st.get('changeline.commit.reformatCode', config('commit.reformatCode', false)),
 			optimizeImports: st.get('changeline.commit.optimizeImports', config('commit.optimizeImports', false)),
+			rearrangeCode: st.get('changeline.commit.rearrangeCode', false),
 			cleanupCode: st.get('changeline.commit.cleanupCode', false),
 			gpgSign: st.get('changeline.commit.gpgSign', false),
 			runTests: st.get('changeline.commit.runTests', false),
@@ -367,6 +372,7 @@ export class CommitController implements vscode.Disposable {
 				this.postCommitChecks = this.runChecksAfterCommit([...filesByRepo.values()].flat(), req.options, subject);
 			}
 			await this.cleanupChangelists();
+			this.onDidCommitEmitter.fire();
 			if (req.push && !(committed.length === 1 && (await pushWithoutDialog(committed[0].repo)))) {
 				await vscode.commands.executeCommand('changeline.push', committed.length === 1 ? committed[0].repo : undefined);
 			}
@@ -426,9 +432,9 @@ export class CommitController implements vscode.Disposable {
 		return result;
 	}
 
-	/** "Reformat code" and "Optimize imports" before commit, for fully included text files. */
+	/** "Reformat code", "Rearrange code", "Optimize imports" and "Cleanup" before commit, for fully included text files. */
 	private async prepareFiles(files: FileNode[], options: CommitOptions): Promise<void> {
-		if (!options.reformatCode && !options.optimizeImports && !options.cleanupCode) {
+		if (!options.reformatCode && !options.optimizeImports && !options.cleanupCode && !options.rearrangeCode) {
 			return;
 		}
 		const cl = services().changelists;
@@ -455,6 +461,9 @@ export class CommitController implements vscode.Disposable {
 			};
 			if (options.cleanupCode) {
 				await sourceAction(vscode.CodeActionKind.SourceFixAll);
+			}
+			if (options.rearrangeCode) {
+				await sourceAction(vscode.CodeActionKind.Empty.append(config('commit.rearrangeCodeAction', 'source.sortMembers')));
 			}
 			if (options.optimizeImports) {
 				await sourceAction(vscode.CodeActionKind.SourceOrganizeImports);

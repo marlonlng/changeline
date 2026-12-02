@@ -297,6 +297,7 @@ export class LogController implements vscode.Disposable {
 						order: config<'date' | 'topo'>('log.order', 'date'),
 					},
 					issueRules: await issueRules(repo),
+					signatures: config('log.showSignatures', true),
 					checks: config('log.showChecks', true) && !!repo && !!(await import('../hosting/detect')).detectHosting(await repo.getRemotes(), config<string[]>('github.enterpriseHosts', []), config<string[]>('gitlab.hosts', [])),
 				};
 			},
@@ -393,6 +394,21 @@ export class LogController implements vscode.Disposable {
 					checks = hosting ? await hosting.provider.commitChecks(p.hash).catch(() => undefined) : undefined;
 				}
 				return { signature: sig && sig[0] ? { status: sig[0], signer: sig[1] ?? '' } : undefined, checks };
+			},
+			signatures: async (p: { hashes: string[]; root?: string }) => {
+				const repo = this.repoFor(p.root);
+				const out: Record<string, { status: string; signer: string }> = {};
+				if (!repo || !config('log.showSignatures', true) || !p.hashes.length) {
+					return out;
+				}
+				const r = await repo.run(['log', '--no-walk=unsorted', '--format=%H%x00%G?%x00%GS', ...p.hashes.slice(0, 100)]).catch(() => undefined);
+				for (const line of r?.stdout.split('\n') ?? []) {
+					const [hash, status, signer] = line.split('\0');
+					if (hash && status) {
+						out[hash] = { status, signer: signer ?? '' };
+					}
+				}
+				return out;
 			},
 			checks: async (p: { hashes: string[]; root?: string }) => {
 				const repo = this.repoFor(p.root);

@@ -42,6 +42,8 @@ export class StatusDecorationProvider implements vscode.FileDecorationProvider, 
 	private explorerStatus = new Map<string, { status: ChangeStatus; path: string }>();
 	private inactive = new Map<string, { path: string; list: string }>();
 	private subscriptions: vscode.Disposable[] = [];
+	private recent = new Map<string, string>();
+	private recentRun = 0;
 
 	constructor(private readonly conflicts?: ChangelistConflicts) {
 		const s = services();
@@ -56,9 +58,46 @@ export class StatusDecorationProvider implements vscode.FileDecorationProvider, 
 				if (e.affectsConfiguration('changeline.decorations') || e.affectsConfiguration('changeline.changelists')) {
 					this.updateExplorer(true);
 				}
+				if (e.affectsConfiguration('changeline.decorations.recentDays')) {
+					void this.updateRecent();
+				}
 			}),
+			s.repos.onDidChangeRefs(() => void this.updateRecent()),
+			s.repos.onDidChangeRepositories(() => void this.updateRecent()),
 		);
 		this.updateExplorer();
+		void this.updateRecent();
+	}
+
+	/** JetBrains' "Highlight files changed in the last N days": the files of the commits of that time on the current branch. */
+	async updateRecent(): Promise<void> {
+		const run = ++this.recentRun;
+		const days = config('decorations.recentDays', 0);
+		const next = new Map<string, string>();
+		if (days > 0) {
+			for (const repo of services().repos.repositories) {
+				const out = await repo.run(['log', `--since=${days}.days`, '--name-only', '--format=', 'HEAD']).catch(() => undefined);
+				for (const rel of out?.stdout.split('\n') ?? []) {
+					if (rel.trim()) {
+						const abs = repo.absolutePath(rel.trim());
+						next.set(pathKey(abs), abs);
+					}
+				}
+			}
+		}
+		if (run !== this.recentRun) {
+			return;
+		}
+		const changed = [...next.keys(), ...this.recent.keys()].filter((k) => next.has(k) !== this.recent.has(k)).map((k) => vscode.Uri.file(next.get(k) ?? this.recent.get(k)!));
+		this.recent = next;
+		if (changed.length) {
+			this.onDidChangeEmitter.fire(changed);
+		}
+	}
+
+	/** Whether a file is highlighted as changed recently, for tests. */
+	isRecent(abs: string): boolean {
+		return this.recent.has(pathKey(abs));
 	}
 
 	private updateExplorer(all = false): void {
@@ -149,7 +188,9 @@ export class StatusDecorationProvider implements vscode.FileDecorationProvider, 
 			}
 		}
 		if (!status) {
-			return undefined;
+			return uri.scheme === 'file' && this.recent.has(pathKey(uri.fsPath))
+				? { color: new vscode.ThemeColor('changeline.recentlyChangedForeground'), tooltip: vscode.l10n.t('Changed in the last {0} days', config('decorations.recentDays', 0)), propagate: false }
+				: undefined;
 		}
 		return { badge: badgeOf(status), color: statusColor(status), tooltip: statusLabel(status), propagate: uri.scheme === 'file' && config('decorations.highlightDirectories', false) };
 	}

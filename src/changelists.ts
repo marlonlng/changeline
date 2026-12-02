@@ -4,6 +4,8 @@ export interface Changelist {
 	id: string;
 	name: string;
 	comment?: string;
+	/** JetBrains' Track context: the editors and breakpoints of the changelist come back when it becomes active again. */
+	trackContext?: boolean;
 }
 
 interface PersistedState {
@@ -67,8 +69,8 @@ export class ChangelistManager implements vscode.Disposable {
 		return (id && this.get(id)) || this.active;
 	}
 
-	create(name: string, comment?: string, makeActive = false): Changelist {
-		const list: Changelist = { id: `cl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, name, comment };
+	create(name: string, comment?: string, makeActive = false, trackContext = false): Changelist {
+		const list: Changelist = { id: `cl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, name, comment, ...(trackContext ? { trackContext } : {}) };
 		this.lists.push(list);
 		if (makeActive) {
 			this.setActive(list.id);
@@ -81,11 +83,14 @@ export class ChangelistManager implements vscode.Disposable {
 		return this.lists.find((l) => l.name === name);
 	}
 
-	edit(id: string, name: string, comment?: string): void {
+	edit(id: string, name: string, comment?: string, trackContext?: boolean): void {
 		const list = this.get(id);
 		if (list) {
 			list.name = name;
 			list.comment = comment;
+			if (trackContext !== undefined) {
+				list.trackContext = trackContext || undefined;
+			}
 			this.changed();
 		}
 	}

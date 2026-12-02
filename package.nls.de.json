@@ -271,7 +271,7 @@
 	"config.issueNavigation": "Issue-Navigation wie in JetBrains-IDEs: Issue-IDs in Commit-Nachrichten, die auf `pattern` (regulärer Ausdruck) passen, verlinken auf `link`; `$0` ist der ganze Treffer, `$1`… seine Gruppen. `#123` verlinkt bei GitHub und GitLab automatisch auf Issues.",
 	"command.logBranch.checkoutUpdate": "Auschecken und aktualisieren",
 	"command.logBranch.worktree": "In neuem Worktree auschecken…",
-	"config.branches.restoreWorkspace": "Arbeitsstand beim Branch-Wechsel wiederherstellen wie in JetBrains-IDEs: Die auf einem Branch geöffneten Editoren werden beim Auschecken eines anderen Branches geschlossen und beim erneuten Auschecken wieder geöffnet.",
+	"config.branches.restoreWorkspace": "Arbeitsstand beim Branch-Wechsel wiederherstellen wie in JetBrains-IDEs: Die auf einem Branch geöffneten Editoren werden beim Auschecken eines anderen Branches geschlossen und beim erneuten Auschecken wieder geöffnet; die Breakpoints des Branches kommen mit ihm zurück.",
 	"config.diff.ignoreWhitespace.formatting": "Formatierung ignorieren (Leerraum, leere Zeilen und Zeilenumbrüche)",
 	"config.branches.groupByPrefix": "Branches mit Präfix (`feature/…`) im Branches-Popup in Ordnern gruppieren, wie *Group by Prefix* in JetBrains-IDEs.",
 	"config.saveChanges": "Wie lokale Änderungen vor Smart Checkout, Update und Rebase beiseitegelegt werden, wie *Save changes* in JetBrains-IDEs.",
@@ -430,5 +430,15 @@
 	"color.reviewModeForeground": "Markierungen von Review Mode in Gutter und Übersichtslineal: Zeilen, die sich von der Basis des Pull oder Merge Requests unterscheiden.",
 	"command.pr.submitReview": "Review abschicken...",
 	"command.branches.copyName": "Branch-Namen kopieren",
-	"command.worktree.openReview": "Review öffnen"
+	"command.worktree.openReview": "Review öffnen",
+	"config.log.showSignatures": "Den Signaturstatus von Commits (GPG, SSH, X.509) in einer Spalte des Logs anzeigen, sobald signierte Commits zu sehen sind, wie die Spalte für Commit-Signaturen in JetBrains-IDEs.",
+	"config.annotate.onOpen": "Dateien eines Repositorys mit Git Blame annotieren, sobald sie im Editor geöffnet werden (*Load file annotations from VCS when file is opened in editor*).",
+	"config.commit.closeToolWindow": "Das Commit-Tool-Window (die Seitenleiste mit Local Changes) nach einem erfolgreichen Commit schließen, wie es JetBrains-IDEs können.",
+	"config.codeVision.authorPosition": "Wo der Hinweis auf den Code-Autor angezeigt wird (Position von Code Vision in JetBrains).",
+	"config.codeVision.authorPosition.above": "Über der Deklaration",
+	"config.codeVision.authorPosition.right": "Rechts neben der Deklarationszeile",
+	"config.decorations.recentDays": "Dateien, die in den letzten N Tagen auf dem aktuellen Branch committet wurden, im Explorer hervorheben (*Highlight files changed in the last N days*). 0 = aus.",
+	"color.recentlyChangedForeground": "Dateien, die in den letzten Tagen geändert wurden (`changeline.decorations.recentDays`).",
+	"config.commit.rearrangeCodeAction": "Art der Code-Aktion, die die Prüfung *Rearrange code* vor dem Commit ausführt, z. B. `source.sortMembers`.",
+	"config.gutter.whitespaceOnlyColor": "Zeilen mit reinen Whitespace-Änderungen im Gutter in einer anderen Farbe markieren (*Show whitespace-only modifications in a different color*), neben den Änderungsmarkierungen von VS Code."
 }

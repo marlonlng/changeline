@@ -174,6 +174,21 @@ function App() {
 	const asked = useRef(new Set<string>());
 	const checkTimer = useRef(0);
 	const visibleHashes = useRef<string[]>([]);
+	const [signatures, setSignatures] = useState<Record<string, { status: string; signer: string }>>({});
+	const askedSigs = useRef(new Set<string>());
+	const sigTimer = useRef(0);
+	const sigHashes = useRef<string[]>([]);
+	useEffect(() => {
+		const wanted = sigHashes.current.filter((h) => !askedSigs.current.has(h));
+		if (!wanted.length) {
+			return;
+		}
+		window.clearTimeout(sigTimer.current);
+		sigTimer.current = window.setTimeout(() => {
+			wanted.forEach((h) => askedSigs.current.add(h));
+			call<Record<string, { status: string; signer: string }>>('signatures', { hashes: wanted }).then((found) => setSignatures((prev) => ({ ...prev, ...found })), () => undefined);
+		}, 200);
+	});
 	useEffect(() => {
 		const wanted = visibleHashes.current.filter((h) => !asked.current.has(h));
 		if (!wanted.length) {
@@ -291,7 +306,7 @@ function App() {
 		const offs = [
 			on('refresh', async () => {
 				setRefs(await call<RefsPayload>('refs'));
-				pendingSelect.current = selectedRef.current[0];
+				pendingSelect.current = pendingSelect.current ?? selectedRef.current[0];
 				void load(filtersRef.current, false, []);
 			}),
 			on<{ hash: string }>('select', ({ hash }) => {
@@ -573,6 +588,8 @@ function App() {
 	const visible = commits.slice(first, last);
 	const showChecks = !!init.checks && init.repoRoot !== '*';
 	visibleHashes.current = showChecks ? visible.map((c) => c.hash) : [];
+	sigHashes.current = init.signatures && init.repoRoot !== '*' ? visible.map((c) => c.hash) : [];
+	const showSigs = !!init.signatures && init.repoRoot !== '*' && Object.values(signatures).some((x) => x.status !== 'N');
 	const selectedSet = new Set(selected);
 	const me = init.user.name;
 	const showBranches = opts.showBranches && !isHistory;
@@ -591,7 +608,7 @@ function App() {
 	const compact = centerWidth < 640;
 	const rootStrip = allRepos && !showRootCol;
 	const showPathCol = new Set(commits.map((c) => c.path).filter(Boolean)).size > 1;
-	const gridCols = `${showRootCol ? '110px ' : rootStrip ? '4px ' : ''}minmax(0, 1fr)${showChecks ? ' 20px' : ''}${showPathCol ? ' minmax(80px, 0.6fr)' : ''}${showAuthor ? ` ${opts.colAuthor}px` : ''}${showDate ? ` ${opts.colDate}px` : ''}${showHashCol ? ` ${opts.colHash}px` : ''}`;
+	const gridCols = `${showRootCol ? '110px ' : rootStrip ? '4px ' : ''}minmax(0, 1fr)${showSigs ? ' 20px' : ''}${showChecks ? ' 20px' : ''}${showPathCol ? ' minmax(80px, 0.6fr)' : ''}${showAuthor ? ` ${opts.colAuthor}px` : ''}${showDate ? ` ${opts.colDate}px` : ''}${showHashCol ? ` ${opts.colHash}px` : ''}`;
 	const branchLabel = filters.branches?.length ? filters.branches.join(', ') : undefined;
 
 	const labelsOf = (rowLabels: RefLabel[] | undefined) =>
@@ -758,6 +775,7 @@ function App() {
 						{showRootCol && <div class="th">{t('Repository')}</div>}
 						{rootStrip && <div class="th root-strip" />}
 						<div class="th">{t('Subject')}</div>
+						{showSigs && <div class="th" title={t('Signature')} />}
 						{showChecks && <div class="th" title={t('CI status')} />}
 						{showPathCol && <div class="th">{t('Path')}</div>}
 						{showAuthor && (
@@ -842,6 +860,11 @@ function App() {
 											)}
 											{!opts.refsLeft && labelsOf(rowLabels)}
 										</div>
+										{showSigs && (
+											<div class={`td sig sig-${signatures[c.hash]?.status ?? 'unknown'}`} title={signatures[c.hash] ? signatureTitle(signatures[c.hash]) : ''}>
+												{signatures[c.hash] && signatures[c.hash].status !== 'N' && <Icon name={signatures[c.hash].status === 'G' ? 'verified-filled' : signatures[c.hash].status === 'U' ? 'verified' : 'unverified'} />}
+											</div>
+										)}
 										{showChecks && (
 											<div class={`td ci ci-${checks[c.hash]?.state ?? 'unknown'}`} title={checks[c.hash] ? checkTitle(checks[c.hash].state) : ''} onClick={(e) => (e.stopPropagation(), checks[c.hash]?.url && call('openUrl', { url: checks[c.hash].url }))}>
 												{checks[c.hash] && checks[c.hash].state !== 'none' && <Icon name={checks[c.hash].state === 'success' ? 'pass-filled' : checks[c.hash].state === 'failure' ? 'error' : 'clock'} />}
@@ -967,6 +990,28 @@ function App() {
 
 render(<App />, document.getElementById('app')!);
 mountDialogLayer();
+
+/** Tooltip of the signature column, from git's %G? status. */
+function signatureTitle(sig: { status: string; signer: string }): string {
+	const by = sig.signer ? ` · ${sig.signer}` : '';
+	switch (sig.status) {
+		case 'G':
+			return t('Verified signature') + by;
+		case 'U':
+			return t('Good signature with unknown validity') + by;
+		case 'X':
+		case 'Y':
+			return t('Good signature, but the key or signature has expired') + by;
+		case 'R':
+			return t('Good signature made by a revoked key') + by;
+		case 'E':
+			return t('The signature cannot be checked (missing key)') + by;
+		case 'B':
+			return t('Bad signature') + by;
+		default:
+			return t('Not signed');
+	}
+}
 
 function checkTitle(state: string): string {
 	return state === 'success' ? t('Checks passed') : state === 'failure' ? t('Checks failed') : state === 'pending' ? t('Checks pending') : t('No checks');

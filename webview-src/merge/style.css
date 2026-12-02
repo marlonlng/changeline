@@ -324,3 +324,16 @@ body.vscode-light .m-body .ch .wd {
 .m-body.gutter-marks .pane.c .ch.resolved .ln-col {
 	background: color-mix(in srgb, var(--jg-added) 22%, transparent);
 }
+
+.pane .ann {
+	flex: none;
+	width: 22ch;
+	padding-right: 8px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--jg-muted);
+	font-family: var(--vscode-font-family);
+	font-size: 0.85em;
+	user-select: none;
+}

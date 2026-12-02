@@ -110,37 +110,68 @@ export async function moveToChangelist(files: FileNode[]): Promise<void> {
 	}
 }
 
-export async function shelveDialog(files: { repo: Repository; change: import('../shared/types').FileChange; listId?: string }[], defaultName: string): Promise<void> {
+type ShelveFile = { repo: Repository; change: import('../shared/types').FileChange; listId?: string };
+
+/**
+ * JetBrains' Shelve Changes dialog: the name, the changelist whose files are shown (with more than one changelist), the
+ * files to shelve and Show Differences for the checked files.
+ */
+export async function shelveDialog(files: ShelveFile[], defaultName: string, lists?: { id: string; name: string; files: ShelveFile[] }[]): Promise<void> {
 	const tracked = files.filter((f) => f.change.status !== '!');
 	if (!tracked.length) {
 		void vscode.window.showInformationMessage(vscode.l10n.t('No changes to shelve.'));
 		return;
 	}
-	const result = await showDialog({
-		title: vscode.l10n.t('Shelve Changes'),
-		fields: [
-			{ id: 'name', type: 'text', label: vscode.l10n.t('Name:'), value: defaultName, required: true, focus: true },
-			{
-				id: 'files',
-				type: 'checklist',
-				label: plural(tracked.length, '{0} file', '{0} files'),
-				options: tracked.map((f, i) => ({ value: String(i), label: f.change.path, description: `${f.change.status}${services().repos.repositories.length > 1 ? ` · ${f.repo.name}` : ''}` })),
-			},
-			{ id: 'keep', type: 'checkbox', label: vscode.l10n.t('Keep local changes (shelve silently copies only)'), value: false },
-		],
-		okLabel: vscode.l10n.t('Shelve Changes'),
-		width: 640,
-	});
-	if (!result) {
+	const groups = !config('commit.useStagingArea', false) && lists && lists.filter((l) => l.files.length).length > 1 ? lists.filter((l) => l.files.length).map((l) => ({ ...l, files: l.files.filter((f) => f.change.status !== '!') })) : undefined;
+	const initial = groups ? (groups.find((g) => tracked.some((t) => t.listId === g.id)) ?? groups[0]).id : undefined;
+	const describe = (f: ShelveFile) => `${f.change.status}${services().repos.repositories.length > 1 ? ` · ${f.repo.name}` : ''}`;
+	const preselected = (list: ShelveFile[]) => list.map((f, i) => (tracked.some((t) => t.repo === f.repo && t.change.path === f.change.path) ? String(i) : '')).filter(Boolean);
+	let values: Record<string, unknown> = {};
+	for (;;) {
+		const result = await showDialog({
+			title: vscode.l10n.t('Shelve Changes'),
+			fields: [
+				{ id: 'name', type: 'text', label: vscode.l10n.t('Name:'), value: String(values.name ?? defaultName), required: true, focus: true },
+				...(groups
+					? [
+							{ id: 'changelist', type: 'select' as const, label: vscode.l10n.t('Changelist:'), value: String(values.changelist ?? initial), options: groups.map((g) => ({ value: g.id, label: g.name })) },
+							...groups.map((g, gi) => ({
+								id: `files${gi}`,
+								type: 'checklist' as const,
+								label: plural(g.files.length, '{0} file', '{0} files'),
+								visibleWhen: `changelist=${g.id}`,
+								value: (values[`files${gi}`] as string[] | undefined) ?? (g.id === initial ? preselected(g.files) : g.files.map((_, i) => String(i))),
+								options: g.files.map((f, i) => ({ value: String(i), label: f.change.path, description: describe(f) })),
+							})),
+						]
+					: [{ id: 'files', type: 'checklist' as const, label: plural(tracked.length, '{0} file', '{0} files'), value: values.files as string[] | undefined, options: tracked.map((f, i) => ({ value: String(i), label: f.change.path, description: describe(f) })) }]),
+				{ id: 'keep', type: 'checkbox', label: vscode.l10n.t('Keep local changes (shelve silently copies only)'), value: values.keep === true },
+			],
+			okLabel: vscode.l10n.t('Shelve Changes'),
+			extraButtons: [{ id: 'diff', label: vscode.l10n.t('Show Differences') }],
+			width: 640,
+		});
+		if (!result) {
+			return;
+		}
+		values = result.values;
+		const gi = groups ? groups.findIndex((g) => g.id === values.changelist) : -1;
+		const source = gi >= 0 ? groups![gi].files : tracked;
+		const chosen = new Set((gi >= 0 ? values[`files${gi}`] : values.files) as string[] | undefined);
+		const selected = source.filter((_, i) => chosen.has(String(i)));
+		if (result.button === 'diff') {
+			if (selected.length) {
+				await openDiff({ targets: selected.map((f) => localChangeTarget(f.repo, f.change, 'changelist')), index: 0 });
+			}
+			continue;
+		}
+		if (!selected.length) {
+			return;
+		}
+		await services().shelf.shelve(String(values.name).trim(), selected, values.keep === true);
+		void vscode.window.showInformationMessage(vscode.l10n.t('Shelved {0}: {1}', plural(selected.length, '{0} file', '{0} files'), String(values.name).trim()));
 		return;
 	}
-	const chosen = new Set(result.values.files as string[]);
-	const selected = tracked.filter((_, i) => chosen.has(String(i)));
-	if (!selected.length) {
-		return;
-	}
-	await services().shelf.shelve(String(result.values.name).trim(), selected, result.values.keep === true);
-	void vscode.window.showInformationMessage(vscode.l10n.t('Shelved {0}: {1}', plural(selected.length, '{0} file', '{0} files'), String(result.values.name).trim()));
 }
 
 async function addToGitignore(files: FileNode[]): Promise<void> {
@@ -278,11 +309,12 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 				{ id: 'name', type: 'text', label: vscode.l10n.t('Name:'), value: list.name, required: true, focus: true },
 				{ id: 'comment', type: 'textarea', label: vscode.l10n.t('Comment:'), value: list.comment ?? '', rows: 4, description: vscode.l10n.t('Used as the default commit message for this changelist.') },
 				{ id: 'active', type: 'checkbox', label: vscode.l10n.t('Set active'), value: list.id === cl.active.id },
+				{ id: 'trackContext', type: 'checkbox', label: vscode.l10n.t('Track context'), value: list.trackContext === true, description: vscode.l10n.t('Remember the open editors and breakpoints of the changelist and restore them when it becomes active.') },
 			],
 			width: 520,
 		});
 		if (result) {
-			cl.edit(list.id, String(result.values.name).trim(), String(result.values.comment ?? '').trim() || undefined);
+			cl.edit(list.id, String(result.values.name).trim(), String(result.values.comment ?? '').trim() || undefined, result.values.trackContext === true);
 			if (result.values.active) {
 				cl.setActive(list.id);
 			}
@@ -306,7 +338,8 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 			files = view.includedFiles();
 		}
 		const name = node?.type === 'group' && node.list ? node.list.name : commit.message.split('\n')[0] || services().changelists.active.name;
-		await shelveDialog(files.map((f) => ({ repo: f.repo, change: f.change, listId: f.group === 'changelist' ? f.listId : undefined })), name);
+		const lists = view.groups.filter((g) => g.listId && g.list).map((g) => ({ id: g.listId!, name: g.list!.name, files: g.files.map((f) => ({ repo: f.repo, change: f.change, listId: g.listId })) }));
+		await shelveDialog(files.map((f) => ({ repo: f.repo, change: f.change, listId: f.group === 'changelist' ? f.listId : undefined })), name, lists);
 	});
 	ctx.register('changeline.changes.shelveSilently', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
 		let files = sel(node, nodes);

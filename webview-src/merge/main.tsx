@@ -31,6 +31,14 @@ interface MergeData {
 	right: string;
 	leftTitle: string;
 	rightTitle: string;
+	annotate?: boolean;
+}
+
+interface LineAnnotation {
+	author: string;
+	date: number;
+	hash: string;
+	summary: string;
 }
 
 type SideState = 'pending' | 'applied' | 'ignored' | 'none';
@@ -109,6 +117,22 @@ function App() {
 	const redoRef = useRef<Map<number, BlockState>[]>([]);
 	const lastEdit = useRef(-1);
 	const [busy, setBusy] = useState(false);
+	const [annotations, setAnnotations] = useState<{ left?: LineAnnotation[]; right?: LineAnnotation[] } | null>(null);
+	/** Annotate with Git Blame in a side pane: author and date of each line, like the gutter of JetBrains' merge window. */
+	const annSpan = (side: 'left' | 'right', line: number) => {
+		if (!annotations) {
+			return null;
+		}
+		const a = annotations[side]?.[line];
+		return (
+			<span class="ann" title={a ? `${a.hash.slice(0, 8)} ${a.author}\n${new Date(a.date * 1000).toLocaleString()}\n${a.summary}` : ''}>
+				{a ? `${new Date(a.date * 1000).toLocaleDateString()} ${a.author}` : ''}
+			</span>
+		);
+	};
+	const toggleAnnotations = async () => {
+		setAnnotations(annotations ? null : await call<{ left?: LineAnnotation[]; right?: LineAnnotation[] }>('blame'));
+	};
 	const [settings, setSettings] = useState<MergeSettings | null>(null);
 	const leftRef = useRef<HTMLDivElement>(null);
 	const resultRef = useRef<HTMLDivElement>(null);
@@ -479,7 +503,7 @@ function App() {
 			const first = resultLine;
 			const lines = (from: number, to: number, withResult = true) => {
 				for (let k = from; k < to; k++) {
-					leftRows.push(<div class="line" key={`l${i}-${k}`}><span class="ln">{b.leftStart + k + 1}</span>{code(model.hlLeft[b.leftStart + k])}</div>);
+					leftRows.push(<div class="line" key={`l${i}-${k}`}>{annSpan('left', b.leftStart + k)}<span class="ln">{b.leftStart + k + 1}</span>{code(model.hlLeft[b.leftStart + k])}</div>);
 					if (withResult) {
 						resultRows.push(
 							<div
@@ -497,7 +521,7 @@ function App() {
 							</div>,
 						);
 					}
-					rightRows.push(<div class="line" key={`r${i}-${k}`}><span class="ln">{b.rightStart + k + 1}</span>{code(model.hlRight[b.rightStart + k])}</div>);
+					rightRows.push(<div class="line" key={`r${i}-${k}`}>{annSpan('right', b.rightStart + k)}<span class="ln">{b.rightStart + k + 1}</span>{code(model.hlRight[b.rightStart + k])}</div>);
 				}
 			};
 			const edited = states.get(i)?.edited;
@@ -577,7 +601,7 @@ function App() {
 			const hl = side === 'left' ? model.hlLeft : model.hlRight;
 			const out: preact.JSX.Element[] = [];
 			for (let k = from; k < to; k++) {
-				out.push(<div class="line" key={`${side}${k}`}><span class="ln">{k + 1}</span>{code(hl[k], m?.[side][k - from])}</div>);
+				out.push(<div class="line" key={`${side}${k}`}>{annSpan(side, k)}<span class="ln">{k + 1}</span>{code(hl[k], m?.[side][k - from])}</div>);
 			}
 			return out;
 		};
@@ -666,6 +690,7 @@ function App() {
 				</select>
 				<IconButton icon="word-wrap" title={t('Use soft wraps')} active={settings.softWrap} onClick={() => updateSettings({ softWrap: !settings.softWrap })} />
 				<IconButton icon="fold" title={t('Collapse unchanged fragments')} active={settings.collapse} onClick={() => updateSettings({ collapse: !settings.collapse })} />
+				{data.annotate && <IconButton icon="person" title={t('Annotate with Git Blame')} active={!!annotations} onClick={() => void toggleAnnotations()} />}
 				<button
 					class="jg-btn"
 					title={t('Compare Contents')}

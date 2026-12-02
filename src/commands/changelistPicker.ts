@@ -71,6 +71,7 @@ export async function newChangelistDialog(): Promise<string | undefined> {
 				{ id: 'name', type: 'text', label: vscode.l10n.t('Name:'), required: true, focus: true },
 				{ id: 'comment', type: 'textarea', label: vscode.l10n.t('Comment:'), rows: 4 },
 				{ id: 'active', type: 'checkbox', label: vscode.l10n.t('Set active'), value: false },
+				{ id: 'trackContext', type: 'checkbox', label: vscode.l10n.t('Track context'), value: false, description: vscode.l10n.t('Remember the open editors and breakpoints of the changelist and restore them when it becomes active.') },
 			],
 			okLabel: 'OK',
 			width: 520,
@@ -81,7 +82,7 @@ export async function newChangelistDialog(): Promise<string | undefined> {
 	if (!result) {
 		return undefined;
 	}
-	return cl.create(String(result.values.name).trim(), String(result.values.comment ?? '').trim() || undefined, result.values.active === true).id;
+	return cl.create(String(result.values.name).trim(), String(result.values.comment ?? '').trim() || undefined, result.values.active === true, result.values.trackContext === true).id;
 }
 
 /** JetBrains' "When an empty changelist becomes inactive": asks, deletes it silently or keeps it. */

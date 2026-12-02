@@ -32,3 +32,46 @@ export type SyncOp = 'copyRight' | 'copyLeft' | 'delete' | 'none';
 export function defaultOp(state: DirEntryState): SyncOp {
 	return state === 'left' ? 'copyRight' : state === 'right' ? 'copyLeft' : 'none';
 }
+
+/**
+ * JetBrains' file filter of the folder diff: `*` and `?` match within names, `!` negates, `&` and `|` combine (`&` binds
+ * tighter). A part without wildcards matches paths that contain it; all case-insensitive.
+ */
+export function pathFilter(expr: string): (path: string) => boolean {
+	const text = expr.trim();
+	if (!text) {
+		return () => true;
+	}
+	const atom = (raw: string): ((p: string) => boolean) => {
+		let s = raw.trim();
+		let negate = false;
+		while (s.startsWith('!')) {
+			negate = !negate;
+			s = s.slice(1).trim();
+		}
+		const needle = s.toLowerCase();
+		let match: (p: string) => boolean;
+		if (!needle) {
+			match = () => true;
+		} else if (/[*?]/.test(needle)) {
+			const re = new RegExp(`^${needle.replace(/[.+^${}()[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`);
+			match = (p) => re.test(p.toLowerCase()) || re.test(p.toLowerCase().split('/').pop() ?? '');
+		} else {
+			match = (p) => p.toLowerCase().includes(needle);
+		}
+		return negate ? (p) => !match(p) : match;
+	};
+	const anyOf = text.split('|').map((term) => term.split('&').map(atom));
+	return (p) => anyOf.some((all) => all.every((m) => m(p)));
+}
+
+/** JetBrains' Mirror to Right / Left: the actions that make one folder a copy of the other. */
+export function mirrorOp(state: DirEntryState, to: 'right' | 'left'): SyncOp {
+	if (state === 'equal') {
+		return 'none';
+	}
+	if (to === 'right') {
+		return state === 'right' ? 'delete' : 'copyRight';
+	}
+	return state === 'left' ? 'delete' : 'copyLeft';
+}

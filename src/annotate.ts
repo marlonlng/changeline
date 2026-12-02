@@ -65,7 +65,10 @@ export class BlameController implements vscode.Disposable {
 		this.decoration = vscode.window.createTextEditorDecorationType({ rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed });
 		this.disposables.push(
 			this.decoration,
-			vscode.window.onDidChangeVisibleTextEditors((editors) => editors.forEach((e) => this.render(e))),
+			vscode.window.onDidChangeVisibleTextEditors((editors) => {
+				editors.forEach((e) => this.render(e));
+				void this.annotateOnOpen(editors);
+			}),
 			vscode.window.onDidChangeActiveTextEditor((e) => this.updateContext(e)),
 			vscode.workspace.onDidChangeTextDocument((e) => this.scheduleUpdate(e.document)),
 			vscode.workspace.onDidCloseTextDocument((d) => this.annotations.delete(d.uri.toString())),
@@ -75,6 +78,37 @@ export class BlameController implements vscode.Disposable {
 				}
 			}),
 		);
+	}
+
+	private readonly opened = new Set<string>();
+
+	/**
+	 * JetBrains' "Load file annotations from VCS when file is opened in editor": files of a repository are annotated when
+	 * they are opened (once per opening; closing the annotation keeps it closed).
+	 */
+	async annotateOnOpen(editors: readonly vscode.TextEditor[]): Promise<void> {
+		const open = new Set(vscode.window.tabGroups.all.flatMap((g) => g.tabs.map((t) => (t.input instanceof vscode.TabInputText ? t.input.uri.toString() : ''))));
+		vscode.window.visibleTextEditors.forEach((e) => open.add(e.document.uri.toString()));
+		for (const key of [...this.opened]) {
+			if (!open.has(key)) {
+				this.opened.delete(key);
+			}
+		}
+		if (!config('annotate.onOpen', false)) {
+			return;
+		}
+		for (const editor of editors) {
+			const key = editor.document.uri.toString();
+			const repo = editor.document.uri.scheme === 'file' ? services().repos.getRepository(editor.document.uri) : undefined;
+			if (!repo || this.opened.has(key) || this.annotations.has(key)) {
+				continue;
+			}
+			this.opened.add(key);
+			const path = repo.relativePath(editor.document.uri.fsPath);
+			if (!repo.state.untracked.some((u) => u.path === path) && (await repo.hasFile('HEAD', path))) {
+				await this.annotate(editor);
+			}
+		}
 	}
 
 	private updateContext(editor = vscode.window.activeTextEditor): void {

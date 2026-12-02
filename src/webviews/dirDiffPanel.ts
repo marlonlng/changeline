@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { compareListings, DirEntry, sameText, SyncOp } from '../shared/dirDiff';
+import { externalDiffConfigured, showExternalDiff } from '../externalTools';
 import { services } from '../services';
 import { plural } from '../util';
 import { RpcHandlers, WebviewPanelBase } from './host';
@@ -41,7 +42,21 @@ export class DirDiffPanel extends WebviewPanelBase {
 
 	private compareBy: 'contents' | 'text' | 'size' | 'timestamp' | 'sizeTimestamp' = 'contents';
 
-	private data(): { left: string; right: string; entries: DirEntry[]; truncated: boolean; compareBy: string } {
+	/** JetBrains' Warn When Delete: synchronizing asks before files are deleted. */
+	private get warnWhenDelete(): boolean {
+		return services().context.globalState.get('changeline.dirDiff.warnWhenDelete', true);
+	}
+
+	/** Asks before deleting files when Warn When Delete is on. */
+	private async confirmDelete(paths: string[]): Promise<boolean> {
+		if (!paths.length || !this.warnWhenDelete) {
+			return true;
+		}
+		const ok = vscode.l10n.t('Delete');
+		return (await vscode.window.showWarningMessage(vscode.l10n.t('Delete {0}?', paths.length === 1 ? paths[0] : plural(paths.length, '{0} file', '{0} files')), { modal: true, detail: paths.slice(0, 20).join('\n') }, ok)) === ok;
+	}
+
+	private data(): { left: string; right: string; entries: DirEntry[]; truncated: boolean; compareBy: string; warnWhenDelete: boolean; externalDiff: boolean } {
 		const l = listing(this.left);
 		const r = listing(this.right);
 		const read = (root: string, p: string) => fs.readFileSync(path.join(root, p));
@@ -61,7 +76,7 @@ export class DirDiffPanel extends WebviewPanelBase {
 		};
 		const entries = compareListings(l, r, same, this.compareBy !== 'text' && this.compareBy !== 'timestamp');
 		this.panel.title = vscode.l10n.t('{0} ↔ {1}', path.basename(this.left), path.basename(this.right));
-		return { left: this.left, right: this.right, entries, truncated: l.size >= LIMIT || r.size >= LIMIT, compareBy: this.compareBy };
+		return { left: this.left, right: this.right, entries, truncated: l.size >= LIMIT || r.size >= LIMIT, compareBy: this.compareBy, warnWhenDelete: this.warnWhenDelete, externalDiff: externalDiffConfigured() };
 	}
 
 	private copy(from: string, to: string, rel: string): void {
@@ -94,8 +109,7 @@ export class DirDiffPanel extends WebviewPanelBase {
 			},
 			sync: async (p: { paths: string[]; to: 'left' | 'right' }) => {
 				const [from, to] = p.to === 'right' ? [this.left, this.right] : [this.right, this.left];
-				const ok = await vscode.window.showWarningMessage(vscode.l10n.t('Synchronize {0} to {1}? Files there are overwritten or deleted.', p.paths.length === 1 ? p.paths[0] : String(p.paths.length), to), { modal: true }, vscode.l10n.t('Synchronize'));
-				if (!ok) {
+				if (!(await this.confirmDelete(p.paths.filter((rel) => !fs.existsSync(path.join(from, rel)) && fs.existsSync(path.join(to, rel)))))) {
 					return this.data();
 				}
 				for (const rel of p.paths) {
@@ -108,8 +122,7 @@ export class DirDiffPanel extends WebviewPanelBase {
 				if (!ops.length) {
 					return this.data();
 				}
-				const ok = await vscode.window.showWarningMessage(vscode.l10n.t('Synchronize {0}? Files are copied, overwritten or deleted as the actions of the rows say.', plural(ops.length, '{0} file', '{0} files')), { modal: true }, vscode.l10n.t('Synchronize'));
-				if (!ok) {
+				if (!(await this.confirmDelete(ops.filter((o) => o.op === 'delete').map((o) => o.path)))) {
 					return this.data();
 				}
 				for (const o of ops) {
@@ -124,6 +137,15 @@ export class DirDiffPanel extends WebviewPanelBase {
 				}
 				return this.data();
 			},
+			setWarnWhenDelete: async (p: { on: boolean }) => {
+				await services().context.globalState.update('changeline.dirDiff.warnWhenDelete', p.on);
+				return this.data();
+			},
+			editSource: async (p: { path: string }) => {
+				const l = path.join(this.left, p.path);
+				await vscode.window.showTextDocument(vscode.Uri.file(fs.existsSync(l) ? l : path.join(this.right, p.path)), { preview: false });
+			},
+			external: () => showExternalDiff(path.basename(this.left), { path: this.left, title: this.left }, { path: this.right, title: this.right }),
 			swap: () => {
 				[this.left, this.right] = [this.right, this.left];
 				return this.data();

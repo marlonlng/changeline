@@ -328,6 +328,10 @@ test('conflicts dialog and merge window: accept theirs, resolve simple conflicts
 		return x ? { changes: Number(x[1]), conflicts: Number(x[2]) } : t;
 	};
 	await m.waitFor(`/changes? left/.test(document.querySelector('.jg-toolbar .counter')?.textContent ?? '')`, 'merge model loaded');
+	await m.click('button[title="Annotate with Git Blame"]');
+	await m.waitFor(`[...document.querySelectorAll('.pane.l .ann')].some((e) => e.textContent.includes('E2E')) && [...document.querySelectorAll('.pane.r .ann')].some((e) => e.textContent.includes('E2E')) && document.querySelector('.pane.r .ann[title*="theirs"]') !== null`, 'annotations of ours and theirs in the side panes');
+	await m.click('button[title="Annotate with Git Blame"]');
+	await m.waitFor(`!document.querySelector('.pane .ann')`, 'annotations off');
 	const start = await counts();
 	assert.deepEqual(start, { changes: 4, conflicts: 2 }, JSON.stringify(start));
 	assert.ok((await m.count('.pane.c .ch')) >= 4);
@@ -724,6 +728,34 @@ test('compare directories: states, filters and synchronize; three-side diff of a
 		await waitFor(() => vscode.window.tabGroups.all.some((g) => g.tabs.some((tab) => tab.label.includes('new-right.txt'))), 'the two new files compared');
 		const compared = await waitFor(() => api._test.diffPanel(), 'diff of the new files');
 		assert.deepEqual(Object.values((await compared.request('ready')) as { left: string; right: string }).filter((v) => typeof v === 'string' && v.startsWith('new on')).sort(), ['new on the left\n', 'new on the right\n']);
+		await w.type('.jg-toolbar input[type="search"]', '*.txt & !new*');
+		await w.waitFor(`document.querySelectorAll('.entry').length > 0 && ![...document.querySelectorAll('.entry')].some((e) => e.textContent.includes('new-'))`, 'filter with & and !');
+		await w.type('.jg-toolbar input[type="search"]', 'new-left | new-right');
+		await w.waitFor(`document.querySelectorAll('.entry').length === 2`, 'filter with |');
+		await w.type('.jg-toolbar input[type="search"]', '');
+		await w.eval(`document.querySelector('.entry.selected')?.classList.remove('selected')`);
+		await w.key('F7');
+		await w.waitFor(`document.querySelectorAll('.entry.selected').length === 1 && !document.querySelector('.entry.selected').classList.contains('equal')`, 'F7 selects the next file that differs');
+		await w.click('button[title="Mirror to Right"]');
+		await w.waitFor(`[...document.querySelectorAll('.entry')].find((e) => e.textContent.includes('new-right.txt'))?.querySelector('.op')?.classList.contains('op-delete') && [...document.querySelectorAll('.entry')].find((e) => e.textContent.includes('new-left.txt'))?.querySelector('.op')?.classList.contains('op-copyRight')`, 'Mirror to Right: copy to the right, delete what is only on the right');
+		let asked = 0;
+		stub.showWarningMessage = async () => (asked++, undefined);
+		try {
+			await w.eval(`[...document.querySelectorAll('.entry')].find((e) => e.textContent.includes('new-right.txt')).dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+			await w.key('Enter');
+			await waitFor(() => asked === 1, 'Warn When Delete asks before deleting');
+			assert.ok(fs.existsSync(path.join(b, 'new-right.txt')), 'nothing deleted when the warning is cancelled');
+			await w.click('button[title="Warn When Delete"]');
+			await w.waitFor(`!document.querySelector('button[title="Warn When Delete"]').classList.contains('active')`, 'Warn When Delete off');
+			await w.click('button[title="Mirror to Right"]');
+			await w.eval(`[...document.querySelectorAll('.entry')].find((e) => e.textContent.includes('new-right.txt')).dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+			await w.key('Enter');
+			await waitFor(() => !fs.existsSync(path.join(b, 'new-right.txt')), 'deleted without asking');
+			assert.equal(asked, 1);
+		} finally {
+			stub.showWarningMessage = warn;
+			await api._test.services().context.globalState.update('changeline.dirDiff.warnWhenDelete', undefined);
+		}
 		await w.click('button[title="Swap Sides"]');
 		await w.waitFor(`document.querySelector('.heads .head-path').title === ${JSON.stringify(b)}`, 'sides swapped');
 		await closeAll();
@@ -755,6 +787,29 @@ test('compare directories: states, filters and synchronize; three-side diff of a
 		await repo().run(['branch', '-D', 'three-br', 'three-ours']).catch(() => undefined);
 		await repo().refresh();
 		fs.rmSync(base, { recursive: true, force: true });
+	}
+});
+
+test('log: signature column for signed commits', async () => {
+	const r = repo();
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-sig-'));
+	cp.execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', path.join(dir, 'key')]);
+	const email = (await r.getConfig('user.email')) ?? 'e2e@example.com';
+	fs.writeFileSync(path.join(dir, 'allowed'), `${email} ${fs.readFileSync(path.join(dir, 'key.pub'), 'utf8')}`);
+	await r.runOp(['config', 'gpg.ssh.allowedSignersFile', path.join(dir, 'allowed')]);
+	try {
+		fs.writeFileSync(path.join(ws, 'signed.txt'), 'signed\n');
+		await r.stage(['signed.txt']);
+		await r.runOp(['-c', 'gpg.format=ssh', '-c', `user.signingkey=${path.join(dir, 'key')}`, 'commit', '-q', '-S', '-m', 'signed commit']);
+		await r.refresh();
+		await vscode.commands.executeCommand('changeline.showLog', { repo: r.root, hash: await r.revParse('HEAD') });
+		const v = await webview('Log');
+		await v.waitFor(`[...document.querySelectorAll('.commit-row')].some((row) => row.textContent.includes('signed commit') && !!row.querySelector('.td.sig-G .codicon-verified-filled'))`, 'a verified signature in the signature column', 15000);
+		assert.match(await v.eval<string>(`[...document.querySelectorAll('.commit-row')].find((row) => row.textContent.includes('signed commit')).querySelector('.td.sig').title`), /^Verified signature/);
+	} finally {
+		await r.runOp(['config', '--unset', 'gpg.ssh.allowedSignersFile']).catch(() => undefined);
+		fs.rmSync(dir, { recursive: true, force: true });
+		await closeAll();
 	}
 });
 
@@ -1238,6 +1293,7 @@ test('pull requests panel (GitLab API mock): list, state and text filters, detai
 				'/merge_requests/12/discussions': [],
 				'/user': { username: 'marlon' },
 				'/pipelines': [{ status: 'success', web_url: 'http://x/pipelines/1' }],
+				'/repository/compare': { diffs: [{ old_path: 'Classes/RateLimiter.php', new_path: 'Classes/RateLimiter.php' }] },
 			};
 			if (p in routes) {
 				return json(routes[p]);
@@ -1287,6 +1343,12 @@ test('pull requests panel (GitLab API mock): list, state and text filters, detai
 		await v.waitFor(`document.querySelectorAll('.jg-file-tree .unseen-dot').length === 1`, 'the file is marked as not viewed');
 		await v.click('.jg-file-tree .file-check');
 		await v.waitFor(`document.querySelector('.jg-file-tree .file-check')?.checked && document.querySelector('.viewed-count')?.textContent.startsWith('1 of 1') && !document.querySelector('.jg-file-tree .unseen-dot')`, 'file marked as viewed');
+		all[0].sha = 'def';
+		all[0].diff_refs.head_sha = 'def';
+		await v.key('F5', { ctrl: true });
+		await v.waitFor(`!document.querySelector('.jg-file-tree .file-check')?.checked && !!document.querySelector('.jg-file-tree .unseen-dot')`, 'viewed state reset after a later commit changed the file (Ctrl+F5 refreshed)');
+		await v.click('.jg-file-tree .file-check');
+		await v.waitFor(`document.querySelector('.jg-file-tree .file-check')?.checked`, 'viewed again');
 		await v.eval(`[...document.querySelectorAll('.jg-file-tree .jg-row')].find((r) => r.textContent.includes('RateLimiter.php')).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 80, clientY: 120 }))`);
 		await v.clickText('.jg-menu .item', 'Mark as Not Viewed');
 		await v.waitFor(`!document.querySelector('.jg-file-tree .file-check')?.checked && !!document.querySelector('.jg-file-tree .unseen-dot')`, 'marked as not viewed from the context menu');
