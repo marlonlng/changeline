@@ -1498,6 +1498,18 @@
 				"icon": "$(copy)"
 			},
 			{
+				"command": "changeline.stagedMarkers.unstage",
+				"title": "%command.stagedMarkers.unstage%",
+				"category": "Changeline",
+				"icon": "$(remove)"
+			},
+			{
+				"command": "changeline.stagedMarkers.showDiff",
+				"title": "%command.stagedMarkers.showDiff%",
+				"category": "Changeline",
+				"icon": "$(diff)"
+			},
+			{
 				"command": "changeline.lineStatus.rollback",
 				"title": "%command.lineStatus.rollback%",
 				"category": "Changeline",
@@ -2166,6 +2178,14 @@
 				},
 				{
 					"command": "changeline.branches.copyName",
+					"when": "false"
+				},
+				{
+					"command": "changeline.stagedMarkers.unstage",
+					"when": "false"
+				},
+				{
+					"command": "changeline.stagedMarkers.showDiff",
 					"when": "false"
 				},
 				{

@@ -259,6 +259,8 @@ cmd('changeline.pr.deleteComment', 'Delete Comment', 'trash')
 cmd('changeline.pr.unresolveThread', 'Unresolve', 'discard')
 cmd('changeline.pr.submitReview', 'Submit Review...', 'comment-discussion')
 cmd('changeline.branches.copyName', 'Copy Branch Name', 'copy')
+cmd('changeline.stagedMarkers.unstage', 'Unstage Change', 'remove')
+cmd('changeline.stagedMarkers.showDiff', 'Show Staged Diff', 'diff')
 cmd('changeline.lineStatus.rollback', 'Rollback Lines', 'discard')
 cmd('changeline.lineStatus.showDiff', 'Show Diff', 'diff')
 cmd('changeline.lineStatus.copy', 'Copy', 'copy')
@@ -279,6 +281,8 @@ for id in ['changeline.continueOperation', 'changeline.abortOperation', 'changel
 palette.append(O(command='changeline.annotate.close', when='changeline.annotateActive'))
 palette.append(O(command='changeline.pr.submitReview', when='changeline.reviewModeAvailable'))
 palette.append(O(command='changeline.branches.copyName', when='false'))
+palette.append(O(command='changeline.stagedMarkers.unstage', when='false'))
+palette.append(O(command='changeline.stagedMarkers.showDiff', when='false'))
 palette.append(O(command='changeline.annotate.restoreHidden', when='changeline.annotateHidden'))
 
 CH = "view == changeline.changes"

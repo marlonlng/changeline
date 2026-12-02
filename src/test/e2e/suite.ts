@@ -3097,6 +3097,9 @@ test('gutter: hollow markers for staged changes, a different color for whitespac
 		const editor = await vscode.window.showTextDocument(vscode.Uri.file(repo.absolutePath('staged-marks.txt')));
 		const marks = await api._test.stagedMarkers.render(editor);
 		assert.deepEqual(marks, { added: [5], modified: [2], deleted: [] }, 'staged lines in the coordinates of the editor');
+		await vscode.commands.executeCommand('changeline.stagedMarkers.unstage', editor.document.uri.toString(), 2);
+		assert.equal((await repo.getContent('', 'staged-marks.txt')).toString(), 'one\ntwo\nthree\nfour\nfive\n', 'Unstage on the hollow marker: only the staged change of the line left the index');
+		assert.deepEqual(await api._test.stagedMarkers.render(editor), { added: [5], modified: [], deleted: [] });
 		await setting('commit.useStagingArea', false);
 		assert.deepEqual(await api._test.stagedMarkers.render(editor), { added: [], modified: [], deleted: [] }, 'no hollow markers without the staging area');
 		await repo.run(['reset', '-q', '--', 'staged-marks.txt']);

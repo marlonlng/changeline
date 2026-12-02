@@ -1,4 +1,4 @@
-import { diffLines, splitLines } from './diff';
+import { applyChunks, diffLines, splitLines } from './diff';
 
 export interface StagedMarks {
 	added: number[];
@@ -11,6 +11,15 @@ export interface StagedMarks {
  * staging area is on. Staged lines that were changed again in the working copy are left out; those show as unstaged.
  */
 export function stagedMarks(head: string, index: string, working: string): StagedMarks {
+	const out: StagedMarks = { added: [], modified: [], deleted: [] };
+	for (const c of stagedChunks(head, index, working)) {
+		out[c.kind].push(...c.lines);
+	}
+	return out;
+}
+
+/** The staged changes (HEAD → index) with the lines of the working copy they are shown at. */
+export function stagedChunks(head: string, index: string, working: string): { kind: keyof StagedMarks; lines: number[] }[] {
 	const headLines = splitLines(head);
 	const indexLines = splitLines(index);
 	const workingLines = splitLines(working);
@@ -27,20 +36,29 @@ export function stagedMarks(head: string, index: string, working: string): Stage
 	for (; i <= indexLines.length; i++, w++) {
 		toWorking[i] = w;
 	}
-	const out: StagedMarks = { added: [], modified: [], deleted: [] };
-	for (const c of diffLines(headLines, indexLines)) {
+	return diffLines(headLines, indexLines).map((c) => {
 		if (c.newEnd > c.newStart) {
-			const target = c.oldEnd > c.oldStart ? out.modified : out.added;
+			const lines: number[] = [];
 			for (let k = c.newStart; k < c.newEnd; k++) {
 				if (toWorking[k] >= 0) {
-					target.push(toWorking[k]);
+					lines.push(toWorking[k]);
 				}
 			}
-		} else if (toWorking[c.newStart] >= 0) {
-			out.deleted.push(Math.max(0, toWorking[c.newStart] - 1));
+			return { kind: c.oldEnd > c.oldStart ? 'modified' : 'added', lines };
 		}
+		return { kind: 'deleted', lines: toWorking[c.newStart] >= 0 ? [Math.max(0, toWorking[c.newStart] - 1)] : [] };
+	});
+}
+
+/** The index content without the staged change shown at a line of the working copy (Unstage on a hollow marker). */
+export function unstageAt(head: string, index: string, working: string, line: number): string | undefined {
+	const at = stagedChunks(head, index, working).findIndex((c) => c.lines.includes(line));
+	if (at < 0) {
+		return undefined;
 	}
-	return out;
+	const headLines = splitLines(head);
+	const indexLines = splitLines(index);
+	return applyChunks(headLines, indexLines, diffLines(headLines, indexLines), (_c, i) => i !== at);
 }
 
 /** Lines of the working copy whose change against the base only touches whitespace (JetBrains colors them differently). */

@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { services } from './services';
-import { StagedMarks, stagedMarks, whitespaceOnlyLines } from './shared/stagedMarks';
+import { StagedMarks, stagedMarks, unstageAt, whitespaceOnlyLines } from './shared/stagedMarks';
 import { config } from './util';
 
 const svg = (color: string, shape: 'bar' | 'triangle') =>
@@ -111,11 +111,37 @@ export class StagedMarkers implements vscode.Disposable {
 		}
 		this.last.set(editor, marks);
 		const types = this.ensureTypes();
-		const ranges = (lines: number[]) => lines.map((l) => new vscode.Range(l, 0, l, 0));
-		editor.setDecorations(types.added, ranges(marks.added));
-		editor.setDecorations(types.modified, ranges(marks.modified));
-		editor.setDecorations(types.deleted, ranges(marks.deleted));
+		const options = (lines: number[]): vscode.DecorationOptions[] =>
+			lines.map((l) => {
+				const args = (cmd: string) => `command:${cmd}?${encodeURIComponent(JSON.stringify([doc.uri.toString(), l]))}`;
+				const hover = new vscode.MarkdownString(`${vscode.l10n.t('Staged change')} · [${vscode.l10n.t('Unstage')}](${args('changeline.stagedMarkers.unstage')}) · [${vscode.l10n.t('Show Diff')}](${args('changeline.stagedMarkers.showDiff')})`);
+				hover.isTrusted = { enabledCommands: ['changeline.stagedMarkers.unstage', 'changeline.stagedMarkers.showDiff'] };
+				return { range: doc.lineAt(Math.min(l, doc.lineCount - 1)).range, hoverMessage: hover };
+			});
+		editor.setDecorations(types.added, options(marks.added));
+		editor.setDecorations(types.modified, options(marks.modified));
+		editor.setDecorations(types.deleted, options(marks.deleted));
 		return marks;
+	}
+
+	/** Unstage on a hollow marker: the staged change shown at the line goes out of the index. */
+	async unstage(uriText: string, line: number): Promise<boolean> {
+		const uri = vscode.Uri.parse(uriText);
+		const repo = services().repos.getRepository(uri);
+		const doc = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+		if (!repo || !doc) {
+			return false;
+		}
+		const rel = repo.relativePath(uri.fsPath);
+		const [head, index] = await Promise.all([repo.getContentOrEmpty('HEAD', rel, { filters: true }), repo.getContentOrEmpty('', rel, { filters: true })]);
+		const content = index ? unstageAt(head?.toString('utf8') ?? '', index.toString('utf8'), doc.getText(), line) : undefined;
+		if (content === undefined) {
+			return false;
+		}
+		await repo.writeIndexContent(rel, content);
+		await repo.refresh();
+		this.schedule();
+		return true;
 	}
 
 	private disposeTypes(): void {

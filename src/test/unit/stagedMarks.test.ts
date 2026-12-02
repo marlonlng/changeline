@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { stagedMarks, whitespaceOnlyLines } from '../../shared/stagedMarks';
+import { stagedMarks, unstageAt, whitespaceOnlyLines } from '../../shared/stagedMarks';
 
 test('stagedMarks: staged lines in working copy coordinates, lines changed again are left out', () => {
 	const head = 'a\nb\nc\nd\n';
@@ -16,4 +16,12 @@ test('whitespaceOnlyLines: changes that only touch whitespace', () => {
 	assert.deepEqual(whitespaceOnlyLines('a\nb\nc\n', 'a\n  b\nC\n'), [1]);
 	assert.deepEqual(whitespaceOnlyLines('x = 1\ny\n', 'x=1\ny\n'), [0]);
 	assert.deepEqual(whitespaceOnlyLines('a\n', 'a\n\n'), [], 'an added empty line is a change, not a whitespace-only modification');
+});
+
+test('unstageAt removes the staged change at a line from the index', () => {
+	const head = 'a\nb\nc\nd\n';
+	const index = 'a\nB\nc\nd\nnew\n';
+	assert.equal(unstageAt(head, index, 'top\n' + index, 2), 'a\nb\nc\nd\nnew\n', 'the modified line goes back, the added line stays staged');
+	assert.equal(unstageAt(head, index, index, 4), 'a\nB\nc\nd\n');
+	assert.equal(unstageAt(head, index, index, 0), undefined, 'no staged change at the line');
 });

@@ -440,5 +440,7 @@
 	"config.decorations.recentDays": "Dateien, die in den letzten N Tagen auf dem aktuellen Branch committet wurden, im Explorer hervorheben (*Highlight files changed in the last N days*). 0 = aus.",
 	"color.recentlyChangedForeground": "Dateien, die in den letzten Tagen geändert wurden (`changeline.decorations.recentDays`).",
 	"config.commit.rearrangeCodeAction": "Art der Code-Aktion, die die Prüfung *Rearrange code* vor dem Commit ausführt, z. B. `source.sortMembers`.",
-	"config.gutter.whitespaceOnlyColor": "Zeilen mit reinen Whitespace-Änderungen im Gutter in einer anderen Farbe markieren (*Show whitespace-only modifications in a different color*), neben den Änderungsmarkierungen von VS Code."
+	"config.gutter.whitespaceOnlyColor": "Zeilen mit reinen Whitespace-Änderungen im Gutter in einer anderen Farbe markieren (*Show whitespace-only modifications in a different color*), neben den Änderungsmarkierungen von VS Code.",
+	"command.stagedMarkers.unstage": "Änderung unstagen",
+	"command.stagedMarkers.showDiff": "Gestagten Diff anzeigen"
 }

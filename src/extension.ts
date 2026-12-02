@@ -250,6 +250,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	ctx.register('changeline.pr.startReview', (reply: vscode.CommentReply) => pullRequests.editorComments.submit(reply, 'review'));
 	ctx.register('changeline.pr.resolveThread', (thread: vscode.CommentThread) => pullRequests.editorComments.resolve(thread, true));
 	ctx.register('changeline.pr.toggleReviewMode', () => pullRequests.reviewMode.toggle());
+	ctx.register('changeline.stagedMarkers.unstage', (uri: string, line: number) => stagedMarkers.unstage(uri, line));
+	ctx.register('changeline.stagedMarkers.showDiff', async (uri: string) => {
+		const u = vscode.Uri.parse(uri);
+		const repo = services().repos.getRepository(u);
+		const change = repo?.state.staged.find((c) => c.path === repo.relativePath(u.fsPath));
+		if (repo && change) {
+			const { localChangeTarget, openDiff } = await import('./diff');
+			await openDiff({ targets: [localChangeTarget(repo, change, 'staged')], index: 0 });
+		}
+	});
 	services().checkedOutReview = (repo) => pullRequests.checkedOutReview(repo);
 	services().openPullRequests = (repo) => pullRequests.openRequestsByBranch(repo);
 	services().showPullRequest = (repo, n) => pullRequests.showReview(repo, n, false);
