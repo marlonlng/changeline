@@ -3,7 +3,7 @@ import { render } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { overlayFits, OVERLAY_PADDING } from '../../src/shared/dialogs';
 import type { DialogField, DialogSpec, DialogValues } from '../../src/shared/types';
-import { Checkbox } from './components';
+import { Checkbox, Icon } from './components';
 import { t } from './l10n';
 import { call, on, send } from './rpc';
 
@@ -188,8 +188,33 @@ export function DialogForm({ spec, active, validate, submit: send }: DialogFormP
 										</div>
 									)}
 									<div class="checklist">
-										{(f.options ?? []).map((o) => (
-											<div class="jg-row">
+										{(f.options ?? []).map((o, i, list) => (
+											<>
+												{o.group !== undefined && o.group !== list[i - 1]?.group && (
+													<div class="jg-row checklist-group">
+														<Checkbox
+															checked={list.filter((x) => x.group === o.group).every((x) => sel.has(x.value))}
+															indeterminate={list.some((x) => x.group === o.group && sel.has(x.value)) && !list.filter((x) => x.group === o.group).every((x) => sel.has(x.value))}
+															onChange={(v) => {
+																const n = new Set(sel);
+																for (const x of list.filter((y) => y.group === o.group)) {
+																	if (v) {
+																		n.add(x.value);
+																	} else {
+																		n.delete(x.value);
+																	}
+																}
+																set(f.id, all.filter((x) => n.has(x)));
+															}}
+															label={
+																<span>
+																	<Icon name="folder" /> {o.group || '/'}
+																</span>
+															}
+														/>
+													</div>
+												)}
+											<div class={`jg-row${o.group !== undefined ? ' in-group' : ''}`}>
 												<Checkbox
 													checked={sel.has(o.value)}
 													onChange={(v) => {
@@ -208,6 +233,7 @@ export function DialogForm({ spec, active, validate, submit: send }: DialogFormP
 													}
 												/>
 											</div>
+											</>
 										))}
 									</div>
 									{err && <div class="error">{err}</div>}

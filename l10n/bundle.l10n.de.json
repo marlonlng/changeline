@@ -1554,5 +1554,8 @@
 	"Changelist:": "Changelist:",
 	"Show Differences": "Unterschiede anzeigen",
 	"Track context": "Kontext verfolgen",
-	"Remember the open editors and breakpoints of the changelist and restore them when it becomes active.": "Die geöffneten Editoren und Breakpoints der Changelist merken und wiederherstellen, wenn sie aktiv wird."
+	"Remember the open editors and breakpoints of the changelist and restore them when it becomes active.": "Die geöffneten Editoren und Breakpoints der Changelist merken und wiederherstellen, wenn sie aktiv wird.",
+	"Revert {0}?": "Änderungen an {0} rückgängig machen (Revert)?",
+	"The local changes of the files are lost.": "Die lokalen Änderungen der Dateien gehen verloren.",
+	"Show Flat": "Flach anzeigen"
 }

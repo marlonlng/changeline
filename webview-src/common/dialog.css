@@ -167,3 +167,11 @@
 .jg-dialog-overlay.measuring {
 	visibility: hidden;
 }
+
+.jg-dialog .checklist-group {
+	font-weight: 600;
+}
+
+.jg-dialog .checklist .in-group {
+	padding-left: 18px;
+}

@@ -3154,36 +3154,46 @@ test('code author above or on the right, files changed in the last days, annotat
 	}
 });
 
-test('Shelve Changes dialog: changelist selector and Show Differences', async () => {
+test('Shelve Changes dialog: changelist selector, Group by Directory, Revert and Show Differences', async () => {
 	const repo = mainRepo();
 	const cl = api._test.services().changelists;
 	await commitFile('shelve-a.txt', 'a\n', 'shelve a');
 	await commitFile('shelve-b.txt', 'b\n', 'shelve b');
+	await commitFile('shelve-c.txt', 'c\n', 'shelve c');
 	fs.writeFileSync(repo.absolutePath('shelve-a.txt'), 'a changed\n');
 	fs.writeFileSync(repo.absolutePath('shelve-b.txt'), 'b changed\n');
+	fs.writeFileSync(repo.absolutePath('shelve-c.txt'), 'c changed\n');
 	await repo.refresh();
 	const other = cl.create('Shelve other');
-	cl.move([repo.absolutePath('shelve-b.txt')], other.id);
+	cl.move([repo.absolutePath('shelve-b.txt'), repo.absolutePath('shelve-c.txt')], other.id);
 	const view = api._test.changesView;
-	await waitFor(() => view.groups.some((g) => g.listId === other.id && g.files.length === 1), 'second changelist with its file');
-	let round = 0;
+	await waitFor(() => view.groups.some((g) => g.listId === other.id && g.files.length === 2), 'second changelist with its files');
+	const rounds: string[] = [];
 	let changelists: string[] = [];
-	const restore = stubWindow({ info: () => undefined });
+	let grouped = false;
+	const restore = stubWindow({ info: () => undefined, warning: (_m, items) => items.find((i) => i === 'Revert') });
 	try {
 		api._test.setDialogResponder((spec) => {
 			if (spec.title !== 'Shelve Changes') {
 				return undefined;
 			}
-			round++;
 			const select = spec.fields.find((f) => f.id === 'changelist') as { options: { value: string; label: string }[] } | undefined;
 			changelists = select?.options.map((o) => o.label) ?? [];
 			const gi = select ? select.options.findIndex((o) => o.value === other.id) : -1;
-			return { button: round === 1 ? 'diff' : 'ok', values: { name: 'From other', changelist: other.id, [`files${gi}`]: ['0'], keep: false } };
+			const files = spec.fields.find((f) => f.id === `files${gi}`) as { options: { value: string; label: string; group?: string }[] };
+			const value = (name: string) => files.options.find((o) => o.label.endsWith(name))!.value;
+			const button = ['group', 'revert', 'diff', 'ok'][rounds.length];
+			if (rounds.length === 1) {
+				grouped = files.options.every((o) => o.group === '' && !o.label.includes('/'));
+			}
+			rounds.push(button);
+			return { button, values: { name: 'From other', changelist: other.id, [`files${gi}`]: [value(button === 'revert' ? 'shelve-c.txt' : 'shelve-b.txt')], keep: false } };
 		});
-		const node = view.groups.find((g) => g.listId === cl.active.id)!;
-		await vscode.commands.executeCommand('changeline.changes.shelve', node);
-		assert.equal(round, 2, 'the dialog comes back after Show Differences');
+		await vscode.commands.executeCommand('changeline.changes.shelve', view.groups.find((g) => g.listId === cl.active.id)!);
+		assert.deepEqual(rounds, ['group', 'revert', 'diff', 'ok']);
+		assert.ok(grouped, 'files grouped by directory');
 		assert.ok(changelists.includes('Shelve other') && changelists.length >= 2, changelists.join(', '));
+		assert.equal(read('shelve-c.txt'), 'c\n', 'Revert rolled back the file');
 		await waitFor(() => api._test.diffPanel(), 'Show Differences opened the diff');
 		const shelved = (await api._test.services().shelf.list()).find((l) => l.name === 'From other');
 		assert.ok(shelved, 'shelved');
@@ -3195,7 +3205,7 @@ test('Shelve Changes dialog: changelist selector and Show Differences', async ()
 		restore();
 		api._test.setDialogResponder(undefined);
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-		await repo.run(['checkout', '--', 'shelve-a.txt', 'shelve-b.txt']).catch(() => undefined);
+		await repo.run(['checkout', '--', 'shelve-a.txt', 'shelve-b.txt', 'shelve-c.txt']).catch(() => undefined);
 		cl.remove(other.id);
 		await repo.refresh();
 	}

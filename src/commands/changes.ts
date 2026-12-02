@@ -127,6 +127,11 @@ export async function shelveDialog(files: ShelveFile[], defaultName: string, lis
 	const describe = (f: ShelveFile) => `${f.change.status}${services().repos.repositories.length > 1 ? ` · ${f.repo.name}` : ''}`;
 	const preselected = (list: ShelveFile[]) => list.map((f, i) => (tracked.some((t) => t.repo === f.repo && t.change.path === f.change.path) ? String(i) : '')).filter(Boolean);
 	let values: Record<string, unknown> = {};
+	let byDirectory = false;
+	const optionsOf = (list: ShelveFile[]) =>
+		list
+			.map((f, i) => ({ value: String(i), label: byDirectory ? path.posix.basename(f.change.path) : f.change.path, description: describe(f), ...(byDirectory ? { group: path.posix.dirname(f.change.path).replace(/^\.$/, '') } : {}) }))
+			.sort((a, b) => (byDirectory ? (a.group ?? '').localeCompare(b.group ?? '') || a.label.localeCompare(b.label) : 0));
 	for (;;) {
 		const result = await showDialog({
 			title: vscode.l10n.t('Shelve Changes'),
@@ -141,14 +146,18 @@ export async function shelveDialog(files: ShelveFile[], defaultName: string, lis
 								label: plural(g.files.length, '{0} file', '{0} files'),
 								visibleWhen: `changelist=${g.id}`,
 								value: (values[`files${gi}`] as string[] | undefined) ?? (g.id === initial ? preselected(g.files) : g.files.map((_, i) => String(i))),
-								options: g.files.map((f, i) => ({ value: String(i), label: f.change.path, description: describe(f) })),
+								options: optionsOf(g.files),
 							})),
 						]
-					: [{ id: 'files', type: 'checklist' as const, label: plural(tracked.length, '{0} file', '{0} files'), value: values.files as string[] | undefined, options: tracked.map((f, i) => ({ value: String(i), label: f.change.path, description: describe(f) })) }]),
+					: [{ id: 'files', type: 'checklist' as const, label: plural(tracked.length, '{0} file', '{0} files'), value: values.files as string[] | undefined, options: optionsOf(tracked) }]),
 				{ id: 'keep', type: 'checkbox', label: vscode.l10n.t('Keep local changes (shelve silently copies only)'), value: values.keep === true },
 			],
 			okLabel: vscode.l10n.t('Shelve Changes'),
-			extraButtons: [{ id: 'diff', label: vscode.l10n.t('Show Differences') }],
+			extraButtons: [
+				{ id: 'diff', label: vscode.l10n.t('Show Differences') },
+				{ id: 'revert', label: vscode.l10n.t('Revert') },
+				{ id: 'group', label: byDirectory ? vscode.l10n.t('Show Flat') : vscode.l10n.t('Group by Directory') },
+			],
 			width: 640,
 		});
 		if (!result) {
@@ -162,6 +171,26 @@ export async function shelveDialog(files: ShelveFile[], defaultName: string, lis
 		if (result.button === 'diff') {
 			if (selected.length) {
 				await openDiff({ targets: selected.map((f) => localChangeTarget(f.repo, f.change, 'changelist')), index: 0 });
+			}
+			continue;
+		}
+		if (result.button === 'group') {
+			byDirectory = !byDirectory;
+			continue;
+		}
+		if (result.button === 'revert') {
+			if (selected.length && (await confirm(vscode.l10n.t('Revert {0}?', plural(selected.length, '{0} file', '{0} files')), vscode.l10n.t('Revert'), vscode.l10n.t('The local changes of the files are lost.')))) {
+				for (const repo of new Set(selected.map((f) => f.repo))) {
+					await repo.rollback(selected.filter((f) => f.repo === repo).map((f) => f.change), false);
+				}
+				const gone = new Set(selected);
+				const keep = (list: ShelveFile[]) => list.filter((f) => !gone.has(f));
+				tracked.splice(0, tracked.length, ...keep(tracked));
+				groups?.forEach((g) => (g.files = keep(g.files)));
+				values = { name: values.name, changelist: values.changelist, keep: values.keep };
+				if (!tracked.length && !groups?.some((g) => g.files.length)) {
+					return;
+				}
 			}
 			continue;
 		}

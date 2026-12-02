@@ -81,7 +81,8 @@ export interface DialogField {
 	description?: string;
 	value?: string | boolean | string[];
 	placeholder?: string;
-	options?: { value: string; label: string; description?: string }[];
+	/** Choices; in a checklist, options with a `group` are shown under a header with a checkbox for the group. */
+	options?: { value: string; label: string; description?: string; group?: string }[];
 	pattern?: string;
 	patternMessage?: string;
 	required?: boolean;
