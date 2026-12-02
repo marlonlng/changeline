@@ -319,7 +319,7 @@ function App() {
 					scrollToHash(found.hash);
 				} else {
 					pendingSelect.current = hash;
-					void load(filtersRef.current, cs.length > 0, cs);
+					void load(filtersRef.current, false, []);
 				}
 			}),
 			on<Filters>('filters', (f) => {
