@@ -6,7 +6,7 @@ import type { CommitInfo, FileChange } from '../../src/shared/types';
 import { Checkbox, FileTree, Icon, PopupMenu, useKeys, useSplitter } from '../common/components';
 import { formatDate } from '../common/format';
 import { call } from '../common/rpc';
-import { t } from '../common/l10n';
+import { plural, t } from '../common/l10n';
 
 interface Target {
 	root: string;
@@ -26,6 +26,8 @@ interface Target {
 	error?: string;
 }
 
+const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+
 interface Data {
 	targets: Target[];
 	protectedBranches: string[];
@@ -37,6 +39,8 @@ function App() {
 	const [data, setData] = useState<Data | null>(null);
 	const [targets, setTargets] = useState<Target[]>([]);
 	const [selectedCommit, setSelectedCommit] = useState<{ root: string; hash: string } | null>(null);
+	const [selectedRange, setSelectedRange] = useState<{ root: string; from: string; to: string; count: number } | null>(null);
+	const [details, setDetails] = useState<(CommitInfo & { body: string }) | null>(null);
 	const [files, setFiles] = useState<FileChange[]>([]);
 	const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
 	const [editing, setEditing] = useState<string | null>(null);
@@ -62,8 +66,20 @@ function App() {
 	}, []);
 
 	const selectCommit = async (root: string, hash: string) => {
+		setSelectedRange(null);
 		setSelectedCommit({ root, hash });
 		setFiles(await call<FileChange[]>('files', { root, hash }));
+	};
+
+	/** The repository/branch line: the changes of all commits to push, as one diff (JetBrains selects the root node). */
+	const selectTarget = async (target: Target) => {
+		if (!target.commits.length) {
+			return;
+		}
+		const range = { root: target.root, from: target.commits[target.commits.length - 1].parents[0] ?? EMPTY_TREE, to: target.commits[0].hash, count: target.commits.length };
+		setSelectedCommit(null);
+		setSelectedRange(range);
+		setFiles(await call<FileChange[]>('targetFiles', range));
 	};
 
 	const update = (target: Target) => setTargets((ts) => ts.map((x) => (x.root === target.root ? target : x)));
@@ -91,8 +107,14 @@ function App() {
 		if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
 			e.preventDefault();
 			void push();
+		} else if (e.key === 'Escape' && details) {
+			e.preventDefault();
+			setDetails(null);
 		} else if (e.key === 'Escape' && !editing) {
 			void call('cancel');
+		} else if (((e.ctrlKey && e.key.toLowerCase() === 'q') || e.key === 'F1') && selectedCommit) {
+			e.preventDefault();
+			void call<CommitInfo & { body: string }>('commitDetails', selectedCommit).then(setDetails);
 		}
 	});
 
@@ -109,7 +131,10 @@ function App() {
 				<div class="left" style={{ width: `${leftWidth}px` }}>
 					{targets.map((target) => (
 						<div class="target">
-							<div class="target-head">
+							<div
+								class={`target-head${selectedRange?.root === target.root ? ' selected' : ''}`}
+								onClick={(e) => !(e.target as HTMLElement).closest('a, input, button, .jg-checkbox, .target-editor') && void selectTarget(target)}
+							>
 								<Checkbox checked={target.selected} disabled={!target.remote} onChange={(v) => update({ ...target, selected: v })} />
 								<Icon name="repo" />
 								{targets.length > 1 && <span class="repo-name">{target.name}</span>}
@@ -163,19 +188,37 @@ function App() {
 				</div>
 				<div class="jg-splitter-v" onMouseDown={onSplit as any} />
 				<div class="right jg-scroll">
-					{selectedCommit ? (
+					{selectedRange && <div class="jg-muted range-head">{plural(selectedRange.count, 'All changes of {0} commit', 'All changes of {0} commits')}</div>}
+					{selectedCommit || selectedRange ? (
 						<FileTree
 							files={files}
 							groupByDir={true}
 							selected={selectedFiles}
 							onSelect={setSelectedFiles}
-							onOpen={(f) => call('diff', { root: selectedCommit.root, hash: selectedCommit.hash, path: f.path })}
+							onOpen={(f) => (selectedRange ? call('targetDiff', { ...selectedRange, path: f.path }) : call('diff', { root: selectedCommit!.root, hash: selectedCommit!.hash, path: f.path }))}
 						/>
 					) : (
 						<div class="jg-empty">{t('Select a commit to see its changes')}</div>
 					)}
 				</div>
 			</div>
+			{details && (
+				<div class="details-popup jg-menu" role="dialog" onClick={() => setDetails(null)}>
+					<div class="details-hash">
+						<code>{details.hash}</code>
+					</div>
+					<div>
+						{details.author} &lt;{details.authorEmail}&gt; · {formatDate(details.authorDate, 'absolute')}
+					</div>
+					{(details.committer !== details.author || details.committerEmail !== details.authorEmail) && (
+						<div class="jg-muted">{t('Committed by {0} <{1}> · {2}', details.committer, details.committerEmail, formatDate(details.commitDate, 'absolute'))}</div>
+					)}
+					<div class="details-message">
+						<b>{details.subject}</b>
+						{details.body.trim() && <pre>{details.body.trim()}</pre>}
+					</div>
+				</div>
+			)}
 			<div class="footer">
 				<Checkbox checked={tagsEnabled} onChange={setTagsEnabled} label={t('Push tags:')} />
 				<select disabled={!tagsEnabled} value={tags} onChange={(e) => setTags((e.target as HTMLSelectElement).value as 'all' | 'follow')}>

@@ -39,6 +39,7 @@ export function IssueText({ text, rules, onHash }: { text: string; rules?: Issue
 export function DetailsPane(props: { details?: Details; loading: boolean; logId: string; highlightPath?: string; parentIndex: number; onParentChange: (index: number) => void; onNavigate: (hash: string) => void; onFileSelect?: (file: FileChange | undefined) => void; issueRules?: IssueRule[]; diffPreview?: boolean; onToggleDiffPreview?: () => void }) {
 	const [groupByDir, setGroupByDir] = useState<boolean>(getState<{ detailsGroup: boolean }>().detailsGroup ?? true);
 	const [selected, setSelected] = useState<string[]>([]);
+	const [selectedGroup, setSelectedGroup] = useState(0);
 	const [containing, setContaining] = useState<{ hash: string; branches: string[]; tags: string[] } | undefined>(undefined);
 	const [allBranches, setAllBranches] = useState(false);
 	const [collapseAll, setCollapseAll] = useState<{ all: boolean; n: number } | undefined>(undefined);
@@ -110,6 +111,8 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 				<span class="spacer" />
 				{single && single.parents.length > 1 && (
 					<select class="parent-select" value={props.parentIndex} title={t('Merge commit: show changes relative to')} onChange={(e) => props.onParentChange(Number((e.target as HTMLSelectElement).value))}>
+						<option value={-1}>{t('Merge changes (compared to all parents)')}</option>
+						<option value={-2}>{t('Changes to All Parents')}</option>
 						{single.parents.map((p, i) => (
 							<option value={i}>
 								{t('Changes to parent {0} ({1})', i + 1, p.slice(0, 8))}
@@ -134,20 +137,48 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 				/>
 			</div>
 			<div class="jg-scroll details-files">
-				<FileTree
-					files={d.files}
-					groupByDir={groupByDir}
-					collapseAll={collapseAll}
-					selected={selected}
-					highlight={props.highlightPath}
-					onSelect={(paths) => {
-						setSelected(paths);
-						props.onFileSelect?.(paths.length === 1 ? d.files.find((f) => f.path === paths[0]) : undefined);
-					}}
-					onOpen={(f) => call('openDiff', { hashes, path: f.path, files: d.files, parentIndex: props.parentIndex, root: d.root })}
-					context={(f) => fileContext(f as FileChange)}
-					emptyText={t('No changes')}
-				/>
+				{d.groups ? (
+					d.groups.map((g, gi) => (
+						<div class="parent-group">
+							<div class="parent-group-head jg-muted">
+								<Icon name="git-commit" /> {t('Changes to {0}', g.parent.slice(0, 8))} · {plural(g.files.length, '{0} file', '{0} files')}
+							</div>
+							<FileTree
+								files={g.files}
+								groupByDir={groupByDir}
+								collapseAll={collapseAll}
+								selected={selectedGroup === gi ? selected : []}
+								onSelect={(paths) => {
+									setSelectedGroup(gi);
+									setSelected(paths);
+									props.onFileSelect?.(paths.length === 1 ? g.files.find((f) => f.path === paths[0]) : undefined);
+								}}
+								onOpen={(f) => call('openDiff', { hashes, path: f.path, files: g.files, parentIndex: gi, root: d.root })}
+								context={(f) => fileContext(f as FileChange)}
+								emptyText={t('No changes')}
+							/>
+						</div>
+					))
+				) : (
+					<FileTree
+						files={d.files}
+						groupByDir={groupByDir}
+						collapseAll={collapseAll}
+						selected={selected}
+						highlight={props.highlightPath}
+						onSelect={(paths) => {
+							setSelected(paths);
+							props.onFileSelect?.(paths.length === 1 ? d.files.find((f) => f.path === paths[0]) : undefined);
+						}}
+						onOpen={(f) =>
+							single && single.parents.length === 2 && props.parentIndex === -1
+								? call('command', { command: 'changeline.logFile.showThreeSideDiff', args: [fileContext(f as FileChange)] })
+								: call('openDiff', { hashes, path: f.path, files: d.files, parentIndex: props.parentIndex, root: d.root })
+						}
+						context={(f) => fileContext(f as FileChange)}
+						emptyText={t('No changes')}
+					/>
+				)}
 			</div>
 			<div class="jg-splitter-h" onMouseDown={onSplit as any} />
 			<div class="jg-scroll details-message" style={{ height: `${messageHeight}px` }}>

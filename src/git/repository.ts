@@ -524,6 +524,12 @@ export class Repository {
 		return P.parseNameStatus(out.stdout);
 	}
 
+	/** Files a merge commit changed compared to all its parents (`git diff-tree --cc`), like JetBrains shows merge commits. */
+	async getMergeFiles(hash: string): Promise<FileChange[]> {
+		const out = await this.run(['diff-tree', '--cc', '--name-status', '-r', '-z', '--no-commit-id', hash]);
+		return P.parseCombinedNameStatus(out.stdout);
+	}
+
 	/** Changed files between two revisions; `to` undefined means the working tree. */
 	async diffFiles(from: string, to?: string, paths: string[] = []): Promise<FileChange[]> {
 		const args = ['diff', '--name-status', '-z', '-M', from];

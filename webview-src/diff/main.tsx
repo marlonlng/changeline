@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { HighlightMode, WhitespaceMode } from '../../src/shared/diff';
 import { chunkForLineChange, LineChange } from '../../src/shared/lineChanges';
 import { linkIssues } from '../../src/shared/issueLinks';
-import { Annotations, buildBlocks, buildModel, DiffData, markClass, renderSides, renderUnified, Settings, swapSides } from '../common/diffRender';
+import { Annotations, buildBlocks, buildModel, DiffData, markClass, Problem, renderSides, renderUnified, Settings, swapSides } from '../common/diffRender';
 import { Checkbox, Icon, IconButton, PopupMenu, useKeys } from '../common/components';
 import { basename, dirname, fullDate } from '../common/format';
 import { call, on } from '../common/rpc';
@@ -84,6 +84,36 @@ function App() {
 		const ann = s.annotate ? (swapped ? { left: annotations?.right, right: annotations?.left } : annotations ?? {}) : undefined;
 		return s.sideBySide ? renderSides(model, blocks, view, s, current, ann) : renderUnified(model, blocks, view, s, current, ann);
 	}, [model, blocks, view, s?.sideBySide, current, s?.annotate, s?.alignChanges, annotations]);
+
+	const [problems, setProblems] = useState<Problem[] | undefined>(undefined);
+	useEffect(() => setProblems(raw?.problems), [raw]);
+	useEffect(() => on<Problem[] | undefined>('problems', setProblems), []);
+
+	const allInOne = !!s?.allInOne && (raw?.files.length ?? 0) > 1;
+	const [aioFiles, setAioFiles] = useState<AioFile[] | null>(null);
+	useEffect(() => {
+		if (allInOne) {
+			call<AioFile[]>('allFiles').then(setAioFiles, (e) => setError(String(e)));
+		} else {
+			setAioFiles(null);
+		}
+	}, [allInOne, raw]);
+
+	/** F7 / Shift+F7 in the All-in-One Diff: the next or previous change, across the files. */
+	const aioGo = (delta: number) => {
+		const box = document.querySelector<HTMLElement>('.aio');
+		if (!box) {
+			return;
+		}
+		const top = box.getBoundingClientRect().top;
+		const chunks = [...box.querySelectorAll<HTMLElement>('.u-chunk')];
+		const pos = (el: HTMLElement) => el.getBoundingClientRect().top - top;
+		const next = delta > 0 ? chunks.find((c) => pos(c) > 8) : [...chunks].reverse().find((c) => pos(c) < -8);
+		if (next) {
+			chunks.forEach((c) => c.classList.toggle('current', c === next));
+			box.scrollTop += pos(next) - box.clientHeight / 3;
+		}
+	};
 
 	const saveEdit = (text: string, now = false) => {
 		const st = editSave.current;
@@ -232,6 +262,54 @@ function App() {
 		linksRef.current?.refresh();
 	}, [html]);
 
+	const problemIndex = useRef(-1);
+	useEffect(() => {
+		const master = bodyRef.current;
+		problemIndex.current = -1;
+		if (!master) {
+			return;
+		}
+		for (const el of master.querySelectorAll<HTMLElement>('.diag-error, .diag-warning')) {
+			el.classList.remove('diag-error', 'diag-warning');
+			el.removeAttribute('title');
+		}
+		if (swapped) {
+			return;
+		}
+		for (const p of problems ?? []) {
+			for (let line = p.line; line <= Math.min(p.endLine, p.line + 50); line++) {
+				const row = master.querySelector<HTMLElement>(`.ln[data-line="${line}"]`)?.parentElement;
+				if (row) {
+					row.classList.add(p.severity === 'error' ? 'diag-error' : 'diag-warning');
+					row.title = row.title ? `${row.title}\n${p.message}` : p.message;
+				}
+			}
+		}
+	}, [html, problems, swapped]);
+
+	/** F2 / Shift+F2: the next or previous line with an error or warning, like JetBrains' Next Highlighted Error. */
+	const goToProblem = (delta: number) => {
+		const master = bodyRef.current;
+		if (!master) {
+			return;
+		}
+		const rows = [...master.querySelectorAll<HTMLElement>('.diag-error, .diag-warning')];
+		if (!rows.length) {
+			return;
+		}
+		const i = problemIndex.current < 0 && delta < 0 ? rows.length - 1 : (((problemIndex.current + delta) % rows.length) + rows.length) % rows.length;
+		problemIndex.current = i;
+		const next = rows[i];
+		const pos = (el: HTMLElement) => el.getBoundingClientRect().top - master.getBoundingClientRect().top;
+		if (next) {
+			master.scrollTop += pos(next) - master.clientHeight / 3;
+			linksRef.current?.refresh();
+			next.classList.add('flash');
+			setTimeout(() => next.classList.remove('flash'), 800);
+			setHint(next.title.split('\n')[0]);
+		}
+	};
+
 	const rootPartial = () => [...document.querySelectorAll<HTMLInputElement>('input.inc.partial')];
 
 	const settingsRef = useRef(s);
@@ -365,7 +443,11 @@ function App() {
 		(e) => {
 			if (e.key === 'F7') {
 				e.preventDefault();
-				go(e.shiftKey ? -1 : 1);
+				if (allInOne) {
+					aioGo(e.shiftKey ? -1 : 1);
+				} else {
+					go(e.shiftKey ? -1 : 1);
+				}
 			} else if (e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && data) {
 				e.preventDefault();
 				const f = data.fileIndex + (e.key === 'ArrowRight' ? 1 : -1);
@@ -381,6 +463,9 @@ function App() {
 				e.preventDefault();
 				const target = document.activeElement && leftRef.current?.contains(document.activeElement) ? bodyRef.current : leftRef.current;
 				target?.focus();
+			} else if (e.key === 'F2' && problems?.length) {
+				e.preventDefault();
+				goToProblem(e.shiftKey ? -1 : 1);
 			} else if (data?.review && e.altKey && (e.metaKey || e.ctrlKey) && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
 				e.preventDefault();
 				goToComment(e.key === 'ArrowDown' ? 1 : -1);
@@ -499,6 +584,43 @@ function App() {
 	const lnWidth = `${Math.max(3, String(lineCount).length) + 1 + (data.capabilities.include ? 2 : 0)}ch`;
 	const file = data.files[data.fileIndex];
 
+	if (allInOne) {
+		return (
+			<div class="diff-view">
+				<div class="jg-toolbar">
+					<IconButton icon="arrow-up" title={t('Previous Difference (Shift+F7)')} onClick={() => aioGo(-1)} />
+					<IconButton icon="arrow-down" title={t('Next Difference (F7)')} onClick={() => aioGo(1)} />
+					<span class="sep" />
+					<IconButton icon="list-flat" title={t('All-in-One Diff')} active onClick={() => update({ allInOne: false })} />
+					<select title={t('Whitespace')} value={s.whitespace} onChange={(e) => update({ whitespace: (e.target as HTMLSelectElement).value as WhitespaceMode })}>
+						<option value="none">{t('Do not ignore')}</option>
+						<option value="trim">{t('Trim whitespaces')}</option>
+						<option value="all">{t('Ignore whitespaces')}</option>
+						<option value="emptyLines">{t('Ignore whitespaces and empty lines')}</option>
+						<option value="formatting">{t('Ignore formatting')}</option>
+						<option value="imports">{t('Ignore imports and formatting')}</option>
+					</select>
+					<select title={t('Highlighting')} value={s.highlight} onChange={(e) => update({ highlight: (e.target as HTMLSelectElement).value as HighlightMode })}>
+						<option value="words">{t('Highlight words')}</option>
+						<option value="lines">{t('Highlight lines')}</option>
+						<option value="chars">{t('Highlight characters')}</option>
+						<option value="none">{t('Do not highlight')}</option>
+					</select>
+					<span class="spacer" />
+					<span class="jg-muted counter">{plural(data.files.length, '{0} file', '{0} files')}</span>
+				</div>
+				<AllInOne
+					files={aioFiles}
+					settings={s}
+					onOpen={(i) => {
+						update({ allInOne: false });
+						void navigate(i);
+					}}
+				/>
+			</div>
+		);
+	}
+
 	return (
 		<div class="diff-view">
 			<div class="jg-toolbar">
@@ -519,6 +641,7 @@ function App() {
 						<span class="jg-muted counter">
 							{data.fileIndex + 1}/{data.files.length}
 						</span>
+						<IconButton icon="list-flat" title={t('All-in-One Diff')} onClick={() => update({ allInOne: true })} />
 					</>
 				)}
 				<span class="sep" />
@@ -556,6 +679,20 @@ function App() {
 					<Checkbox checked={data.included} onChange={(v) => act('includeFile', { included: v })} label={t('Include into commit')} />
 				)}
 				<span class="jg-muted counter">{data.binary ? t('binary') : identical ? t('no differences') : plural(chunkCount, '{0} difference', '{0} differences')}</span>
+				{!swapped && !!problems?.length && (
+					<button class="jg-btn problems-btn" title={t('Next Problem (F2), Previous Problem (Shift+F2)')} onClick={() => goToProblem(1)}>
+						{problems.some((p) => p.severity === 'error') && (
+							<span class="diag-count error">
+								<Icon name="error" /> {problems.filter((p) => p.severity === 'error').length}
+							</span>
+						)}
+						{problems.some((p) => p.severity === 'warning') && (
+							<span class="diag-count warning">
+								<Icon name="warning" /> {problems.filter((p) => p.severity === 'warning').length}
+							</span>
+						)}
+					</button>
+				)}
 				<IconButton icon="go-to-file" title={t('Jump to Source (F4)')} disabled={!data.capabilities.source} onClick={() => call('openSource', { line: sourceLine() })} />
 				{data.review && (
 					<>
@@ -774,6 +911,92 @@ function App() {
 					]}
 				/>
 			)}
+		</div>
+	);
+}
+
+interface AioFile {
+	path: string;
+	status: string;
+	left: string | null;
+	right: string | null;
+	leftMissing: boolean;
+	rightMissing: boolean;
+	binary: boolean;
+	tooLarge: boolean;
+}
+
+/** JetBrains' All-in-One Diff: the changes of all files one under the other, each file collapsible. */
+function AllInOne({ files, settings, onOpen }: { files: AioFile[] | null; settings: Settings; onOpen: (index: number) => void }) {
+	const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
+	const rendered = useMemo(
+		() =>
+			(files ?? []).map((f) => {
+				if (f.binary || f.tooLarge) {
+					return undefined;
+				}
+				const d = {
+					...f,
+					repoName: '',
+					leftTitle: '',
+					rightTitle: '',
+					mode: 'readonly',
+					capabilities: { revert: false, include: false, stage: false, unstage: false, source: false },
+					included: false,
+					excluded: [],
+					fileIndex: 0,
+					files: [],
+					settings,
+				} as DiffData;
+				const m = buildModel(d, settings);
+				const width = `${Math.max(3, String(Math.max(m.oldLines.length, m.newLines.length)).length) + 1}ch`;
+				return { count: m.chunks.length, width, html: m.chunks.length ? renderUnified(m, buildBlocks(m, true, settings.context, new Set()), d, settings, -1) : '' };
+			}),
+		[files, settings.whitespace, settings.highlight, settings.context, settings.showWhitespace],
+	);
+	if (!files) {
+		return <div class="jg-empty">{t('Loading…')}</div>;
+	}
+	const toggle = (i: number) =>
+		setCollapsed((c) => {
+			const next = new Set(c);
+			if (!next.delete(i)) {
+				next.add(i);
+			}
+			return next;
+		});
+	return (
+		<div class="aio jg-scroll">
+			{files.map((f, i) => {
+				const r = rendered[i];
+				return (
+					<section class="aio-file">
+						<div class="aio-head" onClick={() => toggle(i)}>
+							<Icon name={collapsed.has(i) ? 'chevron-right' : 'chevron-down'} />
+							<span class={`aio-name st-${f.status}`}>{basename(f.path)}</span>
+							<span class="jg-muted">{dirname(f.path)}</span>
+							<span class="spacer" />
+							{r && <span class="jg-muted">{plural(r.count, '{0} difference', '{0} differences')}</span>}
+							<IconButton
+								icon="diff"
+								title={t('Show in Diff Viewer')}
+								onClick={(e) => {
+									e.stopPropagation();
+									onOpen(i);
+								}}
+							/>
+						</div>
+						{!collapsed.has(i) &&
+							(!r ? (
+								<div class="jg-muted aio-note">{f.binary ? t('binary') : t('File is too large for the diff viewer.')}</div>
+							) : !r.count ? (
+								<div class="jg-muted aio-note">{t('no differences')}</div>
+							) : (
+								<div class={`diff-body unified jg-code${settings.highlight === 'none' ? ' hl-none' : ''}${settings.showWhitespace ? ' show-ws' : ''}`} style={{ '--lnw': r.width } as any} dangerouslySetInnerHTML={{ __html: r.html }} />
+							))}
+					</section>
+				);
+			})}
 		</div>
 	);
 }

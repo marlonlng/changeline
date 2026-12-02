@@ -176,7 +176,9 @@ test('diff viewer: Show Diff in the change popup of the editor selects that chan
 		const text = read('src/code.ts');
 		return text.includes('  export const value20 = 20;') && text.includes('value35 = 3500') && !text.includes('"Hi "');
 	}, 'code.ts with the two changes left by the previous test');
-	await waitFor(() => (api._test.services().context.globalState.get<{ whitespace?: string }>('changeline.diff.viewSettings')?.whitespace ?? 'none') === 'none', 'whitespace mode of the previous test saved');
+	await waitFor(() => (api._test.services().context.globalState.get<{ whitespace?: string }>('changeline.diff.viewSettings')?.whitespace ?? 'none') === 'none', 'whitespace mode of the previous test saved').catch((e) => {
+		throw new Error(`${(e as Error).message}: ${JSON.stringify(api._test.services().context.globalState.get('changeline.diff.viewSettings'))}`);
+	});
 	await repo().refresh();
 	await vscode.commands.executeCommand('changeline.lineStatus.showDiff', uri, [at(21), at(36)], 1);
 	const w = await webview('Diff: code.ts');
@@ -213,8 +215,45 @@ test('diff viewer: next / previous file with Alt+Right / Alt+Left', async () => 
 	assert.equal(Number(await index()), start, 'still on the same file');
 	await w.key('F7');
 	await waitFor(async () => Number(await index()) === start + 1, 'F7 again goes to the next file');
+
+	await w.click('button[title="All-in-One Diff"]');
+	await w.waitFor(`document.querySelectorAll('.aio .aio-file').length === ${files.length} && [...document.querySelectorAll('.aio-name')].some((e) => e.textContent === 'b.txt') && document.querySelectorAll('.aio .u-chunk').length >= 2`, 'All-in-One Diff lists every file with its changes');
+	await w.key('F7');
+	await w.key('F7');
+	await w.waitFor(`document.querySelectorAll('.aio .u-chunk.current').length === 1`, 'F7 moves through the changes of all files');
+	await w.eval(`[...document.querySelectorAll('.aio-head')].find((h) => h.querySelector('.aio-name').textContent === 'b.txt').click()`);
+	await w.waitFor(`[...document.querySelectorAll('.aio-file')].find((f) => f.querySelector('.aio-name').textContent === 'b.txt').querySelectorAll('.u-chunk').length === 0`, 'a file collapses');
+	await w.eval(`[...document.querySelectorAll('.aio-file')].find((f) => f.querySelector('.aio-name').textContent === 'a.txt').querySelector('button[title="Show in Diff Viewer"]').click()`);
+	await w.waitFor(`!document.querySelector('.aio') && !!document.querySelector('.diff-body')`, 'back to the diff of one file');
+	await waitFor(async () => (await shown())?.endsWith('a.txt'), 'the file chosen in the All-in-One Diff');
 	await closeAll();
 	await repo().restore(['a.txt', 'b.txt', 'src/code.ts']);
+});
+
+test('diff viewer: errors and warnings of the local file, F2 goes to the next problem', async () => {
+	await commitFile('diag.txt', 'one\ntwo\nthree\nfour\n', 'diag base');
+	fs.writeFileSync(path.join(ws, 'diag.txt'), 'one\nTWO\nthree\nfour\n');
+	const node = await changed('diag.txt');
+	const coll = vscode.languages.createDiagnosticCollection('e2e');
+	const uri = vscode.Uri.file(path.join(ws, 'diag.txt'));
+	coll.set(uri, [new vscode.Diagnostic(new vscode.Range(1, 0, 1, 3), 'Bad word', vscode.DiagnosticSeverity.Error)]);
+	try {
+		await vscode.commands.executeCommand('changeline.changes.open', node);
+		const w = await webview('Diff: diag.txt');
+		await w.waitFor(`document.querySelector('.ln[data-line="2"]')?.parentElement.classList.contains('diag-error') && document.querySelector('.ln[data-line="2"]').parentElement.title === 'Bad word'`, 'the error marked on the local side');
+		coll.set(uri, [new vscode.Diagnostic(new vscode.Range(1, 0, 1, 3), 'Bad word', vscode.DiagnosticSeverity.Error), new vscode.Diagnostic(new vscode.Range(3, 0, 3, 4), 'Odd line', vscode.DiagnosticSeverity.Warning)]);
+		await w.waitFor(`document.querySelector('.ln[data-line="4"]')?.parentElement.classList.contains('diag-warning') && document.querySelector('.problems-btn')?.textContent.replace(/\\s+/g, '') === '11'`, 'new problems arrive while the diff is open');
+		await w.key('F2');
+		await w.waitFor(`document.querySelector('.nav-hint')?.textContent === 'Bad word'`, 'F2 goes to the first problem');
+		await w.key('F2');
+		await w.waitFor(`document.querySelector('.nav-hint')?.textContent === 'Odd line'`, 'F2 again goes to the next problem');
+		await w.key('F2', { shift: true });
+		await w.waitFor(`document.querySelector('.nav-hint')?.textContent === 'Bad word'`, 'Shift+F2 goes back');
+	} finally {
+		coll.dispose();
+		await closeAll();
+		await repo().restore(['diag.txt']);
+	}
 });
 
 test('diff viewer: edit the local side in place, the diff follows and the file is saved', async () => {
@@ -487,6 +526,13 @@ test('log: graph, labels, details, merge parents, text filter, highlight, collap
 
 	await v.clickText('.commit-row .subject .text', "Merge branch 'theirs-br'");
 	await v.waitFor(`!!document.querySelector('.details-pane select.parent-select')`, 'parent selection for the merge commit');
+	const mergeHash = (await repo().run(['log', '--all', '-1', '--format=%H', '--grep', "Merge branch 'theirs-br'"])).stdout.trim();
+	const combined = (await repo().run(['diff-tree', '--cc', '--name-only', '-r', '--no-commit-id', mergeHash])).stdout.split('\n').filter(Boolean).length;
+	assert.equal(await v.eval(`document.querySelector('.details-pane select.parent-select').value`), '-1', 'merge changes compared to all parents by default');
+	await v.waitFor(`document.querySelector('.details-title')?.textContent === '${combined === 1 ? '1 file changed' : `${combined} files changed`}'`, 'the files of the combined diff', 10000, `document.querySelector('.details-title')?.textContent`);
+	await v.select('.details-pane select.parent-select', '-2');
+	await v.waitFor(`document.querySelectorAll('.details-pane .parent-group').length === 2 && document.querySelector('.parent-group-head').textContent.includes('Changes to')`, 'Changes to All Parents: a group per parent');
+	await v.select('.details-pane select.parent-select', '0');
 	await v.waitFor(`document.querySelector('.details-title')?.textContent === '3 files changed'`, 'changes relative to the first parent', 10000, `document.querySelector('.details-title')?.textContent`);
 	await v.select('.details-pane select.parent-select', '1');
 	await v.waitFor(`document.querySelector('.details-title')?.textContent === '1 file changed'`, 'changes relative to the second parent', 10000, `document.querySelector('.details-title')?.textContent`);
@@ -947,6 +993,13 @@ test('push dialog: commits to push, new branch marker, push to a remote', async 
 	v = await webview(/^Push Commits/);
 	await v.waitFor(`!!document.querySelector('.new-badge') && document.querySelectorAll('.commit').length === 2`, 'new branch marker');
 	assert.deepEqual(await v.eval(`[...document.querySelectorAll('.commit .other-author')].map((e) => e.textContent.trim())`), ['Other Author *'], 'commits by other authors are marked');
+	await v.click('.target-head .branch');
+	await v.waitFor(`document.querySelector('.range-head')?.textContent.trim() === 'All changes of 2 commits' && document.querySelector('.right').textContent.includes('push2.txt')`, 'the branch line shows the files of all commits');
+	await v.click('.commit');
+	await v.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'q', ctrlKey: true, bubbles: true }))`);
+	await v.waitFor(`document.querySelector('.details-popup')?.textContent.includes('other@example.com')`, 'Ctrl+Q shows the details of the commit');
+	await v.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+	await v.waitFor(`!document.querySelector('.details-popup') && !!document.querySelector('.target-head')`, 'Escape closes the details, not the dialog');
 	await v.click('.target-link');
 	await v.waitFor(`[...document.querySelectorAll('.target-editor datalist option')].some((o) => o.value === 'main')`, 'existing remote branches offered for the target');
 	await v.eval(`document.querySelector('.target-editor input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);

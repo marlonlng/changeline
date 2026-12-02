@@ -1428,7 +1428,6 @@
 	"GitHub and GitLab Accounts": "GitHub- und GitLab-Konten",
 	"Log In with Token": "Mit Token anmelden",
 	"Server": "Server",
-	"Personal access token for {0}": "Persönliches Zugriffstoken für {0}",
 	"Logged in to {0} as {1}.": "Bei {0} als {1} angemeldet.",
 	"Log in failed": "Anmeldung fehlgeschlagen",
 	"GitHub server": "GitHub-Server",
@@ -1521,5 +1520,18 @@
 	"The setup script failed with exit code {0}. The worktree was kept.": "Das Setup-Skript ist mit Exit-Code {0} fehlgeschlagen. Der Worktree bleibt erhalten.",
 	"Choose Worktree to Open": "Zu öffnenden Worktree wählen",
 	"'{0}' is checked out in {1} worktrees": "'{0}' ist in {1} Worktrees ausgecheckt",
-	"$(folder-opened) Open Worktree": "$(folder-opened) Worktree öffnen"
+	"$(folder-opened) Open Worktree": "$(folder-opened) Worktree öffnen",
+	"All changes of {0} commit": "Alle Änderungen von {0} Commit",
+	"All changes of {0} commits": "Alle Änderungen von {0} Commits",
+	"Committed by {0} <{1}> · {2}": "Committet von {0} <{1}> · {2}",
+	"The remote has commits that are not fetched yet": "Auf dem Remote liegen noch nicht geholte Commits",
+	"$(github) Log In via GitHub...": "$(github) Über GitHub anmelden…",
+	"Generate...": "Erzeugen…",
+	"Personal access token for {0} with the scopes {1}": "Personal Access Token für {0} mit den Scopes {1}",
+	"All-in-One Diff": "All-in-One-Diff",
+	"Show in Diff Viewer": "Im Diff-Viewer anzeigen",
+	"Merge changes (compared to all parents)": "Merge-Änderungen (gegenüber allen Eltern-Commits)",
+	"Changes to All Parents": "Änderungen zu allen Eltern-Commits",
+	"Changes to {0}": "Änderungen zu {0}",
+	"Next Problem (F2), Previous Problem (Shift+F2)": "Nächstes Problem (F2), vorheriges Problem (Umschalt+F2)"
 }

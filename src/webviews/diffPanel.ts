@@ -29,6 +29,7 @@ export interface DiffViewSettings {
 	context: number;
 	goToNextFile: boolean;
 	indentGuides: boolean;
+	allInOne: boolean;
 }
 
 export async function readSide(repo: Repository, side: DiffSide): Promise<Buffer | undefined> {
@@ -118,6 +119,13 @@ export class DiffPanel extends WebviewPanelBase {
 				}
 			}),
 			s.changelists.onDidChange(() => this.scheduleReload()),
+			vscode.languages.onDidChangeDiagnostics((e) => {
+				const t = this.target;
+				const abs = t.right.kind === 'working' ? t.repo.absolutePath(t.right.path) : undefined;
+				if (abs && e.uris.some((u) => u.scheme === 'file' && samePath(u.fsPath, abs))) {
+					this.rpc.emit('problems', this.problems());
+				}
+			}),
 			vscode.workspace.onDidChangeTextDocument((e) => {
 				const t = this.target;
 				if (t.right.kind === 'working' && e.document.uri.scheme === 'file' && samePath(e.document.uri.fsPath, t.repo.absolutePath(t.right.path))) {
@@ -172,6 +180,7 @@ export class DiffPanel extends WebviewPanelBase {
 			context: config('diff.contextLines', 4),
 			goToNextFile: stored.goToNextFile ?? true,
 			indentGuides: stored.indentGuides ?? false,
+			allInOne: stored.allInOne ?? false,
 		};
 	}
 
@@ -239,7 +248,46 @@ export class DiffPanel extends WebviewPanelBase {
 			review: t.review ? { title: t.review.title, comments: t.review.comments, pending: t.review.pending() } : undefined,
 			commit: commit && { hash: commit.hash, subject: commit.subject, body: commit.body, author: commit.author, authorEmail: commit.authorEmail, authorDate: commit.authorDate, issueRules: rules },
 			focus,
+			problems: this.problems(),
 		};
+	}
+
+	/** Errors and warnings of the local file, shown on the local side like JetBrains highlights them in the diff editor. */
+	private problems(): { line: number; endLine: number; severity: 'error' | 'warning'; message: string }[] | undefined {
+		const t = this.target;
+		if (t.right.kind !== 'working') {
+			return undefined;
+		}
+		return vscode.languages
+			.getDiagnostics(vscode.Uri.file(t.repo.absolutePath(t.right.path)))
+			.filter((d) => d.severity === vscode.DiagnosticSeverity.Error || d.severity === vscode.DiagnosticSeverity.Warning)
+			.map((d) => ({
+				line: d.range.start.line + 1,
+				endLine: d.range.end.line + 1,
+				severity: d.severity === vscode.DiagnosticSeverity.Error ? ('error' as const) : ('warning' as const),
+				message: d.source ? `${d.message} (${d.source})` : d.message,
+			}));
+	}
+
+	/** All files of the diff for JetBrains' All-in-One Diff: both sides of each file, one under the other. */
+	private async allFiles() {
+		return Promise.all(
+			this.ctx.targets.slice(0, 300).map(async (t) => {
+				const [l, r] = await Promise.all([readSide(t.repo, t.left), readSide(t.repo, t.right)]);
+				const binary = (!!l && isBinary(l)) || (!!r && isBinary(r));
+				const tooLarge = (l?.length ?? 0) > MAX_SIZE || (r?.length ?? 0) > MAX_SIZE;
+				return {
+					path: t.path,
+					status: t.status,
+					left: binary || tooLarge ? null : l?.toString('utf8') ?? null,
+					right: binary || tooLarge ? null : r?.toString('utf8') ?? null,
+					leftMissing: !l,
+					rightMissing: !r,
+					binary,
+					tooLarge,
+				};
+			}),
+		);
 	}
 
 	/** Recomputes chunks on the current content with the webview's options. */
@@ -256,6 +304,7 @@ export class DiffPanel extends WebviewPanelBase {
 	protected handlers(): RpcHandlers {
 		return {
 			ready: () => this.data(),
+			allFiles: () => this.allFiles(),
 			navigate: async (p: { index: number }) => {
 				if (p.index >= 0 && p.index < this.ctx.targets.length) {
 					this.ctx = { ...this.ctx, index: p.index };

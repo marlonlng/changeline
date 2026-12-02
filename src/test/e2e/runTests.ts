@@ -55,7 +55,7 @@ async function runSuite(suite: string): Promise<void> {
 			extensionDevelopmentPath: root,
 			extensionTestsPath: path.join(__dirname, suite),
 			launchArgs: [workspace, `--user-data-dir=${userData}`, '--disable-extensions', '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', `--remote-debugging-port=${cdpPort}`, ...noThrottling, ...(suiteArgs[suite] ?? [])],
-			extensionTestsEnv: { CHANGELINE_E2E_WORKSPACE: workspace, CHANGELINE_CDP_PORT: String(cdpPort), ...gitEnv },
+			extensionTestsEnv: { CHANGELINE_E2E_WORKSPACE: workspace, CHANGELINE_CDP_PORT: String(cdpPort), ...(process.env['CHANGELINE_E2E_ONLY'] ? { CHANGELINE_E2E_ONLY: process.env['CHANGELINE_E2E_ONLY'] } : {}), ...gitEnv },
 		});
 	} finally {
 		fs.rmSync(workspace, { recursive: true, force: true });

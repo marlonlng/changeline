@@ -27,7 +27,8 @@ export async function waitFor<T>(fn: () => T | undefined | false | Promise<T | u
 
 export async function runAll(): Promise<void> {
 	let failed = 0;
-	for (const t of tests) {
+	const only = process.env['CHANGELINE_E2E_ONLY'] ? new RegExp(process.env['CHANGELINE_E2E_ONLY']) : undefined;
+	for (const t of tests.filter((x) => !only || only.test(x.name))) {
 		const start = Date.now();
 		try {
 			await Promise.race([t.fn(), new Promise((_, reject) => setTimeout(() => reject(new Error('timed out after 90 s')), 90000))]);
@@ -37,7 +38,7 @@ export async function runAll(): Promise<void> {
 			console.log(`  ✖ ${t.name}\n    ${(e as Error).stack ?? e}`);
 		}
 	}
-	console.log(`\n${tests.length - failed} passed, ${failed} failed`);
+	console.log(`\n${tests.filter((x) => !only || only.test(x.name)).length - failed} passed, ${failed} failed`);
 	if (failed) {
 		throw new Error(`${failed} e2e test(s) failed`);
 	}

@@ -2971,6 +2971,46 @@ test('branch delete: an unmerged branch is deleted right away, View Commits and 
 	}
 });
 
+test('accounts: Generate opens the token page with the scopes of the integration', async () => {
+	const { generateTokenUrl } = await import('../../hosting/accounts');
+	assert.equal(generateTokenUrl('github', 'github.com'), 'https://github.com/settings/tokens/new?scopes=repo,workflow,gist,read:org&description=Changeline');
+	assert.equal(generateTokenUrl('github', 'git.example.com'), 'https://git.example.com/settings/tokens/new?scopes=repo,workflow,gist,read:org&description=Changeline');
+	assert.equal(generateTokenUrl('gitlab', 'gitlab.com'), 'https://gitlab.com/-/user_settings/personal_access_tokens?name=Changeline&scopes=api,read_user');
+});
+
+test('status bar: incoming arrow when the remote has commits that are not fetched', async () => {
+	const repo = mainRepo();
+	const os = await import('os');
+	const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-in-'));
+	const other = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-in-clone-'));
+	const original = repo.state.branch!;
+	await repo.run(['init', '--bare', '-q', bare]);
+	await repo.addRemote('inremote', bare);
+	try {
+		await repo.run(['push', '-q', 'inremote', `HEAD:refs/heads/${original}`]);
+		await repo.run(['fetch', '-q', 'inremote']);
+		await repo.run(['branch', '--set-upstream-to', `inremote/${original}`, original]);
+		await repo.refresh();
+		await api._test.services().git.exec(other, ['clone', '-q', '-b', original, bare, '.']);
+		await api._test.services().git.exec(other, ['-c', 'user.name=x', '-c', 'user.email=x@example.com', 'commit', '-q', '--allow-empty', '-m', 'remote only']);
+		await api._test.services().git.exec(other, ['push', '-q', 'origin', original]);
+		await setting('update.checkIncoming', true);
+		const bar = api._test.statusBar;
+		await bar.checkIncoming();
+		await waitFor(() => / ↓$/.test(bar.text), `incoming arrow in "${bar.text}"`);
+		await repo.run(['fetch', '-q', 'inremote']);
+		await repo.refresh();
+		await waitFor(() => / ↓1$/.test(bar.text), `fetched: the count of incoming commits in "${bar.text}"`);
+	} finally {
+		await setting('update.checkIncoming', undefined);
+		await repo.run(['branch', '--unset-upstream', original]).catch(() => undefined);
+		await repo.removeRemote('inremote').catch(() => undefined);
+		await repo.refresh();
+		fs.rmSync(bare, { recursive: true, force: true });
+		fs.rmSync(other, { recursive: true, force: true });
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

@@ -361,8 +361,16 @@ export class LogController implements vscode.Disposable {
 				}
 				const commits = await Promise.all(p.hashes.slice(0, 50).map((h) => repo.getCommit(h)));
 				let files: FileChange[];
-				if (commits.length === 1) {
-					files = await repo.getCommitFiles(commits[0].hash, commits[0].parents, p.parentIndex ?? 0);
+				let groups: { parent: string; files: (FileChange & { parent: number })[] }[] | undefined;
+				const c = commits[0];
+				const parentIndex = p.parentIndex ?? -1;
+				if (commits.length === 1 && c.parents.length > 1 && parentIndex === -1) {
+					files = await repo.getMergeFiles(c.hash);
+				} else if (commits.length === 1 && c.parents.length > 1 && parentIndex === -2) {
+					groups = await Promise.all(c.parents.map(async (parent, i) => ({ parent, files: (await repo.getCommitFiles(c.hash, c.parents, i)).map((f) => ({ ...f, parent: i })) })));
+					files = groups.flatMap((g) => g.files);
+				} else if (commits.length === 1) {
+					files = await repo.getCommitFiles(c.hash, c.parents, Math.max(0, parentIndex));
 				} else {
 					const oldest = commits[commits.length - 1];
 					const newest = commits[0];
@@ -370,7 +378,7 @@ export class LogController implements vscode.Disposable {
 						? await repo.diffFiles(oldest.parents[0], newest.hash)
 						: await repo.getCommitFiles(newest.hash, []);
 				}
-				return { commits, files, root: repo.root };
+				return { commits, files, groups, root: repo.root };
 			},
 			verify: async (p: { hash: string; root?: string }) => {
 				const repo = this.repoFor(p.root);
@@ -439,7 +447,7 @@ export class LogController implements vscode.Disposable {
 				const commits = await Promise.all(p.hashes.map((h) => repo.getCommit(h)));
 				const index = Math.max(0, p.files.findIndex((f) => f.path === p.path));
 				if (commits.length === 1) {
-					await openDiff({ targets: p.files.map((f) => commitFileTarget(repo, commits[0], f, p.parentIndex ?? 0)), index });
+					await openDiff({ targets: p.files.map((f) => commitFileTarget(repo, commits[0], f, Math.max(0, p.parentIndex ?? 0))), index });
 				} else {
 					const oldest = commits[commits.length - 1];
 					const base = oldest.parents[0] ?? '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
@@ -466,7 +474,7 @@ export class LogController implements vscode.Disposable {
 				}
 				const commits = await Promise.all(p.hashes.map((h) => repo.getCommit(h)));
 				const newest = commits[0];
-				const base = commits.length === 1 ? newest.parents[Math.min(p.parentIndex ?? 0, Math.max(0, newest.parents.length - 1))] : commits[commits.length - 1].parents[0];
+				const base = commits.length === 1 ? newest.parents[Math.min(Math.max(0, p.parentIndex ?? 0), Math.max(0, newest.parents.length - 1))] : commits[commits.length - 1].parents[0];
 				const [left, right] = await Promise.all([
 					base && p.status !== 'A' ? repo.getContentOrEmpty(base, p.origPath ?? p.path) : undefined,
 					p.status !== 'D' ? repo.getContentOrEmpty(newest.hash, p.path) : undefined,

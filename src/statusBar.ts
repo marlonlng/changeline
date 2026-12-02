@@ -7,6 +7,9 @@ export class StatusBar implements vscode.Disposable {
 	private operation: vscode.StatusBarItem;
 	private disposables: vscode.Disposable[] = [];
 	private fetchTimer?: NodeJS.Timeout;
+	private incomingTimer?: NodeJS.Timeout;
+	/** Head of the tracked branch on the remote, from `git ls-remote`, per repository. */
+	private readonly remoteHeads = new Map<string, { branch: string; hash: string }>();
 
 	constructor() {
 		this.branch = vscode.window.createStatusBarItem('changeline.branch', vscode.StatusBarAlignment.Left, 1000);
@@ -21,6 +24,7 @@ export class StatusBar implements vscode.Disposable {
 			this.branch,
 			this.operation,
 			s.repos.onDidChangeState(() => this.update()),
+			s.repos.onDidChangeRefs(() => this.update()),
 			s.repos.onDidChangeRepositories(() => this.update()),
 			vscode.window.onDidChangeActiveTextEditor(() => this.update()),
 			vscode.workspace.onDidChangeConfiguration((e) => {
@@ -28,10 +32,57 @@ export class StatusBar implements vscode.Disposable {
 					this.update();
 					this.scheduleFetch();
 				}
+				if (e.affectsConfiguration('changeline.update.checkIncoming')) {
+					this.scheduleIncomingCheck();
+				}
 			}),
 		);
 		this.update();
 		this.scheduleFetch();
+		this.scheduleIncomingCheck();
+	}
+
+	/** JetBrains' Check remote for incoming changes: every ten minutes `git ls-remote` tells whether the remote has new commits. */
+	private scheduleIncomingCheck(): void {
+		if (this.incomingTimer) {
+			clearInterval(this.incomingTimer);
+			this.incomingTimer = undefined;
+		}
+		this.remoteHeads.clear();
+		if (config('update.checkIncoming', false)) {
+			void this.checkIncoming();
+			this.incomingTimer = setInterval(() => void this.checkIncoming(), 10 * 60_000);
+		}
+		this.update();
+	}
+
+	/** Asks the remotes of the tracked branches for their heads. */
+	async checkIncoming(): Promise<void> {
+		for (const r of services().repos.repositories) {
+			const upstream = r.state.upstream;
+			const tracking = upstream ? r.refs.find((x) => x.type === 'remote' && x.shortName === upstream) : undefined;
+			if (!upstream || !tracking?.remote) {
+				this.remoteHeads.delete(r.root);
+				continue;
+			}
+			const heads = await Promise.race([r.remoteHeads(tracking.remote).catch(() => undefined), new Promise<undefined>((res) => setTimeout(() => res(undefined), 15_000))]);
+			const hash = heads?.get(upstream.slice(tracking.remote.length + 1));
+			if (hash) {
+				this.remoteHeads.set(r.root, { branch: upstream, hash });
+			}
+		}
+		this.update();
+	}
+
+	/** Whether the remote has commits of the tracked branch that are not fetched yet. */
+	private hasUnfetched(root: string): boolean {
+		const r = services().repos.repositories.find((x) => x.root === root);
+		const known = this.remoteHeads.get(root);
+		if (!r || !known || !config('update.checkIncoming', false) || r.state.upstream !== known.branch) {
+			return false;
+		}
+		const tracking = r.refs.find((x) => x.type === 'remote' && x.shortName === known.branch);
+		return !!tracking && tracking.hash !== known.hash && !r.refs.some((x) => x.hash === known.hash);
 	}
 
 	private scheduleFetch(): void {
@@ -70,8 +121,11 @@ export class StatusBar implements vscode.Disposable {
 		const synchronous = all.length > 1 && config('branches.syncControl', true) && all.every((r) => r.state.branch === st.branch);
 		const prefix = all.length > 1 && !synchronous ? `${repo.name}: ` : '';
 		let track = '';
+		const unfetched = this.hasUnfetched(repo.root);
 		if (st.behind) {
 			track += ` ↓${st.behind}`;
+		} else if (unfetched) {
+			track += ' ↓';
 		}
 		if (st.ahead) {
 			track += ` ↑${st.ahead}`;
@@ -88,6 +142,9 @@ export class StatusBar implements vscode.Disposable {
 			);
 		} else if (st.branch) {
 			tip.appendMarkdown(vscode.l10n.t('No tracked branch') + '  \n');
+		}
+		if (unfetched) {
+			tip.appendMarkdown(vscode.l10n.t('The remote has commits that are not fetched yet') + '  \n');
 		}
 		tip.appendMarkdown('\n' + vscode.l10n.t('Click to open the Git Branches popup'));
 		this.branch.tooltip = tip;
@@ -113,9 +170,17 @@ export class StatusBar implements vscode.Disposable {
 		}
 	}
 
+	/** Text of the branch item, for tests. */
+	get text(): string {
+		return this.branch.text;
+	}
+
 	dispose(): void {
 		if (this.fetchTimer) {
 			clearInterval(this.fetchTimer);
+		}
+		if (this.incomingTimer) {
+			clearInterval(this.incomingTimer);
 		}
 		this.disposables.forEach((d) => d.dispose());
 	}

@@ -47,7 +47,9 @@ export interface InitData extends RefsPayload {
 
 export interface Details {
 	commits: (CommitInfo & { body: string })[];
-	files: FileChange[];
+	files: (FileChange & { parent?: number })[];
+	/** Changes to All Parents of a merge commit: the files per parent. */
+	groups?: { parent: string; files: (FileChange & { parent: number })[] }[];
 	root?: string;
 }
 

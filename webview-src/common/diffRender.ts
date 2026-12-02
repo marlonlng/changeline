@@ -113,6 +113,14 @@ export interface Settings {
 	context: number;
 	goToNextFile?: boolean;
 	indentGuides?: boolean;
+	allInOne?: boolean;
+}
+
+export interface Problem {
+	line: number;
+	endLine: number;
+	severity: 'error' | 'warning';
+	message: string;
 }
 
 export interface DiffData {
@@ -143,6 +151,8 @@ export interface DiffData {
 	/** The right side is the local file and can be edited in the viewer, like in JetBrains IDEs. */
 	editable?: boolean;
 	focus?: { change: LineChange; id: number };
+	/** Errors and warnings of the local file (right side). */
+	problems?: Problem[];
 	commit?: { hash: string; subject: string; body: string; author: string; authorEmail: string; authorDate: number; issueRules: IssueRule[] };
 }
 

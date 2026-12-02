@@ -314,6 +314,22 @@ export function parseNameStatus(out: string): FileChange[] {
 	return files;
 }
 
+/** Files of `git diff-tree --cc --name-status -z`: one status letter per parent, the merge changes compared to all parents. */
+export function parseCombinedNameStatus(out: string): FileChange[] {
+	const tokens = out.split('\0').map((t) => t.replace(/^[\r\n]+/, ''));
+	const files: FileChange[] = [];
+	for (let i = 0; i + 1 < tokens.length; i += 2) {
+		const code = tokens[i];
+		const path = tokens[i + 1];
+		if (!/^[MADRCTUX]{2,}$/.test(code) || !path) {
+			continue;
+		}
+		const all = (c: string) => [...code].every((x) => x === c);
+		files.push({ path, status: all('A') ? 'A' : all('D') ? 'D' : 'M' });
+	}
+	return files;
+}
+
 export const REF_FORMAT = ['%(refname)', '%(objectname)', '%(*objectname)', '%(upstream)', '%(upstream:track,nobracket)', '%(HEAD)', '%(creatordate:unix)', '%(symref)'].join('%00');
 
 export function parseRefs(out: string): RefInfo[] {

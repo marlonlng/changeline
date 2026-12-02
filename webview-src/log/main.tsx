@@ -132,7 +132,7 @@ function App() {
 	const [error, setError] = useState<string | undefined>();
 	const [selected, setSelected] = useState<string[]>([]);
 	const [details, setDetails] = useState<Details | undefined>();
-	const [parentIndex, setParentIndex] = useState(0);
+	const [parentIndex, setParentIndex] = useState(-1);
 	const [detailsLoading, setDetailsLoading] = useState(false);
 	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
 	const saved = getState<ViewOptions>();
@@ -363,7 +363,7 @@ function App() {
 			return;
 		}
 		setDetailsLoading(true);
-		setParentIndex(0);
+		setParentIndex(-1);
 		detailsTimer.current = window.setTimeout(async () => {
 			try {
 				const d = await call<Details>('details', { hashes: sel.map((c) => c.hash), root: sel[0].root });
@@ -383,7 +383,7 @@ function App() {
 		}
 		let stale = false;
 		setPreviewLoading(true);
-		call<PreviewData | undefined>('fileDiff', { hashes: details.commits.map((c) => c.hash), path: previewFile.path, origPath: previewFile.origPath, status: previewFile.status, parentIndex, root: details.root })
+		call<PreviewData | undefined>('fileDiff', { hashes: details.commits.map((c) => c.hash), path: previewFile.path, origPath: previewFile.origPath, status: previewFile.status, parentIndex: (previewFile as { parent?: number }).parent ?? parentIndex, root: details.root })
 			.then((d) => !stale && setPreview(d), () => !stale && setPreview(undefined))
 			.finally(() => !stale && setPreviewLoading(false));
 		return () => {

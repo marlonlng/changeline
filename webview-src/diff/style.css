@@ -606,7 +606,9 @@ body.vscode-high-contrast-light {
 }
 
 
-.diff-body .thread.flash {
+.diff-body .thread.flash,
+.diff-body .line.flash,
+.diff-body .u-line.flash {
 	outline: 2px solid var(--vscode-focusBorder);
 }
 
@@ -681,4 +683,77 @@ body.vscode-high-contrast-light {
 	background-image: repeating-linear-gradient(to right, var(--vscode-editorIndentGuide-background1, var(--vscode-editorIndentGuide-background, rgba(128, 128, 128, 0.35))) 0 1px, transparent 1px var(--unit, 4ch));
 	background-size: var(--ind) 100%;
 	background-repeat: no-repeat;
+}
+
+.aio {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+}
+
+.aio-file {
+	border-bottom: 1px solid var(--jg-border);
+}
+
+.aio-head {
+	position: sticky;
+	top: 0;
+	z-index: 3;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 8px;
+	cursor: pointer;
+	background: var(--vscode-sideBarSectionHeader-background, var(--vscode-editor-background));
+	border-bottom: 1px solid var(--jg-border);
+}
+
+.aio-name {
+	font-weight: 600;
+}
+
+.aio-note {
+	padding: 6px 30px;
+}
+
+.aio .diff-body {
+	overflow-x: auto;
+}
+
+.aio .diff-body .content {
+	padding-bottom: 0;
+}
+
+.diff-body .diag-error .code {
+	text-decoration: underline wavy var(--vscode-editorError-foreground);
+	text-decoration-skip-ink: none;
+	text-underline-offset: 3px;
+}
+
+.diff-body .diag-warning .code {
+	text-decoration: underline wavy var(--vscode-editorWarning-foreground);
+	text-decoration-skip-ink: none;
+	text-underline-offset: 3px;
+}
+
+.diff-body .diag-error .ln {
+	box-shadow: inset 2px 0 0 var(--vscode-editorError-foreground);
+}
+
+.diff-body .diag-warning .ln {
+	box-shadow: inset 2px 0 0 var(--vscode-editorWarning-foreground);
+}
+
+.problems-btn {
+	display: inline-flex;
+	gap: 8px;
+	padding: 0 6px;
+}
+
+.diag-count.error {
+	color: var(--vscode-editorError-foreground);
+}
+
+.diag-count.warning {
+	color: var(--vscode-editorWarning-foreground);
 }

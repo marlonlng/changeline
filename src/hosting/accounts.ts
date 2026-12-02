@@ -9,18 +9,18 @@ export async function manageAccounts(): Promise<void> {
 		const remove = { iconPath: new vscode.ThemeIcon('trash'), tooltip: vscode.l10n.t('Remove Account') };
 		const makeDefault = { iconPath: new vscode.ThemeIcon('star-empty'), tooltip: vscode.l10n.t('Set as Default for this project') };
 		const label = (a: Account) => `${a.kind === 'gitlab' ? '$(gitlab)' : '$(github)'} ${a.login}`;
-		const items: (vscode.QuickPickItem & { account?: Account; add?: boolean })[] = list.map((a) => {
+		const items: (vscode.QuickPickItem & { account?: Account; add?: boolean; viaGitHub?: boolean })[] = list.map((a) => {
 			const isDefault = defaultAccount(a.kind, a.host)?.login === a.login;
 			return { label: label(a), description: a.host, detail: isDefault ? vscode.l10n.t('Default account for {0} in this project', a.host) : undefined, account: a, buttons: isDefault ? [remove] : [makeDefault, remove] };
 		});
-		items.push({ label: vscode.l10n.t('$(add) Log In with Token...'), add: true });
+		items.push({ label: vscode.l10n.t('$(github) Log In via GitHub...'), viaGitHub: true }, { label: vscode.l10n.t('$(add) Log In with Token...'), add: true });
 		const qp = vscode.window.createQuickPick<(typeof items)[number]>();
 		qp.title = vscode.l10n.t('GitHub and GitLab Accounts');
 		qp.items = items;
-		const action = await new Promise<{ type: 'add' | 'remove' | 'default'; account?: Account } | undefined>((resolve) => {
+		const action = await new Promise<{ type: 'add' | 'github' | 'remove' | 'default'; account?: Account } | undefined>((resolve) => {
 			qp.onDidAccept(() => {
 				const it = qp.selectedItems[0];
-				resolve(it?.add ? { type: 'add' } : it?.account ? { type: 'default', account: it.account } : undefined);
+				resolve(it?.add ? { type: 'add' } : it?.viaGitHub ? { type: 'github' } : it?.account ? { type: 'default', account: it.account } : undefined);
 				qp.hide();
 			});
 			qp.onDidTriggerItemButton((e) => {
@@ -40,6 +40,8 @@ export async function manageAccounts(): Promise<void> {
 			await setDefaultAccount(action.account);
 		} else if (action.type === 'add') {
 			await logInWithToken();
+		} else if (action.type === 'github') {
+			await logInViaGitHub();
 		}
 	}
 }
@@ -60,7 +62,7 @@ async function logInWithToken(): Promise<void> {
 	if (!host) {
 		return;
 	}
-	const token = await vscode.window.showInputBox({ title: vscode.l10n.t('Log In with Token'), prompt: vscode.l10n.t('Personal access token for {0}', host), password: true, ignoreFocusOut: true });
+	const token = await askToken(choice.service, host);
 	if (!token?.trim()) {
 		return;
 	}
@@ -69,5 +71,57 @@ async function logInWithToken(): Promise<void> {
 		void vscode.window.showInformationMessage(vscode.l10n.t('Logged in to {0} as {1}.', host, account.login));
 	} catch (e) {
 		await showError(e, vscode.l10n.t('Log in failed'));
+	}
+}
+
+/** Scopes JetBrains asks for: GitHub repo, workflow, gist and read:org; GitLab api and read_user. */
+export function tokenScopes(service: 'github' | 'gitlab'): string[] {
+	return service === 'gitlab' ? ['api', 'read_user'] : ['repo', 'workflow', 'gist', 'read:org'];
+}
+
+/** The page that creates a token with these scopes (the Generate link of JetBrains' token dialog). */
+export function generateTokenUrl(service: 'github' | 'gitlab', host: string): string {
+	const scopes = tokenScopes(service).join(',');
+	return service === 'gitlab'
+		? `https://${host}/-/user_settings/personal_access_tokens?name=Changeline&scopes=${scopes}`
+		: `https://${host}/settings/tokens/new?scopes=${scopes}&description=Changeline`;
+}
+
+/** The token box with a Generate button that opens the token page of the server with the needed scopes. */
+async function askToken(service: 'github' | 'gitlab', host: string): Promise<string | undefined> {
+	const box = vscode.window.createInputBox();
+	const generate = { iconPath: new vscode.ThemeIcon('link-external'), tooltip: vscode.l10n.t('Generate...') };
+	box.title = vscode.l10n.t('Log In with Token');
+	box.prompt = vscode.l10n.t('Personal access token for {0} with the scopes {1}', host, tokenScopes(service).join(', '));
+	box.password = true;
+	box.ignoreFocusOut = true;
+	box.buttons = [generate];
+	return new Promise<string | undefined>((resolve) => {
+		box.onDidTriggerButton((b) => b === generate && void vscode.env.openExternal(vscode.Uri.parse(generateTokenUrl(service, host))));
+		box.onDidAccept(() => {
+			resolve(box.value);
+			box.hide();
+		});
+		box.onDidHide(() => {
+			resolve(undefined);
+			box.dispose();
+		});
+		box.show();
+	});
+}
+
+/**
+ * JetBrains' Log In via GitHub: the GitHub account of VS Code (browser sign-in) with the scopes the integration needs;
+ * VS Code lets the user pick another GitHub account, so several github.com accounts can be added.
+ */
+export async function logInViaGitHub(): Promise<Account | undefined> {
+	try {
+		const session = await vscode.authentication.getSession('github', tokenScopes('github'), { createIfNone: true, clearSessionPreference: true });
+		const account = await addAccount('github', 'github.com', session.accessToken);
+		void vscode.window.showInformationMessage(vscode.l10n.t('Logged in to {0} as {1}.', 'github.com', account.login));
+		return account;
+	} catch (e) {
+		await showError(e, vscode.l10n.t('Log in failed'));
+		return undefined;
 	}
 }

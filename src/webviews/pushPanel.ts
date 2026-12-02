@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { commitFileTarget, openDiff } from '../diff';
+import { commitFileTarget, openDiff, revisionTarget } from '../diff';
 import type { PushParams, Repository } from '../git/repository';
 import { services } from '../services';
 import type { CommitInfo } from '../shared/types';
@@ -145,6 +145,13 @@ export class PushPanel extends WebviewPanelBase {
 				const files = await repo.getCommitFiles(c.hash, c.parents);
 				await openDiff({ targets: files.map((f) => commitFileTarget(repo, c, f)), index: Math.max(0, files.findIndex((f) => f.path === p.path)) });
 			},
+			targetFiles: async (p: { root: string; from: string; to: string }) => this.repo(p.root).diffFiles(p.from, p.to),
+			targetDiff: async (p: { root: string; from: string; to: string; path: string }) => {
+				const repo = this.repo(p.root);
+				const files = await repo.diffFiles(p.from, p.to);
+				await openDiff({ targets: files.map((f) => revisionTarget(repo, p.from, p.to, f)), index: Math.max(0, files.findIndex((f) => f.path === p.path)) });
+			},
+			commitDetails: (p: { root: string; hash: string }) => this.repo(p.root).getCommit(p.hash),
 			defineRemote: async (p: { root: string }) => {
 				const repo = this.repo(p.root);
 				const existing = (await repo.getRemotes()).map((r) => r.name);
