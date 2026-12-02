@@ -116,7 +116,7 @@ export async function withSmartStash<T>(repo: Repository, label: string, run: ()
 			vscode.l10n.t('Your local changes would be overwritten by {0}.', label) +
 				(files.length ? `\n\n${files.slice(0, 15).join('\n')}${files.length > 15 ? '\n…' : ''}` : '') +
 				'\n\n' +
-				(config<'stash' | 'shelve'>('saveChanges', 'stash') === 'shelve' ? vscode.l10n.t('{0} shelves them, runs the operation and restores them afterwards.', smart) : vscode.l10n.t('{0} stashes them, runs the operation and restores them afterwards.', smart)),
+				(config<'stash' | 'shelve'>('saveChanges', 'shelve') === 'shelve' ? vscode.l10n.t('{0} shelves them, runs the operation and restores them afterwards.', smart) : vscode.l10n.t('{0} stashes them, runs the operation and restores them afterwards.', smart)),
 			{ modal: true },
 			...buttons,
 		);
@@ -147,7 +147,7 @@ export interface SavedChanges {
 
 /** Puts local changes aside before an operation that needs a clean working tree, by JetBrains' "Save changes" policy (stash or shelve). */
 export async function saveLocalChanges(repo: Repository, label: string, opts: { includeUntracked?: boolean } = {}): Promise<SavedChanges | undefined> {
-	if (config<'stash' | 'shelve'>('saveChanges', 'stash') === 'shelve') {
+	if (config<'stash' | 'shelve'>('saveChanges', 'shelve') === 'shelve') {
 		const changes = repo.state.changes.map((change) => ({ repo, change }));
 		if (!changes.length) {
 			return undefined;

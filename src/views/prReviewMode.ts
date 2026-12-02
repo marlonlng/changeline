@@ -12,18 +12,26 @@ const SVG = (color: string, shape: 'bar' | 'triangle') =>
 		)}`,
 	);
 
+/** The gutter color of Review Mode: `changeline.reviewModeForeground` from the color customizations, else the default of the theme kind. */
+function gutterColor(): string {
+	const custom = vscode.workspace.getConfiguration('workbench').get<Record<string, unknown>>('colorCustomizations') ?? {};
+	const theme = vscode.workspace.getConfiguration('workbench').get<string>('colorTheme');
+	const scoped = theme ? (custom[`[${theme}]`] as Record<string, unknown> | undefined) : undefined;
+	const value = scoped?.['changeline.reviewModeForeground'] ?? custom['changeline.reviewModeForeground'];
+	if (typeof value === 'string' && /^#[0-9a-f]{3,8}$/i.test(value)) {
+		return value;
+	}
+	const kind = vscode.window.activeColorTheme.kind;
+	return kind === vscode.ColorThemeKind.Light || kind === vscode.ColorThemeKind.HighContrastLight ? '#B5479B' : '#D36EB5';
+}
+
 /**
  * JetBrains' Review Mode: while the branch of a pull or merge request is checked out, the editor marks the lines that
  * differ from the base of the request (pink gutter markers) and shows the original code on hover.
  */
 export class PrReviewMode implements vscode.Disposable {
-	private readonly changed = vscode.window.createTextEditorDecorationType({
-		gutterIconPath: SVG('#d36eb5', 'bar'),
-		gutterIconSize: 'contain',
-		overviewRulerColor: 'rgba(211, 110, 181, 0.8)',
-		overviewRulerLane: vscode.OverviewRulerLane.Left,
-	});
-	private readonly deleted = vscode.window.createTextEditorDecorationType({ gutterIconPath: SVG('#d36eb5', 'triangle'), gutterIconSize: 'contain' });
+	private changed!: vscode.TextEditorDecorationType;
+	private deleted!: vscode.TextEditorDecorationType;
 	private readonly status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 90);
 	private readonly subscriptions: vscode.Disposable[];
 	private readonly base = new Map<string, Promise<string>>();
@@ -33,7 +41,10 @@ export class PrReviewMode implements vscode.Disposable {
 
 	constructor() {
 		this.status.command = 'changeline.pr.toggleReviewMode';
+		this.createDecorations();
 		this.subscriptions = [
+			vscode.window.onDidChangeActiveColorTheme(() => this.recolor()),
+			vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('workbench.colorCustomizations') && this.recolor()),
 			vscode.window.onDidChangeVisibleTextEditors(() => this.schedule()),
 			vscode.workspace.onDidChangeTextDocument((e) => vscode.window.visibleTextEditors.some((ed) => ed.document === e.document) && this.schedule()),
 		];
@@ -143,6 +154,28 @@ export class PrReviewMode implements vscode.Disposable {
 		}
 		editor.setDecorations(this.changed, changed);
 		editor.setDecorations(this.deleted, deleted);
+	}
+
+	/**
+	 * The markers in the color `changeline.reviewModeForeground`: the overview ruler takes the theme color, the gutter
+	 * markers (images, which cannot take theme colors) the value of the color customizations or the default of the theme kind.
+	 */
+	private createDecorations(): void {
+		const color = gutterColor();
+		this.changed = vscode.window.createTextEditorDecorationType({
+			gutterIconPath: SVG(color, 'bar'),
+			gutterIconSize: 'contain',
+			overviewRulerColor: new vscode.ThemeColor('changeline.reviewModeForeground'),
+			overviewRulerLane: vscode.OverviewRulerLane.Left,
+		});
+		this.deleted = vscode.window.createTextEditorDecorationType({ gutterIconPath: SVG(color, 'triangle'), gutterIconSize: 'contain' });
+	}
+
+	private recolor(): void {
+		this.changed.dispose();
+		this.deleted.dispose();
+		this.createDecorations();
+		this.schedule();
 	}
 
 	dispose(): void {

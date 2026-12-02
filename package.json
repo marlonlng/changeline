@@ -3503,6 +3503,30 @@
 				"key": "ctrl+alt+u",
 				"mac": "cmd+alt+u",
 				"when": "focusedView == changeline.shelf"
+			},
+			{
+				"command": "editor.action.nextCommentThreadAction",
+				"key": "ctrl+alt+down",
+				"mac": "cmd+alt+down",
+				"when": "config.changeline.jetbrainsKeymap && editorTextFocus && changeline.reviewModeOn"
+			},
+			{
+				"command": "editor.action.previousCommentThreadAction",
+				"key": "ctrl+alt+up",
+				"mac": "cmd+alt+up",
+				"when": "config.changeline.jetbrainsKeymap && editorTextFocus && changeline.reviewModeOn"
+			},
+			{
+				"command": "workbench.action.editor.nextChange",
+				"key": "ctrl+alt+shift+down",
+				"mac": "ctrl+alt+shift+down",
+				"when": "config.changeline.jetbrainsKeymap && editorTextFocus"
+			},
+			{
+				"command": "workbench.action.editor.previousChange",
+				"key": "ctrl+alt+shift+up",
+				"mac": "ctrl+alt+shift+up",
+				"when": "config.changeline.jetbrainsKeymap && editorTextFocus"
 			}
 		],
 		"configuration": {
@@ -3883,7 +3907,7 @@
 				},
 				"changeline.saveChanges": {
 					"type": "string",
-					"default": "stash",
+					"default": "shelve",
 					"markdownDescription": "%config.saveChanges%",
 					"enum": [
 						"stash",
@@ -4078,6 +4102,12 @@
 						"%config.removeDeletedFiles.silently%",
 						"%config.removeDeletedFiles.never%"
 					]
+				},
+				"changeline.hosting.connectionTimeout": {
+					"type": "number",
+					"default": 5,
+					"markdownDescription": "%config.hosting.connectionTimeout%",
+					"minimum": 0
 				},
 				"changeline.github.cloneUsingSsh": {
 					"type": "boolean",
@@ -4349,6 +4379,16 @@
 					"light": "#7A7A7A",
 					"highContrast": "#9E9E9E",
 					"highContrastLight": "#7A7A7A"
+				}
+			},
+			{
+				"id": "changeline.reviewModeForeground",
+				"description": "%color.reviewModeForeground%",
+				"defaults": {
+					"dark": "#D36EB5",
+					"light": "#B5479B",
+					"highContrast": "#D36EB5",
+					"highContrastLight": "#B5479B"
 				}
 			}
 		]

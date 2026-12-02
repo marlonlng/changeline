@@ -295,6 +295,10 @@ export class GitHubProvider implements HostingProvider {
 		});
 	}
 
+	async rerequestReview(n: number, logins: string[]): Promise<void> {
+		await this.call(`${this.base}/pulls/${n}/requested_reviewers`, 'POST', { reviewers: logins });
+	}
+
 	async update(n: number, patch: PrUpdate): Promise<void> {
 		if (patch.title !== undefined || patch.body !== undefined) {
 			await this.call(`${this.base}/pulls/${n}`, 'PATCH', { ...(patch.title !== undefined ? { title: patch.title } : {}), ...(patch.body !== undefined ? { body: patch.body } : {}) });

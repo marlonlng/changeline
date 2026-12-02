@@ -90,7 +90,7 @@ Always available:
 | F7 / ⇧F7 in diff and merge windows | Next / previous change |
 | ⌥← / ⌥→ in the diff window | Previous / next file |
 
-Enable `changeline.jetbrainsKeymap` for the JetBrains defaults: ⌘K commit, ⌥⌘K commit and push, ⇧⌘K push, ⌥⌘A add to VCS in the editor, ⌘T update project, ⌘D diff, ⌥⌘Z rollback, ⌘9 log, ⌘0 commit tool window, ⌃V VCS popup (macOS), Ctrl+Shift+\` branches. Note that ⌘K replaces VS Code's ⌘K chord prefix while this is on.
+Enable `changeline.jetbrainsKeymap` for the JetBrains defaults: ⌘K commit, ⌥⌘K commit and push, ⇧⌘K push, ⌥⌘A add to VCS in the editor, ⌘T update project, ⌘D diff, ⌥⌘Z rollback, ⌘9 log, ⌘0 commit tool window, ⌃V VCS popup (macOS), Ctrl+Shift+\` branches, ⌃⌥⇧↓/↑ next/previous change, ⌥⌘↓/↑ next/previous review comment while Review Mode is on. Note that ⌘K replaces VS Code's ⌘K chord prefix while this is on.
 
 ## Settings
 

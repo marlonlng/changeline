@@ -425,5 +425,7 @@
 	"command.pr.applySuggestion": "Vorschlag übernehmen",
 	"command.pr.commitSuggestion": "Vorschlag committen",
 	"command.searchCommits": "Commits durchsuchen...",
-	"config.log.indexing": "Die Historie der Repositories im Hintergrund indizieren (*Enable Git log indexing*): Der Log filtert nach Text, Benutzer und Datum ohne git und behält den Graph der passenden Commits, und „Commits durchsuchen“ durchsucht alle Nachrichten."
+	"config.log.indexing": "Die Historie der Repositories im Hintergrund indizieren (*Enable Git log indexing*): Der Log filtert nach Text, Benutzer und Datum ohne git und behält den Graph der passenden Commits, und „Commits durchsuchen“ durchsucht alle Nachrichten.",
+	"config.hosting.connectionTimeout": "Sekunden, die auf eine Antwort von GitHub und GitLab gewartet wird, bevor eine Anfrage fehlschlägt (*Connection timeout*). 0 wartet ohne Begrenzung.",
+	"color.reviewModeForeground": "Markierungen von Review Mode in Gutter und Übersichtslineal: Zeilen, die sich von der Basis des Pull oder Merge Requests unterscheiden."
 }

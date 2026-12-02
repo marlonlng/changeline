@@ -2493,8 +2493,12 @@ test('accounts, gist of several files, GitLab snippet and Share Project with an 
 		await vscode.commands.executeCommand('changeline.gitlab.createSnippet', dir, [dir]);
 		const snippet = requests.find((r) => r.url.endsWith('/api/v4/snippets'))!;
 		assert.ok(snippet, 'personal snippet created');
-		assert.deepEqual(snippet.body.files.map((f: { file_path: string }) => f.file_path).sort(), ['gistdir_one.txt', 'gistdir_sub_two.txt'], 'relative paths as names');
+		assert.deepEqual(snippet.body.files.map((f: { file_path: string }) => f.file_path).sort(), ['one.txt', 'sub/two.txt'], 'paths relative to the common parent');
 		assert.equal(await vscode.env.clipboard.readText(), 'https://gitlab.com/-/snippets/9');
+		api._test.setDialogResponder((spec) => (spec.title === 'Create Snippet' ? { button: 'ok', values: { title: 'Two', description: '', visibility: 'internal', paths: 'contentRoot', copy: false, open: false } } : undefined));
+		await vscode.commands.executeCommand('changeline.gitlab.createSnippet', dir, [dir]);
+		const second = requests.filter((r) => r.url.endsWith('/api/v4/snippets'))[1];
+		assert.deepEqual(second.body.files.map((f: { file_path: string }) => f.file_path).sort(), ['gistdir/one.txt', 'gistdir/sub/two.txt'], 'paths relative to the content root');
 
 
 		await api._test.services().git.exec(bare, ['init', '-q', '--bare']);
@@ -2768,6 +2772,70 @@ test('history of a protected branch cannot be rewritten', async () => {
 	} finally {
 		restore();
 		await repo.removeRemote('protremote').catch(() => undefined);
+		await repo.refresh();
+		fs.rmSync(bare, { recursive: true, force: true });
+	}
+});
+
+test('connection timeout, Pull dialog memory and the VCS operations popup', async () => {
+	const repo = mainRepo();
+	const os = await import('os');
+	const g = globalThis as any;
+	const realFetch = g.fetch;
+	g.fetch = (_url: string, init?: { signal?: AbortSignal }) =>
+		new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))));
+	await setting('hosting.connectionTimeout', 0.3);
+	try {
+		await assert.rejects(api._test.hosting.addAccount('gitlab', 'slow.example.com', 'tok'), /Connection to slow\.example\.com timed out after 0\.3 seconds/);
+	} finally {
+		g.fetch = realFetch;
+		await setting('hosting.connectionTimeout', undefined);
+	}
+
+	const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-pull-'));
+	await repo.run(['init', '--bare', '-q', bare]);
+	await repo.addRemote('pullremote', bare);
+	const restore = stubWindow({ info: () => undefined, warning: () => undefined });
+	try {
+		await repo.run(['push', '-q', 'pullremote', 'HEAD:refs/heads/pulled']);
+		await repo.run(['fetch', '-q', 'pullremote']);
+		await repo.refresh();
+		api._test.setDialogResponder((spec) => (spec.title.startsWith('Pull to') ? { button: 'ok', values: { remote: 'pullremote', branch: 'pulled', rebase: false, ffonly: true, noff: false, squash: false, nocommit: false, noverify: false } } : undefined));
+		await vscode.commands.executeCommand('changeline.pull', repo);
+		let shown: any;
+		api._test.setDialogResponder((spec) => ((shown = spec), undefined));
+		await vscode.commands.executeCommand('changeline.pull', repo);
+		const value = (id: string) => shown.fields.find((f: { id: string }) => f.id === id)?.value;
+		assert.equal(value('remote'), 'pullremote', 'the remote of the last pull');
+		assert.equal(value('branch'), 'pulled', 'the branch of the last pull');
+		assert.equal(value('ffonly'), true, 'the options of the last pull');
+
+		let labels: string[] = [];
+		const restorePick = stubWindow({ quickPick: (items) => ((labels = items.map((i: { label: string }) => i.label)), undefined) });
+		try {
+			await vscode.commands.executeCommand('changeline.vcsOperations');
+		} finally {
+			restorePick();
+		}
+		for (const l of ['$(repo) Create Snippet...', '$(account) Manage Accounts...']) {
+			assert.ok(labels.includes(l), `${l} in ${labels.join(', ')}`);
+		}
+		assert.ok(!labels.includes('$(cloud-download) Unshallow Repository'), 'Unshallow only for shallow repositories');
+
+		let dialog: vscode.OpenDialogOptions | undefined;
+		const w = vscode.window as any;
+		const open = w.showOpenDialog;
+		w.showOpenDialog = async (o: vscode.OpenDialogOptions) => ((dialog = o), undefined);
+		try {
+			await vscode.commands.executeCommand('changeline.init');
+		} finally {
+			w.showOpenDialog = open;
+		}
+		assert.equal(dialog?.title, 'Select directory for git init', 'Create Git Repository asks for the directory');
+	} finally {
+		restore();
+		api._test.setDialogResponder(undefined);
+		await repo.removeRemote('pullremote').catch(() => undefined);
 		await repo.refresh();
 		fs.rmSync(bare, { recursive: true, force: true });
 	}

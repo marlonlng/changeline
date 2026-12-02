@@ -6,13 +6,14 @@ import { detectHosting, HostingTarget } from './detect';
 import { GitHubProvider } from './github';
 import { GitLabProvider } from './gitlab';
 import type { Fetcher, HostingProvider } from './types';
+import { hostFetch, hostFetcher } from './http';
 
 export interface Hosting {
 	provider: HostingProvider;
 	target: HostingTarget;
 }
 
-const fetcher: Fetcher = (url, init) => fetch(url, init as RequestInit) as unknown as ReturnType<Fetcher>;
+const fetcher: Fetcher = hostFetcher;
 const cache = new Map<string, Hosting | null>();
 
 function tokenKey(target: { kind: string; host: string }): string {
@@ -57,7 +58,7 @@ export async function accountToken(kind: string, host: string): Promise<string |
 /** Checks a token against the server and stores it as an account; returns the account. */
 export async function addAccount(kind: 'github' | 'gitlab', host: string, token: string): Promise<Account> {
 	const api = kind === 'gitlab' ? `https://${host}/api/v4/user` : host === 'github.com' ? 'https://api.github.com/user' : `https://${host}/api/v3/user`;
-	const res = await fetch(api, { headers: kind === 'gitlab' ? { 'PRIVATE-TOKEN': token } : { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' } });
+	const res = await hostFetch(api, { headers: kind === 'gitlab' ? { 'PRIVATE-TOKEN': token } : { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' } });
 	if (!res.ok) {
 		throw new Error(vscode.l10n.t('The token was not accepted by {0} ({1}).', host, String(res.status)));
 	}
@@ -147,7 +148,7 @@ export async function pickGitLabProject(): Promise<string | undefined> {
 	const target: HostingTarget = { kind: 'gitlab', host: server, path: '', remote: '', webUrl: `https://${server}`, apiUrl: `https://${server}/api/v4` };
 	const token = await hostingToken(target);
 	const projects = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Loading your GitLab projects...') }, async () => {
-		const res = await fetch(`${target.apiUrl}/projects?membership=true&per_page=100&order_by=last_activity_at&simple=true`, { headers: { 'PRIVATE-TOKEN': token } });
+		const res = await hostFetch(`${target.apiUrl}/projects?membership=true&per_page=100&order_by=last_activity_at&simple=true`, { headers: { 'PRIVATE-TOKEN': token } });
 		if (!res.ok) {
 			throw new Error(vscode.l10n.t('GitLab answered {0}', String(res.status)));
 		}
@@ -242,7 +243,7 @@ export async function shareOnGitLab(repo: Repository | undefined): Promise<void>
 	if (!token) {
 		return;
 	}
-	const namespaces = await fetch(`${target.apiUrl}/namespaces?per_page=100`, { headers: { 'PRIVATE-TOKEN': token } })
+	const namespaces = await hostFetch(`${target.apiUrl}/namespaces?per_page=100`, { headers: { 'PRIVATE-TOKEN': token } })
 		.then(async (res) => (res.ok ? ((await res.json()) as { id: number; full_path: string; kind: string }[]) : []))
 		.catch(() => []);
 	const result = await (await import('../webviews/dialogPanel')).showDialog({
@@ -283,10 +284,10 @@ export async function shareOnGitLab(repo: Repository | undefined): Promise<void>
 			const ns = String(v.namespace ?? '').trim();
 			let namespaceId = namespaces.find((n) => n.full_path === ns)?.id;
 			if (ns && namespaceId === undefined) {
-				const res = await fetch(`${target.apiUrl}/namespaces/${encodeURIComponent(ns)}`, { headers });
+				const res = await hostFetch(`${target.apiUrl}/namespaces/${encodeURIComponent(ns)}`, { headers });
 				namespaceId = res.ok ? ((await res.json()) as { id: number }).id : undefined;
 			}
-			const res = await fetch(`${target.apiUrl}/projects`, { method: 'POST', headers, body: JSON.stringify({ name: String(v.name).trim(), visibility: v.visibility, description: String(v.description ?? ''), namespace_id: namespaceId }) });
+			const res = await hostFetch(`${target.apiUrl}/projects`, { method: 'POST', headers, body: JSON.stringify({ name: String(v.name).trim(), visibility: v.visibility, description: String(v.description ?? ''), namespace_id: namespaceId }) });
 			if (!res.ok) {
 				throw new Error(vscode.l10n.t('GitLab answered {0}', `${res.status} ${await res.text()}`));
 			}

@@ -9,8 +9,9 @@ import { createGist, createGitHubRepository, listUserRepositories } from './gith
 import { accountToken, hostingToken } from './service';
 import { filesToShare, sharedNames } from './sharedFiles';
 import type { Fetcher } from './types';
+import { hostFetch, hostFetcher } from './http';
 
-const fetcher: Fetcher = (url, init) => fetch(url, init as RequestInit) as unknown as ReturnType<Fetcher>;
+const fetcher: Fetcher = hostFetcher;
 
 interface GitHubServer {
 	host: string;
@@ -57,7 +58,7 @@ export async function shareOnGitHub(repo: Repository | undefined): Promise<void>
 	const remotes = await repo.getRemotes();
 	const orgs = await server
 		.token(['repo', 'read:org'])
-		.then((tok) => fetch(`${server.api}/user/orgs?per_page=100`, { headers: { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json' } }))
+		.then((tok) => hostFetch(`${server.api}/user/orgs?per_page=100`, { headers: { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json' } }))
 		.then(async (res) => (res.ok ? ((await res.json()) as { login: string }[]).map((o) => o.login) : []))
 		.catch(() => [] as string[]);
 	const result = await showDialog({

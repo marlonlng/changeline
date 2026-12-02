@@ -34,6 +34,7 @@ export function suggestionText(body: string): string | undefined {
 export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disposable {
 	static readonly viewId = 'changeline.pullRequests';
 	private view?: vscode.WebviewView;
+	private unseen = new Set<number>();
 	private rpc?: RpcChannel;
 	private repoRoot?: string;
 	private details = new Map<number, PrDetails>();
@@ -155,11 +156,19 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 				const h = await this.hosting(true);
 				const seen = this.seenMap();
 				const marks = config('pullRequests.unreadMarkers', true);
-				return (await h.provider.list(p.state, p.page ?? 1)).map((pr) => ({ ...pr, unseen: marks && (!seen[pr.number] || seen[pr.number] < pr.updatedAt) }));
+				const list = (await h.provider.list(p.state, p.page ?? 1)).map((pr) => ({ ...pr, unseen: marks && (!seen[pr.number] || seen[pr.number] < pr.updatedAt) }));
+				if ((p.page ?? 1) === 1 && (p.state === 'open' || p.state === 'all')) {
+					this.unseen = new Set(list.filter((pr) => pr.unseen && pr.state === 'open').map((pr) => pr.number));
+					this.updateBadge();
+				}
+				return list;
 			},
 			details: async (p: { number: number }) => {
 				const d = await this.loadDetails(p.number);
 				await this.markSeen(p.number, d.updatedAt);
+				if (this.unseen.delete(p.number)) {
+					this.updateBadge();
+				}
 				return { ...d, pending: this.pending(p.number).length };
 			},
 			openInWorktree: (p: { number: number }) => this.openInWorktree(p.number),
@@ -176,6 +185,15 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 				await h.provider.update(p.number, { title: p.title, body: p.body });
 			},
 			editList: async (p: { number: number; kind: 'labels' | 'assignees' | 'reviewers' }) => this.editList(p.number, p.kind),
+			rerequestReview: async (p: { number: number }) => {
+				const h = await this.hosting();
+				const d = this.details.get(p.number);
+				const logins = (d?.reviewers ?? []).filter((r) => r.state !== 'pending').map((r) => r.user.login);
+				if (logins.length) {
+					await h.provider.rerequestReview(p.number, logins);
+					void vscode.window.showInformationMessage(vscode.l10n.t('Requested a new review from {0}.', logins.join(', ')));
+				}
+			},
 			markReady: async (p: { number: number }) => {
 				const h = await this.hosting();
 				await h.provider.markReady(p.number, this.details.get(p.number)?.title ?? '');
@@ -338,6 +356,14 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 
 	private seenMap(): Record<number, string> {
 		return this.context().workspaceState.get<Record<string, Record<number, string>>>('changeline.pr.seen', {})[this.repo?.root ?? ''] ?? {};
+	}
+
+	/** The badge of the view: the open pull requests with updates not seen yet (JetBrains marks the tool window with a dot). */
+	private updateBadge(): void {
+		if (this.view) {
+			const n = this.unseen.size;
+			this.view.badge = n ? { value: n, tooltip: n === 1 ? vscode.l10n.t('{0} pull request with unseen updates', n) : vscode.l10n.t('{0} pull requests with unseen updates', n) } : undefined;
+		}
 	}
 
 	private async markSeen(n: number, updatedAt: string): Promise<void> {

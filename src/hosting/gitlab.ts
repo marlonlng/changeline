@@ -341,6 +341,28 @@ export class GitLabProvider implements HostingProvider {
 		});
 	}
 
+	/** GitLab has no REST call for it: the GraphQL mutation mergeRequestReviewerRereview, per reviewer. */
+	async rerequestReview(n: number, logins: string[]): Promise<void> {
+		const token = await this.token();
+		const url = this.apiUrl.replace(/\/v4\/?$/, '/graphql');
+		for (const id of await this.userIds(logins)) {
+			const res = await request<{ data?: { mergeRequestReviewerRereview?: { errors?: string[] } }; errors?: { message?: string }[] }>(
+				this.fetcher,
+				url,
+				token ? { Authorization: `Bearer ${token}` } : {},
+				'POST',
+				{
+					query: 'mutation($projectPath: ID!, $iid: String!, $userId: UserID!) { mergeRequestReviewerRereview(input: { projectPath: $projectPath, iid: $iid, userId: $userId }) { errors } }',
+					variables: { projectPath: this.projectPath, iid: String(n), userId: `gid://gitlab/User/${id}` },
+				},
+			);
+			const errors = [...(res?.errors ?? []).map((e) => e.message ?? ''), ...(res?.data?.mergeRequestReviewerRereview?.errors ?? [])].filter(Boolean);
+			if (errors.length) {
+				throw new HostingError(errors.join(', '), 400);
+			}
+		}
+	}
+
 	async markReady(n: number, title: string): Promise<void> {
 		await this.call(`${this.base}/merge_requests/${n}`, 'PUT', { title: title.replace(/^\s*(draft:|\[draft\]|\(draft\)|wip:)\s*/i, '') });
 	}

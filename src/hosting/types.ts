@@ -146,6 +146,8 @@ export interface HostingProvider {
 	submitReview(n: number, verdict: ReviewVerdict, body: string, comments: LineCommentParams[]): Promise<void>;
 	update(n: number, patch: PrUpdate): Promise<void>;
 	markReady(n: number, title: string): Promise<void>;
+	/** Asks the reviewers for a new review after they reviewed (JetBrains: Re-request Review). */
+	rerequestReview(n: number, logins: string[]): Promise<void>;
 	resolveThread(n: number, thread: string, resolved: boolean): Promise<void>;
 	/** Stores the viewed state of a file on the server; false when the server has none, so the caller keeps it locally. */
 	setViewed(n: number, path: string, viewed: boolean): Promise<boolean>;

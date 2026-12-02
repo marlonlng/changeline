@@ -398,3 +398,21 @@ test('GitLab uploads and snippets, GitHub fork parent', async () => {
 	routes['GET /repos/me/fork'] = () => ({ full_name: 'me/fork', parent: { full_name: 'acme/site', clone_url: 'https://github.com/acme/site.git', ssh_url: 'git@github.com:acme/site.git', default_branch: 'develop' } });
 	assert.deepEqual(await gh.forkParent(), { cloneUrl: 'https://github.com/acme/site.git', sshUrl: 'git@github.com:acme/site.git', defaultBranch: 'develop', fullName: 'acme/site' });
 });
+
+test('GitHub and GitLab: re-request review', async () => {
+	const gh = new GitHubProvider(base, 'https://github.com/acme/site', 'acme', 'site', async () => 'tok', fetcher);
+	routes['POST /repos/acme/site/pulls/4/requested_reviewers'] = () => ({});
+	await gh.rerequestReview(4, ['lea', 'jonas']);
+	assert.deepEqual(calls.at(-1)?.body, { reviewers: ['lea', 'jonas'] });
+
+	const gl = new GitLabProvider(`${base}/api/v4`, 'https://gitlab.com/group/project', 'group/project', async () => 'gltok', fetcher);
+	routes['GET /api/v4/users'] = () => [{ id: 42, username: 'lea' }];
+	routes['POST /api/graphql'] = () => ({ data: { mergeRequestReviewerRereview: { errors: [] } } });
+	await gl.rerequestReview(7, ['lea']);
+	const call = calls.at(-1)!;
+	assert.equal(call.headers.authorization, 'Bearer gltok');
+	assert.match(call.body.query, /mergeRequestReviewerRereview/);
+	assert.deepEqual(call.body.variables, { projectPath: 'group/project', iid: '7', userId: 'gid://gitlab/User/42' });
+	routes['POST /api/graphql'] = () => ({ data: { mergeRequestReviewerRereview: { errors: ['not a reviewer'] } } });
+	await assert.rejects(gl.rerequestReview(7, ['lea']), /not a reviewer/);
+});

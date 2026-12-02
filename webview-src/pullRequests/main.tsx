@@ -3,7 +3,7 @@ import './style.css';
 import MarkdownIt from 'markdown-it';
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { FileTree, Icon, IconButton, PopupMenu, useSplitter } from '../common/components';
+import { FileTree, Icon, IconButton, PopupMenu, useKeys, useSplitter } from '../common/components';
 import { formatDate } from '../common/format';
 import { call, on } from '../common/rpc';
 import { plural, t, tx } from '../common/l10n';
@@ -230,6 +230,16 @@ function App() {
 		];
 		return () => offs.forEach((o) => o());
 	}, []);
+
+	useKeys((e) => {
+		if ((e.key === 'F5' && e.ctrlKey) || (e.key.toLowerCase() === 'r' && e.metaKey && !e.shiftKey)) {
+			e.preventDefault();
+			void load();
+			if (selectedRef.current) {
+				void loadDetails(selectedRef.current);
+			}
+		}
+	});
 
 	/** GitLab attachments: files dropped or pasted into the comment are uploaded and linked as Markdown. */
 	const uploadFiles = async (files: File[]) => {
@@ -523,6 +533,16 @@ function App() {
 									{details.state === 'open' && details.draft && (
 										<button class="jg-btn" disabled={busy} onClick={() => act('markReady', { number: details.number })}>
 											<Icon name="eye" /> {t('Ready for Review')}
+										</button>
+									)}
+									{details.state === 'open' && !details.draft && me === details.author.login && details.reviewers.length === 0 && (
+										<button class="jg-btn" disabled={busy} onClick={() => act('editList', { number: details.number, kind: 'reviewers' })}>
+											<Icon name="person-add" /> {t('Request Review')}
+										</button>
+									)}
+									{details.state === 'open' && !details.draft && me === details.author.login && details.reviewers.some((r) => r.state !== 'pending') && (
+										<button class="jg-btn" disabled={busy} onClick={() => act('rerequestReview', { number: details.number })}>
+											<Icon name="refresh" /> {t('Re-request Review')}
 										</button>
 									)}
 									{details.state === 'open' ? (

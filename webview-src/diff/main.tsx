@@ -381,6 +381,9 @@ function App() {
 				e.preventDefault();
 				const target = document.activeElement && leftRef.current?.contains(document.activeElement) ? bodyRef.current : leftRef.current;
 				target?.focus();
+			} else if (data?.review && e.altKey && (e.metaKey || e.ctrlKey) && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+				e.preventDefault();
+				goToComment(e.key === 'ArrowDown' ? 1 : -1);
 			} else if (e.key === 'F4' || (e.key === 'ArrowDown' && (e.metaKey || e.ctrlKey))) {
 				e.preventDefault();
 				void call('openSource', { line: sourceLine() });

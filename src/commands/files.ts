@@ -260,6 +260,22 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 				{ label: vscode.l10n.t('$(debug-stop) Abort'), cmd: 'changeline.abortOperation' },
 			);
 		}
+		if (!repo) {
+			items.push(
+				{ label: vscode.l10n.t('Git'), kind: vscode.QuickPickItemKind.Separator },
+				{ label: vscode.l10n.t('$(repo) Create Git Repository...'), cmd: 'changeline.init' },
+				{ label: vscode.l10n.t('$(repo-clone) Clone...'), cmd: 'changeline.clone' },
+				{ label: vscode.l10n.t('$(github) Share Project on GitHub...'), cmd: 'changeline.github.share' },
+				{ label: vscode.l10n.t('$(repo) Share Project on GitLab...'), cmd: 'changeline.gitlab.share' },
+				{ label: vscode.l10n.t('$(account) Manage Accounts...'), cmd: 'changeline.accounts' },
+			);
+			const first = await vscode.window.showQuickPick(items, { title: vscode.l10n.t('VCS Operations') });
+			if (first?.cmd) {
+				await vscode.commands.executeCommand(first.cmd);
+			}
+			return;
+		}
+		const shallow = await repo.run(['rev-parse', '--is-shallow-repository']).then((r) => r.stdout.trim() === 'true', () => false);
 		items.push(
 			{ label: vscode.l10n.t('Git'), kind: vscode.QuickPickItemKind.Separator },
 			{ label: vscode.l10n.t('$(check) Commit...'), description: '⌘K', cmd: 'changeline.commit' },
@@ -286,7 +302,9 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 			{ label: vscode.l10n.t('$(github) Share Project on GitHub...'), cmd: 'changeline.github.share' },
 			{ label: vscode.l10n.t('$(repo) Share Project on GitLab...'), cmd: 'changeline.gitlab.share' },
 			{ label: vscode.l10n.t('$(github) Create Gist...'), cmd: 'changeline.github.createGist' },
+			{ label: vscode.l10n.t('$(repo) Create Snippet...'), cmd: 'changeline.gitlab.createSnippet' },
 			{ label: vscode.l10n.t('$(repo-forked) Sync Fork'), cmd: 'changeline.github.syncFork' },
+			{ label: vscode.l10n.t('$(account) Manage Accounts...'), cmd: 'changeline.accounts' },
 		);
 		if (inRepo) {
 			items.push(
@@ -308,6 +326,7 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 			{ label: vscode.l10n.t('$(cloud) Manage Remotes...'), cmd: 'changeline.manageRemotes' },
 			{ label: vscode.l10n.t('$(repo-forked) Manage Worktrees...'), cmd: 'changeline.worktrees' },
 			{ label: vscode.l10n.t('$(repo-clone) Clone...'), cmd: 'changeline.clone' },
+			...(shallow ? [{ label: vscode.l10n.t('$(cloud-download) Unshallow Repository'), cmd: 'changeline.unshallow' }] : []),
 			{ label: vscode.l10n.t('$(output) Show Git Console'), cmd: 'changeline.showConsole' },
 		);
 		const pick = await vscode.window.showQuickPick(items, { title: vscode.l10n.t('VCS Operations'), placeHolder: repo ? `${repo.name} · ${repo.state.branch ?? 'detached'}${repo.state.changes.length ? ` · ${plural(repo.state.changes.length, '{0} change', '{0} changes')}` : ''}` : undefined });

@@ -70,7 +70,7 @@ export async function updateProject(repos: readonly Repository[]): Promise<void>
 					id: 'saveChanges',
 					type: 'radio',
 					label: vscode.l10n.t('Clean working tree before update:'),
-					value: config('saveChanges', 'stash'),
+					value: config('saveChanges', 'shelve'),
 					options: [
 						{ value: 'stash', label: vscode.l10n.t('Using stash') },
 						{ value: 'shelve', label: vscode.l10n.t('Using shelf') },
@@ -85,7 +85,7 @@ export async function updateProject(repos: readonly Repository[]): Promise<void>
 			return;
 		}
 		method = result.values.method as 'merge' | 'rebase' | 'branchDefault' | 'reset';
-		if (result.values.saveChanges && result.values.saveChanges !== config('saveChanges', 'stash')) {
+		if (result.values.saveChanges && result.values.saveChanges !== config('saveChanges', 'shelve')) {
 			await vscode.workspace.getConfiguration('changeline').update('saveChanges', result.values.saveChanges, vscode.ConfigurationTarget.Global);
 		}
 		await services().context.workspaceState.update('changeline.update.lastMethod', method);
@@ -205,8 +205,12 @@ export async function pullDialog(repo: Repository): Promise<void> {
 		return;
 	}
 	const upstream = repo.state.upstream;
-	const defRemote = upstream?.split('/')[0] ?? remotes[0].name;
+	const memoryKey = `changeline.pull.last.${repo.root}.${repo.state.branch ?? 'HEAD'}`;
+	const last = services().context.workspaceState.get<{ remote: string; branch: string; options: Record<string, boolean> }>(memoryKey);
+	const lastRemote = last && remotes.some((r) => r.name === last.remote) ? last : undefined;
+	const defRemote = lastRemote?.remote ?? upstream?.split('/')[0] ?? remotes[0].name;
 	const remoteBranches = repo.refs.filter((r) => r.type === 'remote');
+	const option = (id: string, fallback = false) => last?.options[id] ?? fallback;
 	const result = await showDialog({
 		title: vscode.l10n.t('Pull to {0}', repo.state.branch ?? 'HEAD'),
 		fields: [
@@ -215,17 +219,17 @@ export async function pullDialog(repo: Repository): Promise<void> {
 				id: 'branch',
 				type: 'combo',
 				label: vscode.l10n.t('Branch:'),
-				value: upstream ? upstream.slice(defRemote.length + 1) : repo.state.branch ?? '',
+				value: lastRemote?.branch ?? (upstream ? upstream.slice(defRemote.length + 1) : repo.state.branch ?? ''),
 				options: remoteBranches.map((b) => ({ value: b.shortName.slice((b.remote?.length ?? 0) + 1), label: b.shortName })),
 				required: true,
 				focus: true,
 			},
-			{ id: 'rebase', type: 'checkbox', label: vscode.l10n.t('Rebase (--rebase)'), value: (await repo.getConfig('pull.rebase')) === 'true' },
-			{ id: 'ffonly', type: 'checkbox', label: vscode.l10n.t('Fast-forward only (--ff-only)') },
-			{ id: 'noff', type: 'checkbox', label: vscode.l10n.t('Create a merge commit (--no-ff)') },
-			{ id: 'squash', type: 'checkbox', label: vscode.l10n.t('Squash commits (--squash)') },
-			{ id: 'nocommit', type: 'checkbox', label: vscode.l10n.t('Do not commit (--no-commit)') },
-			{ id: 'noverify', type: 'checkbox', label: vscode.l10n.t('Bypass hooks (--no-verify)') },
+			{ id: 'rebase', type: 'checkbox', label: vscode.l10n.t('Rebase (--rebase)'), value: option('rebase', (await repo.getConfig('pull.rebase')) === 'true') },
+			{ id: 'ffonly', type: 'checkbox', label: vscode.l10n.t('Fast-forward only (--ff-only)'), value: option('ffonly') },
+			{ id: 'noff', type: 'checkbox', label: vscode.l10n.t('Create a merge commit (--no-ff)'), value: option('noff') },
+			{ id: 'squash', type: 'checkbox', label: vscode.l10n.t('Squash commits (--squash)'), value: option('squash') },
+			{ id: 'nocommit', type: 'checkbox', label: vscode.l10n.t('Do not commit (--no-commit)'), value: option('nocommit') },
+			{ id: 'noverify', type: 'checkbox', label: vscode.l10n.t('Bypass hooks (--no-verify)'), value: option('noverify') },
 		],
 		okLabel: vscode.l10n.t('Pull'),
 	});
@@ -235,6 +239,7 @@ export async function pullDialog(repo: Repository): Promise<void> {
 	const v = result.values;
 	const remote = String(v.remote);
 	const branch = String(v.branch).trim();
+	await services().context.workspaceState.update(memoryKey, { remote, branch, options: Object.fromEntries(['rebase', 'ffonly', 'noff', 'squash', 'nocommit', 'noverify'].map((k) => [k, v[k] === true])) });
 	const outcome = await withProgress(vscode.l10n.t('Pulling {0}...', `${remote}/${branch}`), (report) =>
 		withSmartStash(repo, vscode.l10n.t('Pull'), () =>
 			repo.pull(remote, [branch], {
@@ -407,13 +412,8 @@ export async function cloneRepository(): Promise<void> {
 
 export async function initRepository(): Promise<void> {
 	const folders = vscode.workspace.workspaceFolders ?? [];
-	let dir: string | undefined;
-	if (folders.length === 1) {
-		dir = folders[0].uri.fsPath;
-	} else {
-		const pick = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, defaultUri: folders[0]?.uri, openLabel: vscode.l10n.t('Create Git Repository') });
-		dir = pick?.[0]?.fsPath;
-	}
+	const pick = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, defaultUri: folders[0]?.uri, openLabel: vscode.l10n.t('Create Git Repository'), title: vscode.l10n.t('Select directory for git init') });
+	const dir = pick?.[0]?.fsPath;
 	if (!dir) {
 		return;
 	}

@@ -577,6 +577,10 @@ keybindings = [
     O(command='changeline.addFile', key='ctrl+alt+a', mac='cmd+alt+a', when=f'{JB} && editorTextFocus && resourceScheme == file'),
     O(command='changeline.shelf.unshelve', key='ctrl+shift+u', mac='cmd+shift+u', when='focusedView == changeline.shelf'),
     O(command='changeline.shelf.unshelveSilently', key='ctrl+alt+u', mac='cmd+alt+u', when='focusedView == changeline.shelf'),
+    O(command='editor.action.nextCommentThreadAction', key='ctrl+alt+down', mac='cmd+alt+down', when=f'{JB} && editorTextFocus && changeline.reviewModeOn'),
+    O(command='editor.action.previousCommentThreadAction', key='ctrl+alt+up', mac='cmd+alt+up', when=f'{JB} && editorTextFocus && changeline.reviewModeOn'),
+    O(command='workbench.action.editor.nextChange', key='ctrl+alt+shift+down', mac='ctrl+alt+shift+down', when=f'{JB} && editorTextFocus'),
+    O(command='workbench.action.editor.previousChange', key='ctrl+alt+shift+up', mac='ctrl+alt+shift+up', when=f'{JB} && editorTextFocus'),
     O(command='changeline.stashChanges', key='', when='false'),
 ]
 keybindings = [k for k in keybindings if k.get('key') != '']
@@ -645,7 +649,7 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.annotate.detectMovementsAcrossFiles', setting('boolean', False, 'Attribute lines moved or copied from other files to their original commit (git blame -C, *Detect Movements Across Files*).')),
     ('changeline.annotate.showCommitTimestamp', setting('boolean', False, 'Show and color by the commit timestamp instead of the author timestamp (*Show Commit Timestamp*).')),
     ('changeline.annotate.datePattern', setting('string', '', 'Date pattern of annotations, e.g. `dd.MM.yyyy` or `yy-MM-dd HH:mm` (tokens yyyy, yy, MM, M, dd, d, HH, mm). Empty: ISO date.')),
-    ('changeline.saveChanges', setting('string', 'stash', 'How local changes are put aside before smart checkout, update and rebase, like *Save changes* in JetBrains IDEs.', enum=['stash', 'shelve'], enumDescriptions=['Stash', 'Shelve'])),
+    ('changeline.saveChanges', setting('string', 'shelve', 'How local changes are put aside before smart checkout, update and rebase, like *Save changes* in JetBrains IDEs.', enum=['stash', 'shelve'], enumDescriptions=['Stash', 'Shelve'])),
     ('changeline.update.method', setting('string', 'ask', 'How "Update Project" integrates incoming changes.', enum=['ask', 'merge', 'rebase', 'branchDefault', 'reset'], enumDescriptions=['Ask with the Update Project dialog', 'Merge', 'Rebase', 'Use the branch configuration (pull.rebase / branch.<name>.rebase)', 'Reset to the remote branch (drops local commits)'])),
     ('changeline.update.filterPaths', setting('array', [], 'Paths the update information (*View Commits*, *Show Files*) is filtered by (*Filter "Update Project" information by paths*).', items={'type': 'string'})),
     ('changeline.update.submodules', setting('boolean', True, 'Update submodules (`git submodule update --init --recursive`) after "Update Project".')),
@@ -668,6 +672,7 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.addNewFiles', setting('string', 'ask', 'What happens when a file is created in VS Code inside a repository (*When files are created*).', enum=['ask', 'silently', 'never'], enumDescriptions=['Ask whether to add it to Git', 'Add it to Git silently', 'Do not add it'])),
     ('changeline.patch.afterCreate', setting('string', 'ask', 'What happens after a patch was saved to a file (*When patch is created*).', enum=['ask', 'reveal', 'nothing'], enumDescriptions=['Ask whether to show it in the file manager', 'Show it in the file manager', 'Do nothing'])),
     ('changeline.removeDeletedFiles', setting('string', 'ask', 'With the staging area: what happens when a tracked file is deleted in VS Code (*When files are deleted*). Without it the deletion is a change of its changelist anyway.', enum=['ask', 'silently', 'never'], enumDescriptions=['Ask whether to stage the deletion', 'Stage the deletion silently', 'Do nothing'])),
+    ('changeline.hosting.connectionTimeout', setting('number', 5, 'Seconds to wait for GitHub and GitLab to answer before a request fails (*Connection timeout*). 0 waits without limit.', minimum=0)),
     ('changeline.github.cloneUsingSsh', setting('boolean', False, 'Clone GitHub repositories and share projects on GitHub using SSH instead of HTTPS (*Clone git repositories using ssh*).')),
     ('changeline.gitlab.cloneUsingSsh', setting('boolean', False, 'Clone GitLab projects and share projects on GitLab using SSH instead of HTTPS (*Clone using SSH*).')),
     ('changeline.pullRequests.markViewedOnOpen', setting('boolean', False, 'Mark a file of a pull or merge request as viewed when its diff is opened (*Automatically mark opened files as viewed*).')),
@@ -710,6 +715,7 @@ colors = [
     color('changeline.conflictForeground', 'Files with merge conflicts.', '#D5756C', '#E10000'),
     color('changeline.ignoredForeground', 'Ignored files.', '#848504', '#827717'),
     color('changeline.inactiveChangelistForeground', 'Files from changelists that are not active.', '#9E9E9E', '#7A7A7A'),
+    color('changeline.reviewModeForeground', 'Gutter and overview ruler markers of Review Mode: lines that differ from the base of the pull or merge request.', '#D36EB5', '#B5479B'),
 ]
 
 contributes = O()

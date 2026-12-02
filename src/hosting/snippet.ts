@@ -5,10 +5,11 @@ import { showDialog } from '../webviews/dialogPanel';
 import type { HostingTarget } from './detect';
 import { GitLabProvider } from './gitlab';
 import { hostingFor, hostingToken, pickGitLabServer } from './service';
-import { filesToShare, sharedNames } from './sharedFiles';
+import { filesToShare, SnippetPathMode, snippetPaths } from './sharedFiles';
 import type { Fetcher } from './types';
+import { hostFetch, hostFetcher } from './http';
 
-const fetcher: Fetcher = (url, init) => fetch(url, init as RequestInit) as unknown as ReturnType<Fetcher>;
+const fetcher: Fetcher = hostFetcher;
 
 /** JetBrains' GitLab "Create Snippet...": the selection, file or explorer files as a personal or project snippet. */
 export async function createSnippet(uri?: vscode.Uri, uris?: readonly vscode.Uri[]): Promise<void> {
@@ -48,12 +49,14 @@ export async function createSnippet(uri?: vscode.Uri, uris?: readonly vscode.Uri
 			...(projectProvider ? [{ id: 'project', type: 'checkbox' as const, label: vscode.l10n.t('Create in the project {0}', hosting!.target.path), value: true }] : []),
 			{
 				id: 'paths',
-				type: 'radio',
-				label: vscode.l10n.t('File names:'),
-				value: 'name',
+				type: 'select',
+				label: vscode.l10n.t('Path handling:'),
+				value: 'relative',
 				options: [
-					{ value: 'name', label: vscode.l10n.t('File name') },
-					{ value: 'relative', label: vscode.l10n.t('Relative path') },
+					{ value: 'relative', label: vscode.l10n.t('Relative') },
+					{ value: 'contentRoot', label: vscode.l10n.t('Content root relative') },
+					{ value: 'project', label: vscode.l10n.t('Project relative') },
+					{ value: 'none', label: vscode.l10n.t('No paths') },
 				],
 			},
 			{ id: 'copy', type: 'checkbox', label: vscode.l10n.t('Copy URL'), value: true },
@@ -67,7 +70,7 @@ export async function createSnippet(uri?: vscode.Uri, uris?: readonly vscode.Uri
 	}
 	const v = result.values;
 	try {
-		const names = sharedNames(files, v.paths === 'relative');
+		const names = snippetPaths(files, v.paths as SnippetPathMode);
 		const url = await provider.createSnippet({
 			title: String(v.title).trim(),
 			description: String(v.description ?? ''),

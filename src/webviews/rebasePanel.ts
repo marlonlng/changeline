@@ -21,7 +21,7 @@ export interface RebaseRequest {
 
 export async function runInteractiveRebase(repo: Repository, base: string | undefined, entries: RebaseTodoEntry[], onto?: string, doneMessage?: string): Promise<boolean> {
 	const before = repo.state.head;
-	const shelve = config<'stash' | 'shelve'>('saveChanges', 'stash') === 'shelve';
+	const shelve = config<'stash' | 'shelve'>('saveChanges', 'shelve') === 'shelve';
 	if (repo.state.changes.length || repo.state.staged.length) {
 		const go = shelve ? vscode.l10n.t('Shelve and Rebase') : vscode.l10n.t('Stash and Rebase');
 		const choice = await vscode.window.showWarningMessage(shelve ? vscode.l10n.t('You have local changes. They will be shelved before rebasing and restored afterwards.') : vscode.l10n.t('You have local changes. They will be stashed before rebasing and restored afterwards.'), { modal: true }, go);
