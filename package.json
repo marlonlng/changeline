@@ -1368,6 +1368,12 @@
 				"icon": "$(refresh)"
 			},
 			{
+				"command": "changeline.worktree.openReview",
+				"title": "%command.worktree.openReview%",
+				"category": "Changeline",
+				"icon": "$(git-pull-request)"
+			},
+			{
 				"command": "changeline.revision.compareWithLocal",
 				"title": "%command.revision.compareWithLocal%",
 				"category": "Changeline",
@@ -1478,6 +1484,18 @@
 				"title": "%command.pr.unresolveThread%",
 				"category": "Changeline",
 				"icon": "$(discard)"
+			},
+			{
+				"command": "changeline.pr.submitReview",
+				"title": "%command.pr.submitReview%",
+				"category": "Changeline",
+				"icon": "$(comment-discussion)"
+			},
+			{
+				"command": "changeline.branches.copyName",
+				"title": "%command.branches.copyName%",
+				"category": "Changeline",
+				"icon": "$(copy)"
 			},
 			{
 				"command": "changeline.lineStatus.rollback",
@@ -2027,6 +2045,10 @@
 					"when": "false"
 				},
 				{
+					"command": "changeline.worktree.openReview",
+					"when": "false"
+				},
+				{
 					"command": "changeline.revision.compareWithLocal",
 					"when": "false"
 				},
@@ -2137,6 +2159,14 @@
 				{
 					"command": "changeline.annotate.close",
 					"when": "changeline.annotateActive"
+				},
+				{
+					"command": "changeline.pr.submitReview",
+					"when": "changeline.reviewModeAvailable"
+				},
+				{
+					"command": "changeline.branches.copyName",
+					"when": "false"
 				},
 				{
 					"command": "changeline.annotate.restoreHidden",
@@ -2585,6 +2615,11 @@
 					"command": "changeline.worktree.open",
 					"when": "view == changeline.worktrees && viewItem =~ /^changeline:worktree(;|$)/",
 					"group": "1_open@1"
+				},
+				{
+					"command": "changeline.worktree.openReview",
+					"when": "view == changeline.worktrees && viewItem =~ /;pr/",
+					"group": "1_open@2"
 				},
 				{
 					"command": "changeline.worktree.lock",
@@ -3527,6 +3562,12 @@
 				"key": "ctrl+alt+shift+up",
 				"mac": "ctrl+alt+shift+up",
 				"when": "config.changeline.jetbrainsKeymap && editorTextFocus"
+			},
+			{
+				"command": "changeline.branches.copyName",
+				"key": "ctrl+c",
+				"mac": "cmd+c",
+				"when": "inQuickOpen && changeline.branchesPopup"
 			}
 		],
 		"configuration": {

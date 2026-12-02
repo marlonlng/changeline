@@ -4,7 +4,7 @@ import { checkoutRef, checkoutRemoteBranch } from '../commands/branches';
 import { commitFileTarget, DiffTarget, openDiff, ReviewComment, revisionTarget } from '../diff';
 import type { Repository } from '../git/repository';
 import { fetchPullRequest, forgetHosting, Hosting, hostingFor, setToken } from '../hosting/service';
-import type { LineCommentParams, PrDetails, PrState, PrTimelineItem, ReviewVerdict } from '../hosting/types';
+import type { LineCommentParams, PrDetails, PrState, PrTimelineItem, PullRequest, ReviewVerdict } from '../hosting/types';
 import { services } from '../services';
 import type { FileChange } from '../shared/types';
 import { config, errorMessage, plural, showError } from '../util';
@@ -356,6 +356,44 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 
 	private seenMap(): Record<number, string> {
 		return this.context().workspaceState.get<Record<string, Record<number, string>>>('changeline.pr.seen', {})[this.repo?.root ?? ''] ?? {};
+	}
+
+	/** The checked out pull request with Review Mode, for Submit Review in the branches popup. */
+	checkedOutReview(repo: Repository): number | undefined {
+		const r = this.editorComments.active;
+		return r && r.repo === repo ? r.n : undefined;
+	}
+
+	private readonly openRequests = new Map<string, { at: number; list: Promise<PullRequest[]> }>();
+
+	/** Open pull requests of a repository by source branch, for the Worktrees tab; cached for a minute. */
+	async openRequestsByBranch(repo: Repository): Promise<Map<string, { number: number; title: string }>> {
+		let entry = this.openRequests.get(repo.root);
+		if (!entry || Date.now() - entry.at > 60_000) {
+			entry = { at: Date.now(), list: hostingFor(repo, false).then((h) => (h ? h.provider.list('open', 1) : []), () => []) };
+			this.openRequests.set(repo.root, entry);
+		}
+		const map = new Map<string, { number: number; title: string }>();
+		for (const pr of await entry.list.catch(() => [])) {
+			if (!map.has(pr.headRef)) {
+				map.set(pr.headRef, { number: pr.number, title: pr.title });
+			}
+		}
+		return map;
+	}
+
+	/** Shows a pull request in the view, with the review composer focused for Submit Review or without for Open Review. */
+	async showReview(repo: Repository, n: number, composer = true): Promise<void> {
+		if (this.repoRoot !== repo.root) {
+			this.repoRoot = repo.root;
+			this.details.clear();
+			this.rpc?.emit('refresh');
+		}
+		await vscode.commands.executeCommand('changeline.pullRequests.focus');
+		for (let i = 0; i < 50 && !this.rpc; i++) {
+			await new Promise((r) => setTimeout(r, 100));
+		}
+		this.rpc?.emit('review', { number: n, composer });
 	}
 
 	/** The badge of the view: the open pull requests with updates not seen yet (JetBrains marks the tool window with a dot). */

@@ -236,6 +236,7 @@ cmd('changeline.worktree.unlock', 'Unlock', 'unlock')
 cmd('changeline.worktree.remove', 'Delete', 'trash')
 cmd('changeline.worktree.prune', 'Prune Worktrees', 'clear-all')
 cmd('changeline.worktree.refresh', 'Refresh', 'refresh')
+cmd('changeline.worktree.openReview', 'Open Review', 'git-pull-request')
 cmd('changeline.revision.compareWithLocal', 'Compare with Local', 'git-compare')
 cmd('changeline.revision.showHistory', 'Show History', 'history')
 cmd('changeline.annotate.previous', 'Annotate Previous Revision')
@@ -256,6 +257,8 @@ cmd('changeline.pr.saveComment', 'Save', 'check')
 cmd('changeline.pr.cancelEditComment', 'Cancel', 'close')
 cmd('changeline.pr.deleteComment', 'Delete Comment', 'trash')
 cmd('changeline.pr.unresolveThread', 'Unresolve', 'discard')
+cmd('changeline.pr.submitReview', 'Submit Review...', 'comment-discussion')
+cmd('changeline.branches.copyName', 'Copy Branch Name', 'copy')
 cmd('changeline.lineStatus.rollback', 'Rollback Lines', 'discard')
 cmd('changeline.lineStatus.showDiff', 'Show Diff', 'diff')
 cmd('changeline.lineStatus.copy', 'Copy', 'copy')
@@ -264,7 +267,7 @@ cmd('changeline.lineStatus.commit', 'Commit this Change...', 'check')
 cmd('changeline.lineStatus.moveToChangelist', 'Move to Another Changelist...', 'arrow-swap')
 
 hidden_prefix = ('changeline.revision.', 'changeline.worktree.', 'changeline.logRemote.', 'changeline.changes.', 'changeline.shelf.', 'changeline.stash.', 'changeline.log.', 'changeline.logFile.', 'changeline.logBranch.', 'changeline.lineStatus.', 'changeline.pr.')
-palette_visible = {'changeline.changes.refresh', 'changeline.changes.newChangelist', 'changeline.changes.toggleStagingArea', 'changeline.changes.toggleIgnored', 'changeline.changes.rollback', 'changeline.changes.createPatch', 'changeline.changes.groupByDirectory', 'changeline.changes.groupByNone', 'changeline.changes.includeAll', 'changeline.changes.excludeAll', 'changeline.shelf.importPatch', 'changeline.stash.clear'}
+palette_visible = {'changeline.pr.submitReview', 'changeline.changes.refresh', 'changeline.changes.newChangelist', 'changeline.changes.toggleStagingArea', 'changeline.changes.toggleIgnored', 'changeline.changes.rollback', 'changeline.changes.createPatch', 'changeline.changes.groupByDirectory', 'changeline.changes.groupByNone', 'changeline.changes.includeAll', 'changeline.changes.excludeAll', 'changeline.shelf.importPatch', 'changeline.stash.clear'}
 always_hidden = {'changeline.changes.open', 'changeline.copyText', 'changeline.openRevisionFile', 'changeline.annotate.showDiff', 'changeline.annotate.previous', 'changeline.annotate.revision', 'changeline.annotate.showInLog', 'changeline.annotate.copyRevision', 'changeline.annotate.openInBrowser', 'changeline.annotate.hideRevision'}
 palette = []
 for c in commands:
@@ -274,6 +277,8 @@ for c in commands:
 for id in ['changeline.continueOperation', 'changeline.abortOperation', 'changeline.skipCommit']:
     palette.append(O(command=id, when='changeline.hasRepository'))
 palette.append(O(command='changeline.annotate.close', when='changeline.annotateActive'))
+palette.append(O(command='changeline.pr.submitReview', when='changeline.reviewModeAvailable'))
+palette.append(O(command='changeline.branches.copyName', when='false'))
 palette.append(O(command='changeline.annotate.restoreHidden', when='changeline.annotateHidden'))
 
 CH = "view == changeline.changes"
@@ -376,6 +381,7 @@ menus['view/item/context'] = [
     O(command='changeline.revision.compareWithLocal', when="view == changeline.revision && viewItem == 'changeline:revisionFile'", group='1_compare@1'),
     O(command='changeline.worktree.open', when="view == changeline.worktrees && viewItem =~ /^changeline:worktree(;|$)/ && viewItem =~ /^(?!.*current)/", group='inline@1'),
     O(command='changeline.worktree.open', when="view == changeline.worktrees && viewItem =~ /^changeline:worktree(;|$)/", group='1_open@1'),
+    O(command='changeline.worktree.openReview', when="view == changeline.worktrees && viewItem =~ /;pr/", group='1_open@2'),
     O(command='changeline.worktree.lock', when="view == changeline.worktrees && viewItem =~ /^changeline:worktree(;|$)/ && viewItem =~ /^(?!.*(locked|main))/", group='2_lock@1'),
     O(command='changeline.worktree.unlock', when="view == changeline.worktrees && viewItem =~ /locked/", group='2_lock@2'),
     O(command='changeline.worktree.remove', when="view == changeline.worktrees && viewItem =~ /^changeline:worktree(;|$)/ && viewItem =~ /^(?!.*main)/", group='3_delete@1'),
@@ -581,6 +587,7 @@ keybindings = [
     O(command='editor.action.previousCommentThreadAction', key='ctrl+alt+up', mac='cmd+alt+up', when=f'{JB} && editorTextFocus && changeline.reviewModeOn'),
     O(command='workbench.action.editor.nextChange', key='ctrl+alt+shift+down', mac='ctrl+alt+shift+down', when=f'{JB} && editorTextFocus'),
     O(command='workbench.action.editor.previousChange', key='ctrl+alt+shift+up', mac='ctrl+alt+shift+up', when=f'{JB} && editorTextFocus'),
+    O(command='changeline.branches.copyName', key='ctrl+c', mac='cmd+c', when='inQuickOpen && changeline.branchesPopup'),
     O(command='changeline.stashChanges', key='', when='false'),
 ]
 keybindings = [k for k in keybindings if k.get('key') != '']
@@ -667,7 +674,7 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.cherryPick.addSourceReference', setting('boolean', True, 'Add the "cherry picked from commit ..." suffix (-x) when picking commits pushed to protected branches (`changeline.push.protectedBranches`).')),
     ('changeline.shelf.removeAfterUnshelve', setting('boolean', False, 'Remove successfully applied files from the shelf.')),
     ('changeline.clone.recurseSubmodules', setting('boolean', True, 'Clone submodules recursively by default (*Recursively clone submodules*).')),
-    ('changeline.worktrees.setupScript', setting('string', '', 'Command run in a terminal in every new worktree, e.g. `npm install`. Ignored files listed in `.worktreeinclude` (gitignore syntax) are copied into new worktrees.')),
+    ('changeline.worktrees.setupScript', setting('string', '', 'Default of *Run setup script* in the Create Worktree dialog: the absolute path of a script run in the new worktree with its path as argument, or a command line run by the shell. Output goes to the Git console; a failure or a run longer than five minutes is reported and the worktree is kept. Ignored files listed in `.worktreeinclude` (gitignore syntax) are copied into new worktrees.')),
     ('changeline.fetch.tags', setting('string', 'auto', 'Which tags *Fetch*, *Update Project* and auto fetch get (*Fetch tags*).', enum=['auto', 'sync', 'always', 'never'], enumDescriptions=['Tags that point to fetched commits (git default)', 'Also remove local tags that were deleted on the remote (--prune-tags)', 'All tags (--tags)', 'No tags (--no-tags)'])),
     ('changeline.addNewFiles', setting('string', 'ask', 'What happens when a file is created in VS Code inside a repository (*When files are created*).', enum=['ask', 'silently', 'never'], enumDescriptions=['Ask whether to add it to Git', 'Add it to Git silently', 'Do not add it'])),
     ('changeline.patch.afterCreate', setting('string', 'ask', 'What happens after a patch was saved to a file (*When patch is created*).', enum=['ask', 'reveal', 'nothing'], enumDescriptions=['Ask whether to show it in the file manager', 'Show it in the file manager', 'Do nothing'])),

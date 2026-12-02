@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as path from 'path';
 import * as vscode from 'vscode';
 import { GitError } from '../git/gitCli';
 import type { Repository } from '../git/repository';
@@ -9,7 +10,7 @@ import { ComparePanel } from '../webviews/comparePanel';
 import { showDialog } from '../webviews/dialogPanel';
 import { favoriteBranches, LogController, toggleFavoriteBranch } from '../views/logController';
 import { groupByPrefix } from '../shared/branchTree';
-import { newWorktree } from './worktrees';
+import { newWorktree, openWorktreeOf } from './worktrees';
 import { CommandContext, confirm, handleOutcome, resolveRepo, withSmartStash } from './common';
 
 interface BranchItem extends vscode.QuickPickItem {
@@ -99,11 +100,14 @@ export async function showBranchesPopup(arg?: unknown, singleRepository = false)
 			items.push({ label: vscode.l10n.t('$(debug-continue) Continue {0}', capitalize(r.state.operation)), action: 'continue', alwaysShow: true });
 			items.push({ label: vscode.l10n.t('$(debug-stop) Abort {0}', capitalize(r.state.operation)), action: 'abort', alwaysShow: true });
 		}
+		const review = s.checkedOutReview?.(r);
 		items.push(
 			{ label: vscode.l10n.t('$(arrow-down) Update Project...'), description: '⌘T', action: 'update', alwaysShow: true },
 			{ label: vscode.l10n.t('$(check) Commit...'), description: '⌘K', action: 'commit', alwaysShow: true },
 			{ label: vscode.l10n.t('$(arrow-up) Push...'), description: '⇧⌘K', action: 'push', alwaysShow: true },
+			...(review !== undefined ? [{ label: vscode.l10n.t('$(comment-discussion) Submit Review...'), description: `#${review}`, action: 'submitReview' as const, alwaysShow: true }] : []),
 			{ label: vscode.l10n.t('$(add) New Branch...'), action: 'newBranch', alwaysShow: true },
+			{ label: vscode.l10n.t('$(repo-forked) New Worktree...'), action: 'newWorktree', alwaysShow: true },
 			{ label: vscode.l10n.t('$(tag) Checkout Tag or Revision...'), action: 'checkoutRevision', alwaysShow: true },
 		);
 		const local = refs.filter((x) => x.type === 'head');
@@ -234,6 +238,10 @@ export async function showBranchesPopup(arg?: unknown, singleRepository = false)
 				return void vscode.commands.executeCommand('changeline.push', r);
 			case 'newBranch':
 				return void newBranch(r);
+			case 'newWorktree':
+				return void newWorktree(r);
+			case 'submitReview':
+				return void vscode.commands.executeCommand('changeline.pr.submitReview', r);
 			case 'checkoutRevision':
 				return void checkoutRevision(r);
 			case 'continue':
@@ -246,7 +254,34 @@ export async function showBranchesPopup(arg?: unknown, singleRepository = false)
 		}
 	});
 	qp.onDidHide(() => qp.dispose());
+	trackBranchesPopup(qp, (item) => item.ref?.shortName ?? (item.worktree ? item.label.replace(/^\$\([^)]+\)\s*/, '') : undefined));
 	qp.show();
+}
+
+let openPopup: { qp: vscode.QuickPick<vscode.QuickPickItem>; nameOf: (item: vscode.QuickPickItem) => string | undefined } | undefined;
+
+/** Marks a quick pick as the open branches popup, so Ctrl+C copies the name of its active branch. */
+export function trackBranchesPopup<T extends vscode.QuickPickItem>(qp: vscode.QuickPick<T>, nameOf: (item: T) => string | undefined): void {
+	const entry = { qp: qp as unknown as vscode.QuickPick<vscode.QuickPickItem>, nameOf: nameOf as (item: vscode.QuickPickItem) => string | undefined };
+	openPopup = entry;
+	void vscode.commands.executeCommand('setContext', 'changeline.branchesPopup', true);
+	qp.onDidHide(() => {
+		if (openPopup === entry) {
+			openPopup = undefined;
+			void vscode.commands.executeCommand('setContext', 'changeline.branchesPopup', false);
+		}
+	});
+}
+
+/** Ctrl+C in the branches popup: copies the name of the selected branch, tag or worktree branch. */
+export async function copyBranchName(): Promise<string | undefined> {
+	const item = openPopup?.qp.activeItems[0];
+	const name = item ? openPopup!.nameOf(item) : undefined;
+	if (name) {
+		await vscode.env.clipboard.writeText(name);
+		vscode.window.setStatusBarMessage(vscode.l10n.t('Copied {0}', name), 3000);
+	}
+	return name;
 }
 
 
@@ -265,6 +300,9 @@ export async function branchActions(repo: Repository, ref: RefInfo): Promise<voi
 	items.push({ label: vscode.l10n.t('$(add) New Branch from \'{0}\'...', name), id: 'newFrom' });
 	if (!isCurrent && ref.type !== 'tag') {
 		items.push({ label: vscode.l10n.t('$(repo-forked) Checkout in New Worktree...'), id: 'worktree' });
+	}
+	if (ref.type === 'head' && (await repo.listWorktrees().catch(() => [])).some((w) => w.branch === name && w.path !== path.normalize(repo.root))) {
+		items.push({ label: vscode.l10n.t('$(folder-opened) Open Worktree'), id: 'openWorktree' });
 	}
 	if (!isCurrent) {
 		if (ref.type !== 'tag') {
@@ -323,6 +361,8 @@ export async function runBranchAction(repo: Repository, ref: RefInfo, id: string
 			return;
 		case 'worktree':
 			return newWorktree(repo, ref.shortName, ref.type === 'head');
+		case 'openWorktree':
+			return openWorktreeOf(repo, name);
 		case 'newFrom':
 			return newBranch(repo, name, ref.type === 'remote' ? ref.shortName.slice((ref.remote?.length ?? 0) + 1) : undefined);
 		case 'checkoutRebase': {
@@ -618,31 +658,32 @@ export async function deleteBranch(repo: Repository, name: string): Promise<void
 		return;
 	}
 	const hash = ref.hash;
+	let unmerged = false;
 	try {
 		await repo.deleteBranch(name, false);
 	} catch (e) {
 		if (e instanceof GitError && /not fully merged/.test(e.stderr)) {
-			const ok = await confirm(vscode.l10n.t('Branch \'{0}\' is not fully merged.', name), vscode.l10n.t('Delete Anyway'), vscode.l10n.t('Commits only reachable from \'{0}\' will be lost (they can be restored right after deleting).', name));
-			if (!ok) {
-				return;
-			}
+			unmerged = true;
 			await repo.deleteBranch(name, true);
 		} else {
 			throw e;
 		}
 	}
-	const buttons = [vscode.l10n.t('Restore')];
-	if (ref.upstream) {
-		buttons.push(vscode.l10n.t('Delete Tracked Branch'));
-	}
-	void vscode.window.showInformationMessage(vscode.l10n.t('Deleted branch {0}', name), ...buttons).then(async (c) => {
-		if (c === vscode.l10n.t('Restore')) {
+	const restore = vscode.l10n.t('Restore');
+	const viewCommits = vscode.l10n.t('View Commits');
+	const deleteTracked = vscode.l10n.t('Delete Tracked Branch');
+	const buttons = [restore, ...(unmerged ? [viewCommits] : []), ...(ref.upstream ? [deleteTracked] : [])];
+	const message = unmerged ? vscode.l10n.t('Deleted branch {0}. Unmerged commits were discarded.', name) : vscode.l10n.t('Deleted branch {0}', name);
+	void vscode.window.showInformationMessage(message, ...buttons).then(async (c) => {
+		if (c === restore) {
 			await repo.createBranch(name, hash);
 			if (ref.upstream) {
 				await repo.setUpstream(name, ref.upstream);
 			}
 			void vscode.window.showInformationMessage(vscode.l10n.t('Restored branch {0}', name));
-		} else if (c === vscode.l10n.t('Delete Tracked Branch') && ref.upstream) {
+		} else if (c === viewCommits) {
+			await vscode.commands.executeCommand('changeline.showLog', { repo: repo.root, revisions: [`HEAD..${hash}`], title: vscode.l10n.t('Unmerged commits of {0}', name) });
+		} else if (c === deleteTracked && ref.upstream) {
 			const [remote, ...rest] = ref.upstream.split('/');
 			await repo.deleteRemoteBranch(remote, rest.join('/'));
 			void vscode.window.showInformationMessage(vscode.l10n.t('Deleted remote branch {0}', ref.upstream));
@@ -935,6 +976,7 @@ export async function resetDialog(repo: Repository, ref = 'HEAD', label?: string
 
 export function registerBranchCommands(ctx: CommandContext): void {
 	ctx.register('changeline.branches', (arg?: unknown) => showBranchesPopup(arg));
+	ctx.register('changeline.branches.copyName', () => copyBranchName());
 	ctx.register('changeline.newBranch', async (arg?: unknown) => {
 		if (!arg && services().repos.repositories.length > 1 && config('branches.syncControl', true)) {
 			const { newBranchInAll } = await import('./multiBranch');

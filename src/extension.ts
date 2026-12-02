@@ -22,7 +22,7 @@ import * as hosting from './hosting/service';
 import { CommitController } from './commit';
 import { GIT_SCHEME, GitContentProvider, TEXT_SCHEME, TextContentProvider } from './content';
 import { findGit, GitCli } from './git/gitCli';
-import { fetchDefaults } from './git/repository';
+import { fetchDefaults, Repository } from './git/repository';
 import { RepositoryManager } from './git/repositoryManager';
 import { services, setServices } from './services';
 import { ShelfManager } from './shelf';
@@ -47,7 +47,7 @@ import { StashView } from './views/stashView';
 
 export interface ChangelineApi {
 	readonly repositories: () => { root: string; branch?: string }[];
-	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView; revisionTree: RevisionTreeView; worktreesView: WorktreesView };
+	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView; revisionTree: RevisionTreeView; worktreesView: WorktreesView; statusBar: StatusBar };
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<ChangelineApi | undefined> {
@@ -238,6 +238,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	ctx.register('changeline.pr.startReview', (reply: vscode.CommentReply) => pullRequests.editorComments.submit(reply, 'review'));
 	ctx.register('changeline.pr.resolveThread', (thread: vscode.CommentThread) => pullRequests.editorComments.resolve(thread, true));
 	ctx.register('changeline.pr.toggleReviewMode', () => pullRequests.reviewMode.toggle());
+	services().checkedOutReview = (repo) => pullRequests.checkedOutReview(repo);
+	services().openPullRequests = (repo) => pullRequests.openRequestsByBranch(repo);
+	services().showPullRequest = (repo, n) => pullRequests.showReview(repo, n, false);
+	ctx.register('changeline.pr.submitReview', async (arg?: unknown) => {
+		const repo = (arg && typeof arg === 'object' && 'root' in arg ? (arg as Repository) : undefined) ?? services().repos.repositories.find((r) => pullRequests.checkedOutReview(r) !== undefined);
+		const n = repo && pullRequests.checkedOutReview(repo);
+		if (repo && n !== undefined) {
+			await pullRequests.showReview(repo, n);
+		}
+	});
 	ctx.register('changeline.pr.applySuggestion', (comment: PrEditorComment) => pullRequests.editorComments.applySuggestion(comment, false));
 	ctx.register('changeline.pr.commitSuggestion', (comment: PrEditorComment) => pullRequests.editorComments.applySuggestion(comment, true));
 	ctx.register('changeline.pr.editComment', (comment: PrEditorComment) => pullRequests.editorComments.startEdit(comment));
@@ -288,7 +298,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 
 	return {
 		repositories: () => services().repos.repositories.map((r) => ({ root: r.root, branch: r.state.branch })),
-		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView, revisionTree, worktreesView },
+		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView, revisionTree, worktreesView, statusBar },
 	};
 }
 

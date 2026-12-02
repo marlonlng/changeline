@@ -2841,6 +2841,136 @@ test('connection timeout, Pull dialog memory and the VCS operations popup', asyn
 	}
 });
 
+test('Worktrees: pull request title and Open Review, Choose Worktree to Open, .worktreeinclude from the dialog, setup script', async () => {
+	const repo = mainRepo();
+	const view = api._test.worktreesView;
+	const s = api._test.services();
+	const os = await import('os');
+	const base = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-wt2-'));
+	const [one, two, three] = ['one', 'two', 'three'].map((d) => path.join(base, d));
+	const original = { prs: s.openPullRequests, show: s.showPullRequest };
+	const shown: number[] = [];
+	const warnings: string[] = [];
+	const cmds = vscode.commands as any;
+	const exec = cmds.executeCommand;
+	const opened: string[] = [];
+	const restore = stubWindow({ warning: (m, items) => (warnings.push(m), items.find((i) => i === 'Create Anyway')), info: (_m, items) => items.find((i) => i === 'Continue') });
+	try {
+		await repo.run(['branch', 'wt-choose', 'HEAD']);
+		await repo.run(['worktree', 'add', '-q', one, 'wt-choose']);
+		await repo.run(['worktree', 'add', '-q', '--force', two, 'wt-choose']);
+		s.openPullRequests = async () => new Map([['wt-choose', { number: 7, title: 'Choose PR' }]]);
+		s.showPullRequest = async (_r, n) => void shown.push(n);
+		await vscode.commands.executeCommand('changeline.worktree.refresh');
+		const level = async () => {
+			const roots = await view.getChildren();
+			return roots.some((n) => n.type === 'repo') ? view.getChildren(roots.find((n) => n.type === 'repo' && n.repo === repo)) : roots;
+		};
+		const node = await waitFor(async () => (await level()).find((n) => n.type === 'worktree' && n.worktree.path === path.normalize(fs.realpathSync(one)) && !!n.pr), 'pull request of the worktree loaded');
+		const item = view.getTreeItem(node);
+		assert.match(String(item.description), /Choose PR/, 'the title of the pull request next to the branch');
+		assert.match(String(item.contextValue), /;pr/);
+		await vscode.commands.executeCommand('changeline.worktree.openReview', node, [node]);
+		assert.deepEqual(shown, [7], 'Open Review shows the pull request');
+
+		cmds.executeCommand = async (id: string, ...rest: unknown[]) => (id === 'vscode.openFolder' ? void opened.push((rest[0] as vscode.Uri).fsPath) : exec.call(cmds, id, ...rest));
+		let chooser: string | undefined;
+		const restorePick = stubWindow({
+			quickPick: (items) => {
+				const refItem = items.find((i: { ref?: { shortName: string } }) => i.ref?.shortName === 'wt-choose');
+				if (refItem) {
+					return refItem;
+				}
+				const open = items.find((i: { id?: string }) => i.id === 'openWorktree');
+				if (open) {
+					return open;
+				}
+				chooser = items.map((i: { description?: string }) => i.description).join(',');
+				return items.find((i: { dir?: string }) => i.dir === path.normalize(fs.realpathSync(two)));
+			},
+		});
+		try {
+			await vscode.commands.executeCommand('changeline.showLog');
+			const c = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+			await vscode.commands.executeCommand('changeline.log.branchesAtCommit', { logId: c.id, hash: await repo.revParse('HEAD') });
+		} finally {
+			restorePick();
+			cmds.executeCommand = exec;
+		}
+		assert.ok(chooser?.includes(path.basename(one)) && chooser.includes(path.basename(two)), `Choose Worktree to Open lists both worktrees: ${chooser}`);
+		assert.deepEqual(opened, [path.normalize(fs.realpathSync(two))], 'the chosen worktree opened');
+
+		const script = path.join(base, 'setup.sh');
+		fs.writeFileSync(script, '#!/bin/sh\necho "$1" > setup-ran.txt\nexit 3\n');
+		fs.chmodSync(script, 0o755);
+		let round = 0;
+		api._test.setDialogResponder((spec) => {
+			if (spec.title !== 'Create Worktree') {
+				return undefined;
+			}
+			round++;
+			const extra = spec.extraButtons?.[0];
+			if (round === 1) {
+				assert.equal(extra?.label, 'Create .worktreeinclude');
+				return { button: 'includes', values: { ref: 'wt-choose', createBranch: true, branch: 'wt-three', dir: three, copyIncludes: true, runScript: true, script } };
+			}
+			assert.equal(extra?.label, 'Edit .worktreeinclude', 'the file exists now');
+			assert.equal(spec.fields.find((f) => f.id === 'branch')?.value, 'wt-three', 'the dialog comes back with the values entered before');
+			return { button: 'ok', values: { ref: 'wt-choose', createBranch: true, branch: 'wt-three', dir: three, copyIncludes: true, runScript: true, script } };
+		});
+		await vscode.commands.executeCommand('changeline.worktree.new', { type: 'repo', repo });
+		assert.equal(round, 2);
+		assert.ok(fs.readFileSync(path.join(ws, '.worktreeinclude'), 'utf8').split('\n').includes('.env.local'), 'suggested patterns');
+		assert.equal(fs.readFileSync(path.join(three, 'setup-ran.txt'), 'utf8').trim(), three, 'the script ran in the worktree with its path as argument');
+		assert.ok(warnings.some((w) => /The setup script failed with exit code 3\. The worktree was kept\./.test(w)), warnings.join(' | '));
+		assert.ok(fs.existsSync(three), 'worktree kept');
+	} finally {
+		restore();
+		cmds.executeCommand = exec;
+		s.openPullRequests = original.prs;
+		s.showPullRequest = original.show;
+		api._test.setDialogResponder(undefined);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		for (const dir of [one, two, three]) {
+			await repo.run(['worktree', 'remove', '--force', dir]).catch(() => undefined);
+		}
+		await repo.run(['branch', '-D', 'wt-choose', 'wt-three']).catch(() => undefined);
+		fs.rmSync(path.join(ws, '.worktreeinclude'), { force: true });
+		await repo.refresh();
+		fs.rmSync(base, { recursive: true, force: true });
+	}
+});
+
+test('branch delete: an unmerged branch is deleted right away, View Commits and Restore in the notification', async () => {
+	const repo = mainRepo();
+	const original = repo.state.branch!;
+	const messages: string[] = [];
+	let answer = 'View Commits';
+	const restore = stubWindow({ info: (m, items) => (messages.push(m), items.includes(answer) ? answer : undefined), quickPick: (items) => items.find((i: { label: string }) => i.label === 'del-unmerged') });
+	try {
+		await repo.run(['checkout', '-q', '-b', 'del-unmerged']);
+		const lost = await commitFile('del-unmerged.txt', 'x\n', 'only on the deleted branch');
+		await repo.run(['checkout', '-q', original]);
+		await repo.refresh();
+		await vscode.commands.executeCommand('changeline.deleteBranch', repo);
+		await repo.refresh();
+		assert.ok(!repo.refs.some((r) => r.shortName === 'del-unmerged'), 'deleted without asking');
+		assert.ok(messages.includes('Deleted branch del-unmerged. Unmerged commits were discarded.'), messages.join(' | '));
+		await waitFor(() => hasTab('Unmerged commits of del-unmerged'), 'View Commits opened the log of the discarded commits');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await repo.run(['branch', 'del-unmerged', lost]);
+		await repo.refresh();
+		answer = 'Restore';
+		await vscode.commands.executeCommand('changeline.deleteBranch', repo);
+		await waitFor(async () => (await repo.getRefs()).find((r) => r.shortName === 'del-unmerged')?.hash === lost, 'Restore brings the branch back');
+	} finally {
+		restore();
+		await repo.run(['checkout', '-q', original]).catch(() => undefined);
+		await repo.run(['branch', '-D', 'del-unmerged']).catch(() => undefined);
+		await repo.refresh();
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

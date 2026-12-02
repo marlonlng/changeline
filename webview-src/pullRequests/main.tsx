@@ -222,6 +222,9 @@ function App() {
 		void start();
 		const offs = [
 			on('refresh', () => void start()),
+			on<{ number: number; composer: boolean }>('review', (p) => {
+				void loadDetails(p.number).then(() => p.composer && setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer > textarea')?.focus(), 50));
+			}),
 			on<number>('updated', (n) => {
 				if (n === selectedRef.current) {
 					void loadDetails(n);

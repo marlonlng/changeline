@@ -321,7 +321,7 @@
 	"config.fetch.tags.sync": "Zusätzlich lokale Tags entfernen, die auf dem Remote gelöscht wurden (--prune-tags)",
 	"config.fetch.tags.always": "Alle Tags (--tags)",
 	"config.fetch.tags.never": "Keine Tags (--no-tags)",
-	"config.worktrees.setupScript": "Befehl, der in jedem neuen Worktree in einem Terminal läuft, z. B. `npm install`. Ignorierte Dateien, die in `.worktreeinclude` (gitignore-Syntax) stehen, werden in neue Worktrees kopiert.",
+	"config.worktrees.setupScript": "Vorgabe für *Run setup script* im Dialog „Create Worktree“: der absolute Pfad eines Skripts, das im neuen Worktree mit dessen Pfad als Argument läuft, oder eine Befehlszeile für die Shell. Die Ausgabe landet in der Git-Konsole; ein Fehler oder eine Laufzeit über fünf Minuten wird gemeldet, der Worktree bleibt erhalten. Ignorierte Dateien aus `.worktreeinclude` (gitignore-Syntax) werden in neue Worktrees kopiert.",
 	"command.unshallow": "Vollständige Historie holen (Unshallow)",
 	"config.clone.recurseSubmodules": "Submodule standardmäßig rekursiv klonen (*Recursively clone submodules*).",
 	"config.update.method.reset": "Auf den Remote-Branch zurücksetzen (verwirft lokale Commits)",
@@ -427,5 +427,8 @@
 	"command.searchCommits": "Commits durchsuchen...",
 	"config.log.indexing": "Die Historie der Repositories im Hintergrund indizieren (*Enable Git log indexing*): Der Log filtert nach Text, Benutzer und Datum ohne git und behält den Graph der passenden Commits, und „Commits durchsuchen“ durchsucht alle Nachrichten.",
 	"config.hosting.connectionTimeout": "Sekunden, die auf eine Antwort von GitHub und GitLab gewartet wird, bevor eine Anfrage fehlschlägt (*Connection timeout*). 0 wartet ohne Begrenzung.",
-	"color.reviewModeForeground": "Markierungen von Review Mode in Gutter und Übersichtslineal: Zeilen, die sich von der Basis des Pull oder Merge Requests unterscheiden."
+	"color.reviewModeForeground": "Markierungen von Review Mode in Gutter und Übersichtslineal: Zeilen, die sich von der Basis des Pull oder Merge Requests unterscheiden.",
+	"command.pr.submitReview": "Review abschicken...",
+	"command.branches.copyName": "Branch-Namen kopieren",
+	"command.worktree.openReview": "Review öffnen"
 }

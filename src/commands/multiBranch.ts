@@ -6,7 +6,7 @@ import type { RefInfo, RefType } from '../shared/types';
 import { config, isValidBranchName, plural } from '../util';
 import { ComparePanel } from '../webviews/comparePanel';
 import { showDialog } from '../webviews/dialogPanel';
-import { showBranchesPopup } from './branches';
+import { showBranchesPopup, trackBranchesPopup } from './branches';
 import { checkoutRef, checkoutRemoteBranch } from './branches';
 import { confirm, withSmartStash } from './common';
 
@@ -77,12 +77,24 @@ export async function showMultiRepoBranchesPopup(): Promise<void> {
 	section(vscode.l10n.t('Common Local Branches'), 'head', 'git-branch');
 	section(vscode.l10n.t('Common Remote Branches'), 'remote', 'cloud');
 	section(vscode.l10n.t('Common Tags'), 'tag', 'tag');
-	const pick = await vscode.window.showQuickPick(items, {
-		title: sameBranch
-			? vscode.l10n.t('Git Branches · {0} repositories · {1} · synchronous branch control', repos.length, branchesOf[0])
-			: vscode.l10n.t('Git Branches · {0} repositories · synchronous branch control', repos.length),
-		placeHolder: vscode.l10n.t('Branch operations are executed in all repositories'),
-		matchOnDescription: true,
+	const qp = vscode.window.createQuickPick<Item>();
+	qp.items = items;
+	qp.title = sameBranch
+		? vscode.l10n.t('Git Branches · {0} repositories · {1} · synchronous branch control', repos.length, branchesOf[0])
+		: vscode.l10n.t('Git Branches · {0} repositories · synchronous branch control', repos.length);
+	qp.placeholder = vscode.l10n.t('Branch operations are executed in all repositories');
+	qp.matchOnDescription = true;
+	trackBranchesPopup(qp, (item) => item.common?.name);
+	const pick = await new Promise<Item | undefined>((resolve) => {
+		qp.onDidAccept(() => {
+			resolve(qp.selectedItems[0]);
+			qp.hide();
+		});
+		qp.onDidHide(() => {
+			resolve(undefined);
+			qp.dispose();
+		});
+		qp.show();
 	});
 	if (!pick) {
 		return;
