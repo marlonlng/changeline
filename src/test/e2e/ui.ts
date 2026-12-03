@@ -908,7 +908,9 @@ test('log: graph, labels, details, merge parents, text filter, highlight, collap
 	assert.deepEqual(await v.eval(`[...document.querySelectorAll('.commit-row .subject .text')].map((e) => e.textContent)`), ["Merge branch 'theirs-br'", 'side ours', 'side theirs', 'side base']);
 	await v.waitFor(`document.querySelectorAll('.commit-row svg.graph circle').length === 4 && document.querySelectorAll('.commit-row svg.graph path').length > 0`, 'the graph of the matching commits stays while filtering (log index)');
 	void vscode.commands.executeCommand('changeline.searchCommits', repo());
-	await waitFor(async () => (await quickPickRows()).some((r) => r.includes('side theirs')) && (await quickPickRows()).some((r) => r.includes('feature')), 'Search Commits lists commits, branches and tags');
+	const searchFor = async (text: string) => (await workbench()).eval(`(() => { const i = document.querySelector('.quick-input-widget .quick-input-box input'); if (!i) return false; i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+	await waitFor(async () => (await searchFor('side theirs')) && (await quickPickRows()).some((r) => r.includes('side theirs')), 'Search Commits finds commits');
+	await waitFor(async () => (await searchFor('feature')) && (await quickPickRows()).some((r) => r.includes('feature')), 'Search Commits finds branches and tags');
 	await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
 	await v.type('.search input[type="search"]', '');
 	await v.key('Enter', {}, '.search input[type="search"]');
@@ -1054,11 +1056,11 @@ test('compare directories: the differences pane is a diff viewer (F7, Alt+arrows
 		await w.key('F7');
 		await w.waitFor(`!!document.querySelector('.preview .pane.r .ch.current[data-chunk="1"]') && ${row('one.txt')}.classList.contains('selected')`, 'F7 goes to the next change of the file first');
 		await w.key('F7');
-		await w.waitFor(`${row('three.txt')}.classList.contains('selected')`, 'then to the next file that differs');
+		await w.waitFor(`${row('three.txt')}.classList.contains('selected') && [...document.querySelectorAll('.preview .pane.r .code')].some((e) => e.textContent === 'q')`, 'then to the next file that differs');
 		await w.key('ArrowLeft', { alt: true });
-		await w.waitFor(`${row('one.txt')}.classList.contains('selected')`, 'Alt+Left: previous file');
+		await w.waitFor(`${row('one.txt')}.classList.contains('selected') && document.querySelectorAll('.preview .pane.r [data-chunk]').length === 2`, 'Alt+Left: previous file');
 		await w.key('ArrowRight', { alt: true });
-		await w.waitFor(`${row('three.txt')}.classList.contains('selected')`, 'Alt+Right: next file');
+		await w.waitFor(`${row('three.txt')}.classList.contains('selected') && [...document.querySelectorAll('.preview .pane.r .code')].some((e) => e.textContent === 'q')`, 'Alt+Right: next file');
 		await w.key('ArrowLeft', { alt: true });
 		await w.waitFor(`${row('one.txt')}.classList.contains('selected') && document.querySelectorAll('.preview .pane.r [data-chunk]').length === 2`, 'back to the first file');
 
@@ -1308,8 +1310,9 @@ test('log: all repositories in one log with a root column', async () => {
 			w.showQuickPick = pick;
 		}
 		const view = api._test.logView.current!;
+		const before = new Set(api._test.logControllers());
 		await vscode.commands.executeCommand('changeline.showLogInNewTab', { logId: view.id });
-		const tab = await waitFor(() => api._test.logControllers().find((x) => x !== view && x.repoRoot === '*'), 'the + opens a log of all repositories');
+		const tab = await waitFor(() => api._test.logControllers().find((x) => !before.has(x) && x.repoRoot === '*'), 'the + opens a log of all repositories');
 		assert.deepEqual(tab.scope.filters?.roots?.map((x) => fs.realpathSync(x)), [fs.realpathSync(nested)], 'with the Roots filter');
 		await closeAll();
 		await v.click('button.filter-main[title="Roots: nested-repo"] + .filter-clear');
