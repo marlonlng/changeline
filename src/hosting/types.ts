@@ -93,6 +93,8 @@ export interface CreatePrParams {
 	title: string;
 	body: string;
 	head: string;
+	/** GitLab: the project the head branch is pushed to when it is not the base project (a fork). */
+	headProject?: string;
 	base: string;
 	draft: boolean;
 	reviewers: string[];

@@ -1616,5 +1616,13 @@
 	"Select": "Auswählen",
 	"Has changed files": "Enthält geänderte Dateien",
 	"Has changed files in subfolders": "Enthält geänderte Dateien in Unterordnern",
-	"Commit Changes": "Änderungen committen"
+	"Commit Changes": "Änderungen committen",
+	"Account for {0}": "Konto für {0}",
+	"The account that shares the project": "Das Konto, das das Projekt teilt",
+	"default": "Standard",
+	"Checkout '{0}'": "Checkout '{0}'",
+	"Show '{0}' in Git Log": "'{0}' im Git Log zeigen",
+	"Branch Actions": "Branch-Aktionen",
+	"Delete the worktree": "Worktree löschen",
+	"Deletes {0} and closes this window after the review is sent": "Löscht {0} und schließt dieses Fenster, nachdem das Review gesendet ist"
 }

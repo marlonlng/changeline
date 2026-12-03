@@ -1,13 +1,15 @@
+import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { checkoutRef, checkoutRemoteBranch } from '../commands/branches';
 import { commitFileTarget, DiffTarget, openDiff, ReviewComment, revisionTarget } from '../diff';
 import type { Repository } from '../git/repository';
-import { fetchPullRequest, forgetHosting, Hosting, hostingFor, setToken } from '../hosting/service';
+import { fetchPullRequest, forgetHosting, Hosting, hostingFor, knownHosts, setToken } from '../hosting/service';
 import type { HostingProvider, LineCommentParams, PrDetails, PrQuery, PrState, PrTimelineItem, PullRequest, ReviewVerdict } from '../hosting/types';
 import { services } from '../services';
 import type { FileChange } from '../shared/types';
-import { config, errorMessage, plural, showError } from '../util';
+import { config, errorMessage, plural, samePath, showError } from '../util';
 import { ComparePanel } from '../webviews/comparePanel';
 import { showDialog } from '../webviews/dialogPanel';
 import { PrEditorComments } from './prEditorComments';
@@ -30,6 +32,8 @@ export function suggestionText(body: string): string | undefined {
 	const m = /```suggestion[^\n]*\r?\n([\s\S]*?)```/.exec(body);
 	return m ? m[1] : undefined;
 }
+
+const OPEN_REVIEW_KEY = 'changeline.pullRequests.openOnStart';
 
 export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disposable {
 	static readonly viewId = 'changeline.pullRequests';
@@ -237,7 +241,8 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 				}
 				return h.provider.uploadFile(picked[0].path.split('/').pop() ?? 'file', await vscode.workspace.fs.readFile(picked[0]));
 			},
-			submitReview: (p: { number: number; verdict: ReviewVerdict; body: string }) => this.submitReview(p.number, p.verdict, p.body),
+			submitReview: (p: { number: number; verdict: ReviewVerdict; body: string; deleteWorktree?: boolean }) => this.submitReview(p.number, p.verdict, p.body, p.deleteWorktree ?? false),
+			reviewWorktree: async (p: { number: number }) => (await this.reviewWorktree(p.number))?.path,
 			discardReview: async (p: { number: number }) => {
 				const ok = await vscode.window.showWarningMessage(vscode.l10n.t('Discard the pending review?'), { modal: true }, vscode.l10n.t('Discard'));
 				if (ok) {
@@ -312,13 +317,19 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 				const h = await this.hosting();
 				await h.provider.setState(p.number, p.state);
 			},
-			comment: async (p: { number: number; body: string }) => {
+			comment: async (p: { number: number; body: string; deleteWorktree?: boolean }) => {
 				const h = await this.hosting();
 				await h.provider.comment(p.number, p.body);
+				if (p.deleteWorktree) {
+					await this.removeReviewWorktree(p.number);
+				}
 			},
-			review: async (p: { number: number; verdict: 'approve' | 'request_changes' | 'comment'; body: string }) => {
+			review: async (p: { number: number; verdict: 'approve' | 'request_changes' | 'comment'; body: string; deleteWorktree?: boolean }) => {
 				const h = await this.hosting();
 				await h.provider.review(p.number, p.verdict, p.body);
+				if (p.deleteWorktree) {
+					await this.removeReviewWorktree(p.number);
+				}
 			},
 			openFile: (p: { number: number; path: string }) => this.openFiles(p.number, p.path),
 			openSource: async (p: { path: string }) => {
@@ -467,8 +478,29 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 			repo.run(['fetch', '--no-tags', h.target.remote, `+${h.provider.headRefSpec(n)}:refs/heads/${local}`], { log: true }),
 		);
 		await repo.getRefs();
-		const { newWorktree } = await import('../commands/worktrees');
-		await newWorktree(repo, local, true);
+		const base = path.join(os.tmpdir(), 'changeline-worktrees', `${repo.name}-${local.replace(/[^\w.-]+/g, '-')}`);
+		let dir = base;
+		for (let i = 2; fs.existsSync(dir); i++) {
+			dir = `${base}-${i}`;
+		}
+		await fs.promises.mkdir(path.dirname(dir), { recursive: true });
+		await repo.addWorktree(dir, local);
+		const { setUpWorktree } = await import('../commands/worktrees');
+		await setUpWorktree(repo, dir, true, config('worktrees.setupScript', '').trim() || undefined);
+		await services().context.globalState.update(OPEN_REVIEW_KEY, { path: dir, number: n });
+		await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(dir), true);
+	}
+
+	/** A window opened by Open in Worktree shows the details of its pull request, which starts Review Mode. */
+	async openPendingReview(): Promise<void> {
+		const pending = services().context.globalState.get<{ path: string; number: number }>(OPEN_REVIEW_KEY);
+		const repo = pending && services().repos.repositories.find((r) => samePath(r.root, pending.path));
+		if (!pending || !repo) {
+			return;
+		}
+		await services().context.globalState.update(OPEN_REVIEW_KEY, undefined);
+		await vscode.commands.executeCommand('changeline.pullRequests.focus');
+		await this.showReview(repo, pending.number, false);
 	}
 
 	private async checkout(n: number): Promise<void> {
@@ -647,28 +679,47 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 	}
 
 	/** Submits the pending review with its collected comments. */
-	async submitReview(n: number, verdict: ReviewVerdict, body: string): Promise<void> {
+	async submitReview(n: number, verdict: ReviewVerdict, body: string, deleteWorktree?: boolean): Promise<void> {
 		const h = await this.hosting();
 		await h.provider.submitReview(n, verdict, body, this.pending(n));
 		await this.setPending(n, []);
-		await this.offerWorktreeRemoval(n);
+		if (deleteWorktree) {
+			await this.removeReviewWorktree(n);
+		} else if (deleteWorktree === undefined) {
+			await this.offerWorktreeRemoval(n);
+		}
 	}
 
-	/** JetBrains' "Delete the worktree" after submitting the review of a request that was opened in its own worktree. */
-	async offerWorktreeRemoval(n: number): Promise<boolean> {
+	/** The worktree of this window when it was opened for the review of request `n` (Open in Worktree). */
+	async reviewWorktree(n: number): Promise<{ path: string; main: string } | undefined> {
 		const repo = this.repo;
 		const list = repo ? await repo.listWorktrees().catch(() => []) : [];
 		const here = repo && list.slice(1).find((w) => path.resolve(w.path) === path.resolve(repo.root) && w.branch?.startsWith(`pr/${n}-`));
-		if (!repo || !here) {
+		return here ? { path: here.path, main: list[0].path } : undefined;
+	}
+
+	/** Deletes the worktree of the review and closes its window (JetBrains' Delete the worktree checkbox of the review). */
+	async removeReviewWorktree(n: number): Promise<boolean> {
+		const wt = await this.reviewWorktree(n);
+		if (!wt) {
+			return false;
+		}
+		await services().git.exec(wt.main, ['worktree', 'remove', '--force', wt.path], { log: true });
+		await vscode.commands.executeCommand('workbench.action.closeWindow');
+		return true;
+	}
+
+	/** Offers to delete the worktree after a review submitted from the editor, which has no Delete the worktree checkbox. */
+	async offerWorktreeRemoval(n: number): Promise<boolean> {
+		const wt = await this.reviewWorktree(n);
+		if (!wt) {
 			return false;
 		}
 		const del = vscode.l10n.t('Delete the Worktree');
-		if ((await vscode.window.showInformationMessage(vscode.l10n.t('The review of #{0} is submitted. Delete its worktree {1} and close this window?', n, here.path), del)) !== del) {
+		if ((await vscode.window.showInformationMessage(vscode.l10n.t('The review of #{0} is submitted. Delete its worktree {1} and close this window?', n, wt.path), del)) !== del) {
 			return false;
 		}
-		await services().git.exec(list[0].path, ['worktree', 'remove', '--force', here.path], { log: true });
-		await vscode.commands.executeCommand('workbench.action.closeWindow');
-		return true;
+		return this.removeReviewWorktree(n);
 	}
 
 	/** JetBrains "Apply Suggestion": replaces the commented lines of the local file with the suggested text. */
@@ -836,6 +887,11 @@ export async function createPullRequest(repo: Repository): Promise<void> {
 		}
 	}
 	let head = chosen;
+	let headProject: string | undefined;
+	if (h.target.kind === 'gitlab' && pushTo !== h.target.remote) {
+		const url = remotes.find((r) => r.name === pushTo)?.fetchUrl ?? '';
+		headProject = (await import('../hosting/detect')).detectHosting([{ name: pushTo, fetchUrl: url, pushUrl: url }], [], knownHosts().gitlab)?.path;
+	}
 	if (h.target.kind === 'github' && pushTo !== h.target.remote) {
 		const url = remotes.find((r) => r.name === pushTo)?.fetchUrl ?? '';
 		const owner = /[:/]([^/:]+)\/[^/]+?(?:\.git)?\/?$/.exec(url)?.[1];
@@ -848,6 +904,7 @@ export async function createPullRequest(repo: Repository): Promise<void> {
 			title: String(v.title).trim(),
 			body: String(v.body ?? ''),
 			head,
+			headProject,
 			base: String(v.base).trim(),
 			draft: v.draft === true,
 			reviewers: list(v.reviewers),

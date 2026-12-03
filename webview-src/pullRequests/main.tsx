@@ -3,7 +3,7 @@ import './style.css';
 import MarkdownIt from 'markdown-it';
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { FileTree, Icon, IconButton, PopupMenu, useKeys, useSplitter } from '../common/components';
+import { Checkbox, FileTree, Icon, IconButton, PopupMenu, useKeys, useSplitter } from '../common/components';
 import { formatDate } from '../common/format';
 import { linkMentions } from '../common/diffRender';
 import { call, on } from '../common/rpc';
@@ -149,6 +149,9 @@ function App() {
 	const [sort, setSort] = useState<SortOrder>('updated');
 	const [page, setPage] = useState(1);
 	const [hasMore, setHasMore] = useState(false);
+	const [branchMenu, setBranchMenu] = useState<{ x: number; y: number } | null>(null);
+	const [reviewWorktree, setReviewWorktree] = useState<string | undefined>(undefined);
+	const [deleteWorktree, setDeleteWorktree] = useState(false);
 	const [listMenu, setListMenu] = useState<{ x: number; y: number; kind: 'filter' | 'sort' | 'item'; pr?: PullRequest } | null>(null);
 	const [reactMenu, setReactMenu] = useState<{ x: number; y: number; id: string } | null>(null);
 	const [users, setUsers] = useState<string[] | undefined>(undefined);
@@ -234,6 +237,7 @@ function App() {
 
 	const loadDetails = async (n: number) => {
 		setSelected(n);
+		void call<string | undefined>('reviewWorktree', { number: n }).then(setReviewWorktree, () => setReviewWorktree(undefined));
 		try {
 			setDetails(await call<Details>('details', { number: n }));
 		} catch (e) {
@@ -536,7 +540,7 @@ function App() {
 									{details.state === 'open' && !editing && <IconButton icon="edit" title={t('Edit Title')} onClick={() => setEditing({ field: 'title', value: details.title })} />}
 								</div>
 								<div class="jg-muted sub">
-									{tx('{0} wants to merge {1} into {2} · opened {3}', <b>{details.author.login}</b>, <code>{details.headRef}</code>, <code>{details.baseRef}</code>, formatDate(unix(details.createdAt), 'relative'))}
+									{tx('{0} wants to merge {1} into {2} · opened {3}', <b>{details.author.login}</b>, <a class="jg-link head-ref" title={t('Branch Actions')} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setBranchMenu({ x: r.left, y: r.bottom + 2 }); }}><code>{details.headRef}</code></a>, <code>{details.baseRef}</code>, formatDate(unix(details.createdAt), 'relative'))}
 									{details.checks && details.checks.state !== 'none' && (
 										<span class={`checks ${details.checks.state}`}>
 											{' '}
@@ -804,6 +808,11 @@ function App() {
 														))}
 												</div>
 											)}
+											{reviewWorktree && (
+												<div class="delete-worktree">
+													<Checkbox checked={deleteWorktree} onChange={setDeleteWorktree} label={t('Delete the worktree')} title={t('Deletes {0} and closes this window after the review is sent', reviewWorktree)} />
+												</div>
+											)}
 											<div class="composer-buttons">
 												{init.hosting?.kind === 'gitlab' && (
 													<IconButton
@@ -815,16 +824,16 @@ function App() {
 													/>
 												)}
 												{details.pending > 0 ? (
-													<button class="jg-btn" disabled={busy} onClick={() => act('submitReview', { number: details.number, verdict: 'comment', body: comment }).then(() => setComment(''))}>
+													<button class="jg-btn" disabled={busy} onClick={() => act('submitReview', { number: details.number, verdict: 'comment', body: comment, deleteWorktree }).then(() => setComment(''))}>
 														{t('Submit Review')}
 													</button>
 												) : (
-													<button class="jg-btn" disabled={busy || !comment.trim()} onClick={() => act('comment', { number: details.number, body: comment }).then(() => setComment(''))}>
+													<button class="jg-btn" disabled={busy || !comment.trim()} onClick={() => act('comment', { number: details.number, body: comment, deleteWorktree }).then(() => setComment(''))}>
 														{t('Comment')}
 													</button>
 												)}
 												<span class="spacer" />
-												<button class="jg-btn" disabled={busy} onClick={() => act(details.pending > 0 ? 'submitReview' : 'review', { number: details.number, verdict: 'request_changes', body: comment }).then(() => setComment(''))}>
+												<button class="jg-btn" disabled={busy} onClick={() => act(details.pending > 0 ? 'submitReview' : 'review', { number: details.number, verdict: 'request_changes', body: comment, deleteWorktree }).then(() => setComment(''))}>
 													{t('Request Changes')}
 												</button>
 												{details.reviewers.some((r) => r.user.login === me && r.state === 'approved') ? (
@@ -832,7 +841,7 @@ function App() {
 														{t('Revoke Approval')}
 													</button>
 												) : (
-													<button class="jg-btn primary" disabled={busy} onClick={() => act(details.pending > 0 ? 'submitReview' : 'review', { number: details.number, verdict: 'approve', body: comment }).then(() => setComment(''))}>
+													<button class="jg-btn primary" disabled={busy} onClick={() => act(details.pending > 0 ? 'submitReview' : 'review', { number: details.number, verdict: 'approve', body: comment, deleteWorktree }).then(() => setComment(''))}>
 														{t('Approve')}
 													</button>
 												)}
@@ -947,6 +956,18 @@ function App() {
 						'sep',
 						{ label: t('Mark as Viewed'), icon: 'eye', onClick: () => void Promise.all(fileMenu.paths.map((path) => call('setViewed', { number: details.number, path, viewed: true }))).then(() => loadDetails(details.number)) },
 						{ label: t('Mark as Not Viewed'), icon: 'eye-closed', onClick: () => void Promise.all(fileMenu.paths.map((path) => call('setViewed', { number: details.number, path, viewed: false }))).then(() => loadDetails(details.number)) },
+					]}
+				/>
+			)}
+			{branchMenu && details && (
+				<PopupMenu
+					x={branchMenu.x}
+					y={branchMenu.y}
+					onClose={() => setBranchMenu(null)}
+					items={[
+						{ label: t("Checkout '{0}'", details.headRef), icon: 'check', onClick: () => void act('checkout', { number: details.number }, false) },
+						{ label: t("Show '{0}' in Git Log", details.headRef), icon: 'history', onClick: () => void act('showInLog', { number: details.number }, false) },
+						{ label: t('Open in Worktree'), icon: 'repo-forked', onClick: () => void act('openInWorktree', { number: details.number }, false) },
 					]}
 				/>
 			)}

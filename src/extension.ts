@@ -352,6 +352,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	if (showIgnored) {
 		await Promise.all(repos.repositories.map((r) => r.refresh()));
 	}
+	void pullRequests.openPendingReview();
 	if (!commit.message) {
 		void commit.loadTemplate();
 	}

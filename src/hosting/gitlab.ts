@@ -142,7 +142,15 @@ export class GitLabProvider implements HostingProvider {
 
 	/** Projects the user is a member of, for the project of a snippet. */
 	async memberProjects(): Promise<string[]> {
-		return (await this.call<any[]>('/projects?membership=true&per_page=100&order_by=last_activity_at&simple=true')).map((p) => String(p.path_with_namespace));
+		const out: string[] = [];
+		for (let page = 1; page <= 20; page++) {
+			const list = await this.call<any[]>(`/projects?membership=true&per_page=100&page=${page}&order_by=last_activity_at&simple=true`);
+			out.push(...list.map((p) => String(p.path_with_namespace)));
+			if (list.length < 100) {
+				break;
+			}
+		}
+		return out;
 	}
 
 	async protectedBranches(): Promise<string[]> {
@@ -200,7 +208,12 @@ export class GitLabProvider implements HostingProvider {
 			this.call<any>(`${this.base}/merge_requests/${n}/approvals`).catch(() => ({ approved_by: [] })),
 			this.call<any[]>(`${this.base}/merge_requests/${n}/discussions?per_page=100`).catch(() => []),
 		]);
-		const reviewers: PrReviewer[] = (m.reviewers ?? []).map((r: any) => ({ user: user(r), state: 'pending' as const }));
+		const reviewState = new Map<string, PrReviewer['state']>();
+		for (const r of await this.call<any[]>(`${this.base}/merge_requests/${n}/reviewers`).catch(() => [])) {
+			const state = r.state === 'requested_changes' ? 'changes_requested' : r.state === 'approved' ? 'approved' : r.state === 'reviewed' || r.state === 'unapproved' ? 'commented' : 'pending';
+			reviewState.set(String(r.user?.username), state);
+		}
+		const reviewers: PrReviewer[] = (m.reviewers ?? []).map((r: any) => ({ user: user(r), state: reviewState.get(String(r.username)) ?? ('pending' as const) }));
 		for (const a of approvals.approved_by ?? []) {
 			const existing = reviewers.find((r) => r.user.login === a.user?.username);
 			if (existing) {
@@ -281,7 +294,10 @@ export class GitLabProvider implements HostingProvider {
 		const ids = async (names: string[]) => (await Promise.all(names.map((u) => this.call<any[]>(`/users?username=${encodeURIComponent(u)}`)))).map((list) => list[0]?.id).filter((id): id is number => typeof id === 'number');
 		const reviewerIds = params.reviewers.length ? await ids(params.reviewers) : [];
 		const assigneeIds = params.assignees?.length ? await ids(params.assignees) : [];
-		const m = await this.call<any>(`${this.base}/merge_requests`, 'POST', {
+		const fromFork = !!params.headProject && params.headProject !== this.projectPath;
+		const target = fromFork ? await this.call<any>(this.base) : undefined;
+		const m = await this.call<any>(fromFork ? `/projects/${encodeURIComponent(params.headProject!)}/merge_requests` : `${this.base}/merge_requests`, 'POST', {
+			target_project_id: target?.id,
 			source_branch: params.head,
 			target_branch: params.base,
 			title: params.draft && !/^draft:/i.test(params.title) ? `Draft: ${params.title}` : params.title,

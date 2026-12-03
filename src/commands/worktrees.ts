@@ -79,23 +79,30 @@ export async function newWorktree(repo: Repository, ref?: string, local = false,
 		force = true;
 	}
 	await repo.addWorktree(dir, target, newBranch, force);
-	for (const rel of v.copyIncludes === false ? [] : await repo.worktreeIncludes().catch(() => includes)) {
+	const scriptPath = String(v.script ?? '').trim();
+	if (v.runScript === true && scriptPath) {
+		await state.update('changeline.worktrees.lastScript', scriptPath);
+	}
+	await setUpWorktree(repo, dir, v.copyIncludes !== false, v.runScript === true ? scriptPath : undefined);
+	const choice = await vscode.window.showInformationMessage(vscode.l10n.t('Created worktree in {0}.', dir), vscode.l10n.t('Open in New Window'), vscode.l10n.t('Add to Workspace'));
+	if (choice === vscode.l10n.t('Open in New Window')) {
+		await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(dir), true);
+	} else if (choice === vscode.l10n.t('Add to Workspace')) {
+		vscode.workspace.updateWorkspaceFolders(vscode.workspace.workspaceFolders?.length ?? 0, 0, { uri: vscode.Uri.file(dir) });
+	}
+}
+
+/** Copy local project setup of a new worktree: the files of .worktreeinclude and the setup script. */
+export async function setUpWorktree(repo: Repository, dir: string, copyIncludes: boolean, script: string | undefined): Promise<void> {
+	for (const rel of copyIncludes ? await repo.worktreeIncludes().catch(() => []) : []) {
 		const target = path.join(dir, rel);
 		if (!fs.existsSync(target)) {
 			await fs.promises.mkdir(path.dirname(target), { recursive: true });
 			await fs.promises.copyFile(repo.absolutePath(rel), target).catch(() => undefined);
 		}
 	}
-	const scriptPath = String(v.script ?? '').trim();
-	if (v.runScript === true && scriptPath) {
-		await state.update('changeline.worktrees.lastScript', scriptPath);
-		await runSetupScript(scriptPath, dir);
-	}
-	const choice = await vscode.window.showInformationMessage(vscode.l10n.t('Created worktree in {0}.', dir), vscode.l10n.t('Open in New Window'), vscode.l10n.t('Add to Workspace'));
-	if (choice === vscode.l10n.t('Open in New Window')) {
-		await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(dir), true);
-	} else if (choice === vscode.l10n.t('Add to Workspace')) {
-		vscode.workspace.updateWorkspaceFolders(vscode.workspace.workspaceFolders?.length ?? 0, 0, { uri: vscode.Uri.file(dir) });
+	if (script) {
+		await runSetupScript(script, dir);
 	}
 }
 

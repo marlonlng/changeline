@@ -78,6 +78,23 @@ export async function accountToken(kind: string, host: string, interactive = fal
 	return (a && (await secrets.get(accountKey(a)))) || (await secrets.get(tokenKey({ kind, host }))) || undefined;
 }
 
+/**
+ * The token for sharing a project: with several accounts on the server the user chooses the account (the default one
+ * first), like the account field of JetBrains' Share Project dialog; otherwise the token of the server.
+ */
+async function chooseAccountToken(target: HostingTarget): Promise<string | undefined> {
+	const list = accounts().filter((a) => a.kind === target.kind && a.host === target.host);
+	if (list.length < 2) {
+		return hostingToken(target).catch(() => undefined);
+	}
+	const preferred = defaultAccount(target.kind, target.host);
+	const pick = await vscode.window.showQuickPick(
+		[...list].sort((a, b) => Number(b.login === preferred?.login) - Number(a.login === preferred?.login)).map((a) => ({ label: `${target.kind === 'gitlab' ? '$(gitlab)' : '$(github)'} ${a.login}`, description: a.login === preferred?.login ? vscode.l10n.t('default') : undefined, account: a })),
+		{ title: vscode.l10n.t('Account for {0}', target.host), placeHolder: vscode.l10n.t('The account that shares the project') },
+	);
+	return pick ? (await services().context.secrets.get(accountKey(pick.account))) || undefined : undefined;
+}
+
 /** Checks a token against the server and stores it as an account; returns the account. */
 export async function addAccount(kind: 'github' | 'gitlab', host: string, token: string): Promise<Account> {
 	const api = kind === 'gitlab' ? `https://${host}/api/v4/user` : `${githubApiUrl(host)}/user`;
@@ -171,11 +188,19 @@ export async function pickGitLabProject(): Promise<string | undefined> {
 	const target: HostingTarget = { kind: 'gitlab', host: server, path: '', remote: '', webUrl: `https://${server}`, apiUrl: `https://${server}/api/v4` };
 	const token = await hostingToken(target);
 	const projects = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Loading your GitLab projects...') }, async () => {
-		const res = await hostFetch(`${target.apiUrl}/projects?membership=true&per_page=100&order_by=last_activity_at&simple=true`, { headers: { 'PRIVATE-TOKEN': token } });
-		if (!res.ok) {
-			throw new Error(vscode.l10n.t('GitLab answered {0}', String(res.status)));
+		const all: { path_with_namespace: string; description?: string; http_url_to_repo: string; ssh_url_to_repo: string; visibility?: string }[] = [];
+		for (let page = 1; page <= 20; page++) {
+			const res = await hostFetch(`${target.apiUrl}/projects?membership=true&per_page=100&page=${page}&order_by=last_activity_at&simple=true`, { headers: { 'PRIVATE-TOKEN': token } });
+			if (!res.ok) {
+				throw new Error(vscode.l10n.t('GitLab answered {0}', String(res.status)));
+			}
+			const list = (await res.json()) as typeof all;
+			all.push(...list);
+			if (list.length < 100) {
+				break;
+			}
 		}
-		return (await res.json()) as { path_with_namespace: string; description?: string; http_url_to_repo: string; ssh_url_to_repo: string; visibility?: string }[];
+		return all;
 	});
 	const pick = await vscode.window.showQuickPick(
 		projects.map((p) => ({ label: `${p.visibility === 'public' ? '$(repo)' : '$(lock)'} ${p.path_with_namespace}`, description: p.description ?? undefined, project: p })),
@@ -263,7 +288,7 @@ export async function shareOnGitLab(repo: Repository | undefined): Promise<void>
 		return;
 	}
 	const target: HostingTarget = { kind: 'gitlab', host: server, path: '', remote: '', webUrl: `https://${server}`, apiUrl: `https://${server}/api/v4` };
-	const token = await hostingToken(target).catch(() => undefined);
+	const token = await chooseAccountToken(target);
 	if (!token) {
 		return;
 	}
