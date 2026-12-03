@@ -13,6 +13,7 @@ export class CommitMessageView implements vscode.WebviewViewProvider, vscode.Dis
 	static readonly viewId = 'changeline.commitMessage';
 	private view?: vscode.WebviewView;
 	private rpc?: RpcChannel;
+	private readonly dialogChannels = new Set<RpcChannel>();
 	private disposables: vscode.Disposable[] = [];
 	readonly dialogs = new DialogOverlay((name, data) => this.rpc?.emit(name, data), { visible: () => this.view?.visible === true, reveal: () => this.view?.show(false) });
 	private rules: IssueRule[] = [];
@@ -167,6 +168,7 @@ export class CommitMessageView implements vscode.WebviewViewProvider, vscode.Dis
 			commit: (p: { message: string; amend: boolean; push: boolean; rebase?: boolean }) =>
 				this.controller.commit({ message: p.message, amend: p.amend, push: p.push, rebase: p.rebase, options: this.controller.options }),
 			history: () => this.controller.showMessageHistory(),
+			hideControls: () => this.changes.setCommitControls(false),
 			rollback: () => vscode.commands.executeCommand('changeline.changes.rollback'),
 			showDiff: () => vscode.commands.executeCommand('changeline.changes.showDiff'),
 			resolve: () => vscode.commands.executeCommand('changeline.resolveConflicts'),
@@ -182,7 +184,47 @@ export class CommitMessageView implements vscode.WebviewViewProvider, vscode.Dis
 		};
 	}
 
-	private state(includeMessage: boolean) {
+	/**
+	 * Serves the commit dialog (JetBrains' modal commit interface) in another webview: the same message, options and
+	 * buttons, plus the files to commit with their checkboxes and Cancel.
+	 */
+	attachDialog(webview: vscode.Webview, close: () => void): vscode.Disposable {
+		const rpc = new RpcChannel(webview, {
+			...this.handlers(),
+			ready: () => this.state(true, true),
+			toggleFile: (p: { id: string; included: boolean }) => {
+				const file = this.changes.allFiles().find((f) => f.id === p.id);
+				if (file) {
+					this.changes.setIncluded([file], p.included);
+				}
+			},
+			showFileDiff: (p: { id: string }) => {
+				const file = this.changes.allFiles().find((f) => f.id === p.id);
+				return file && vscode.commands.executeCommand('changeline.changes.open', file);
+			},
+			cancel: () => close(),
+		});
+		this.dialogChannels.add(rpc);
+		return { dispose: () => (this.dialogChannels.delete(rpc), rpc.dispose()) };
+	}
+
+	private dialogFiles() {
+		const cl = services().changelists;
+		const staging = this.changes.stagingMode;
+		return this.changes
+			.allFiles()
+			.filter((f) => (staging ? f.group === 'staged' : f.group === 'changelist' || f.group === 'unversioned'))
+			.map((f) => ({
+				id: f.id,
+				path: f.change.path,
+				status: f.change.status,
+				group: f.group === 'changelist' ? (f.listId && cl.get(f.listId)?.name) || '' : f.group === 'unversioned' ? vscode.l10n.t('Unversioned Files') : vscode.l10n.t('Staged'),
+				included: staging || (f.group === 'changelist' ? cl.isPartIncluded(f.abs, f.listId) : cl.isIncluded(f.abs)),
+				toggle: !staging,
+			}));
+	}
+
+	private state(includeMessage: boolean, dialog = false) {
 		const s = services();
 		const summary = this.controller.summary();
 		const repos = s.repos.repositories;
@@ -216,11 +258,15 @@ export class CommitMessageView implements vscode.WebviewViewProvider, vscode.Dis
 			issueRules: this.rules,
 			canGenerate: this.canGenerate,
 			generating: this.generating,
+			files: dialog ? this.dialogFiles() : undefined,
 		};
 	}
 
 	private push(includeMessage = false): void {
 		this.rpc?.emit('state', this.state(!!includeMessage));
+		for (const rpc of this.dialogChannels) {
+			rpc.emit('state', this.state(!!includeMessage, true));
+		}
 	}
 
 	focus(): void {
@@ -234,3 +280,22 @@ export class CommitMessageView implements vscode.WebviewViewProvider, vscode.Dis
 	}
 }
 
+let commitDialog: vscode.WebviewPanel | undefined;
+
+/** JetBrains' modal commit dialog (Use non-modal commit interface off) as an editor tab, which can also be moved to a window of its own. */
+export function showCommitDialog(extensionUri: vscode.Uri, messageView: CommitMessageView, controller: CommitController): vscode.WebviewPanel {
+	if (commitDialog) {
+		commitDialog.reveal();
+		return commitDialog;
+	}
+	const title = vscode.l10n.t('Commit Changes');
+	const panel = vscode.window.createWebviewPanel('changeline.commitDialog', title, vscode.ViewColumn.Active, { ...webviewOptions(extensionUri), retainContextWhenHidden: true });
+	panel.webview.html = renderWebviewHtml(panel.webview, extensionUri, 'commitMessage', { title, initial: { dialog: true } });
+	const subscriptions = [messageView.attachDialog(panel.webview, () => panel.dispose()), controller.onDidCommit(() => panel.dispose())];
+	panel.onDidDispose(() => {
+		subscriptions.forEach((d) => d.dispose());
+		commitDialog = undefined;
+	});
+	commitDialog = panel;
+	return panel;
+}

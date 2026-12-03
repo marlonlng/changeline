@@ -45,7 +45,11 @@ interface ViewState {
 	issueRules: IssueRule[];
 	canGenerate: boolean;
 	generating: boolean;
+	/** The files to commit, only in the commit dialog. */
+	files?: { id: string; path: string; status: string; group: string; included: boolean; toggle: boolean }[];
 }
+
+const DIALOG = !!(window as unknown as { __CHANGELINE_INITIAL__?: { dialog?: boolean } }).__CHANGELINE_INITIAL__?.dialog;
 
 interface Popup {
 	items: string[];
@@ -193,8 +197,38 @@ function App() {
 	const showRebase = !!st.rebaseTarget && !st.amend && /^(fixup|squash|amend)! /.test(message);
 	const setOption = (k: keyof Options, v: unknown) => send('setOptions', { [k]: v });
 
+	const groups = [...new Set((st.files ?? []).map((f) => f.group))];
+
 	return (
-		<div class="commit-view">
+		<div class={`commit-view${DIALOG ? ' dialog' : ''}`}>
+			{DIALOG && (
+				<div class="dialog-files">
+					<div class="dialog-files-head">
+						<Checkbox
+							checked={!!st.files?.length && st.files.every((f) => f.included)}
+							indeterminate={!!st.files?.some((f) => f.included) && !st.files.every((f) => f.included)}
+							disabled={!st.files?.some((f) => f.toggle)}
+							onChange={(v) => st.files?.filter((f) => f.toggle && f.included !== v).forEach((f) => send('toggleFile', { id: f.id, included: v }))}
+							label={t('Changes')}
+						/>
+					</div>
+					<div class="dialog-files-list">
+						{groups.map((g) => (
+							<>
+								{groups.length > 1 && <div class="dialog-files-group">{g}</div>}
+								{st.files!
+									.filter((f) => f.group === g)
+									.map((f) => (
+										<div class={`jg-row dialog-file${groups.length > 1 ? ' in-group' : ''}`} onDblClick={() => send('showFileDiff', { id: f.id })}>
+											<Checkbox checked={f.included} disabled={!f.toggle} onChange={(v) => send('toggleFile', { id: f.id, included: v })} label={<span class={`status-${f.status === '?' ? 'unversioned' : f.status}`}>{f.path}</span>} />
+										</div>
+									))}
+							</>
+						))}
+						{!st.files?.length && <div class="jg-empty">{t('No changes')}</div>}
+					</div>
+				</div>
+			)}
 			{st.operation && (
 				<div class="op-banner">
 					<span class="codicon codicon-git-merge" />
@@ -221,7 +255,7 @@ function App() {
 				{st.canGenerate && <IconButton icon={st.generating ? 'loading' : 'sparkle'} title={t('Generate Commit Message')} disabled={st.generating} onClick={() => send('generate')} />}
 				<IconButton icon="history" title={t('Show Commit Message History (⌘M)')} onClick={() => send('history')} />
 				<IconButton icon="discard" title={t('Rollback...')} onClick={() => send('rollback')} />
-				<IconButton icon="gear" title={t('Commit Options')} active={showOptions} onClick={() => setShowOptions(!showOptions)} />
+				<IconButton icon="gear" title={t('Commit Options (Ctrl+O)')} active={showOptions} onClick={() => setShowOptions(!showOptions)} />
 			</div>
 			<textarea
 				ref={textarea}
@@ -268,6 +302,11 @@ function App() {
 					} else if (e.key.toLowerCase() === 'm' && (e.metaKey || e.ctrlKey)) {
 						e.preventDefault();
 						send('history');
+					} else if (e.key.toLowerCase() === 'o' && e.ctrlKey && !e.metaKey) {
+						e.preventDefault();
+						setShowOptions(!showOptions);
+					} else if (e.key === 'Escape' && !popup) {
+						send(DIALOG ? 'cancel' : 'hideControls');
 					}
 				}}
 			/>
@@ -344,6 +383,13 @@ function App() {
 						</button>
 					)}
 				</div>
+				{DIALOG && (
+					<div class="buttons">
+						<button class="jg-btn" onClick={() => send('cancel')}>
+							{t('Cancel')}
+						</button>
+					</div>
+				)}
 				<div class="summary jg-muted" title={st.branch ? t('Branch: {0}', st.branch) : undefined}>
 					{st.summary}
 					{st.branch && <span class="branch"> · {st.branch}</span>}

@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { textUri } from '../content';
-import { externalMergeConfigured, runExternalMerge } from '../externalTools';
+import { externalDiffConfigured, externalMergeConfigured, runExternalMerge, showExternalDiff } from '../externalTools';
 import { pickModel, resolveConflictWithAi } from '../generateMessage';
 import { openDiff } from '../diff';
 import type { Repository } from '../git/repository';
@@ -21,6 +21,12 @@ export interface MergeRequest {
 	rightTitle: string;
 	/** Read-only three-side diff (JetBrains' three-side viewer): the middle shows `base` with the changes of both sides. */
 	readonly?: { middleTitle: string };
+	/** Title of the editor tab instead of Merge: <file>. */
+	tabTitle?: string;
+	/** Title of the middle pane when it is not the merge result (e.g. Staged). */
+	resultTitle?: string;
+	/** Text of the Apply button. */
+	applyLabel?: string;
 	/** Revisions of the sides for Annotate with Git Blame in the side panes. */
 	annotate?: { repo: Repository; path: string; left?: string; right?: string };
 	apply(result: string): Promise<void>;
@@ -69,14 +75,14 @@ export class MergePanel extends WebviewPanelBase {
 	}
 
 	private constructor(private readonly req: MergeRequest) {
-		super(services().context.extensionUri, 'changeline.merge', req.readonly ? req.title : vscode.l10n.t('Merge: {0}', path.basename(req.path)), 'merge', null, vscode.ViewColumn.Active);
+		super(services().context.extensionUri, 'changeline.merge', req.tabTitle ?? (req.readonly ? req.title : vscode.l10n.t('Merge: {0}', path.basename(req.path))), 'merge', null, vscode.ViewColumn.Active);
 	}
 
 	protected handlers(): RpcHandlers {
 		return {
 			ready: async () => ({
 				canAi: !!(await pickModel()),
-				externalMerge: externalMergeConfigured(),
+				externalMerge: this.req.readonly ? externalDiffConfigured(path.basename(this.req.path)) : externalMergeConfigured(path.basename(this.req.path)),
 				settings: mergeSettings(),
 				title: this.req.title,
 				path: this.req.path,
@@ -86,6 +92,8 @@ export class MergePanel extends WebviewPanelBase {
 				leftTitle: this.req.leftTitle,
 				rightTitle: this.req.rightTitle,
 				readonly: this.req.readonly,
+				resultTitle: this.req.resultTitle,
+				applyLabel: this.req.applyLabel,
 				annotate: !!this.req.annotate,
 			}),
 			blame: async () => {
@@ -121,6 +129,10 @@ export class MergePanel extends WebviewPanelBase {
 				});
 			},
 			external: async () => {
+				if (this.req.readonly) {
+					await showExternalDiff(path.basename(this.req.path), { content: Buffer.from(this.req.left), title: this.req.leftTitle }, { content: Buffer.from(this.req.right), title: this.req.rightTitle }, { content: Buffer.from(this.req.base), title: this.req.readonly.middleTitle });
+					return;
+				}
 				const result = await runExternalMerge(path.basename(this.req.path), this.req.base, this.req.left, this.req.right);
 				if (result !== undefined) {
 					await this.req.apply(result);

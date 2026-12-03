@@ -15,6 +15,7 @@ import type { Repository } from '../git/repository';
 import { formatPatchInfo, isPatch, patchFiles, rewritePatchPaths } from '../shared/patch';
 import { showThreeSide } from '../webviews/mergePanel';
 import { changedFilesUnder, ignoreInRepository, rollbackDialog } from './changes';
+import { changelistTargetFields, resolveChangelistTarget } from './changelistPicker';
 import { CommandContext, confirm, handleOutcome, resolveRepo, uriOf } from './common';
 import { openInBrowser } from './history';
 
@@ -384,7 +385,7 @@ export async function applyPatchText(repo: Repository, text: string, label: stri
 				description: `${label} → ${repo.name}`,
 				fields: [
 					{ id: 'files', type: 'checklist', label: plural(files.length, '{0} file', '{0} files'), value: (values.files as string[] | undefined) ?? files, options: files.map((f) => ({ value: f, label: overrides.has(f) ? `${f} → ${overrides.get(f)}` : f })) },
-					...(staging ? [] : [{ id: 'changelist', type: 'combo' as const, label: vscode.l10n.t('To changelist:'), value: String(values.changelist ?? changelist ?? cl.active.name), options: cl.all.map((l) => ({ value: l.name, label: l.name })) }]),
+					...(staging ? [] : changelistTargetFields(String(values.changelist ?? changelist ?? cl.active.name)).map((f) => (values[f.id] !== undefined && f.id !== 'changelist' ? { ...f, value: values[f.id] as string | boolean } : f))),
 					{ id: 'strip', type: 'text', label: vscode.l10n.t('Strip leading directories (-p):'), value: String(values.strip ?? '1') },
 					{ id: 'directory', type: 'text', label: vscode.l10n.t('Base directory in the repository:'), value: String(values.directory ?? ''), placeholder: vscode.l10n.t('empty = repository root') },
 					{ id: 'threeWay', type: 'checkbox', label: vscode.l10n.t('Use three-way merge when the patch does not apply cleanly (--3way)'), value: values.threeWay !== false },
@@ -393,6 +394,9 @@ export async function applyPatchText(repo: Repository, text: string, label: stri
 				okLabel: vscode.l10n.t('Apply'),
 				extraButtons: [
 					{ id: 'map', label: vscode.l10n.t('Map File...') },
+					{ id: 'stripDir', label: vscode.l10n.t('Strip Directory...') },
+					{ id: 'baseDir', label: vscode.l10n.t('Set Base Directory...') },
+					...(overrides.size ? [{ id: 'resetDirs', label: vscode.l10n.t('Reset Directories') }] : []),
 					{ id: 'preview', label: vscode.l10n.t('Show Diff') },
 					{ id: 'shelf', label: vscode.l10n.t('Import to Shelf') },
 				],
@@ -406,6 +410,16 @@ export async function applyPatchText(repo: Repository, text: string, label: stri
 			if (result?.button === 'map') {
 				values = result.values;
 				await mapPatchFile(repo, files, overrides, (f) => mapped(values, f));
+				continue;
+			}
+			if (result?.button === 'stripDir' || result?.button === 'baseDir') {
+				values = result.values;
+				await adjustPatchDirectories(repo, files, overrides, (f) => mapped(values, f), result.button === 'stripDir' ? 'strip' : 'base');
+				continue;
+			}
+			if (result?.button === 'resetDirs') {
+				values = result.values;
+				overrides.clear();
 				continue;
 			}
 			if (result?.button !== 'preview') {
@@ -429,9 +443,8 @@ export async function applyPatchText(repo: Repository, text: string, label: stri
 		if (!(await handleOutcome(repo, outcome, vscode.l10n.t('Applied {0} ({1})', label, plural(chosen.length, '{0} file', '{0} files'))))) {
 			return;
 		}
-		const target = String(v.changelist ?? '').trim();
-		if (target) {
-			const list = cl.findByName(target) ?? cl.create(target);
+		const list = staging ? undefined : resolveChangelistTarget(v);
+		if (list) {
 			cl.move(targets.map((f) => repo.absolutePath(f)), list.id);
 		}
 	} finally {
@@ -442,6 +455,62 @@ export async function applyPatchText(repo: Repository, text: string, label: stri
 	if (info) {
 		await vscode.commands.executeCommand('changeline.commit', { message: info.message, author: info.author });
 	}
+}
+
+/**
+ * Show Diff of a patch that does not apply cleanly: each file whose patch was made from a blob the repository has is
+ * shown in the merge window (local version, version the patch was made from, patched version), with the conflicting
+ * lines marked, and the resolved result goes into the local file (JetBrains highlights the conflicts in red).
+ */
+async function showPatchConflicts(repo: Repository, patchFile: string, targets: string[], strip: number, directory: string | undefined): Promise<boolean> {
+	const text = await fs.promises.readFile(patchFile, 'utf8');
+	const sections = text.split(/(?=^diff --git )/m).filter((x) => x.startsWith('diff --git '));
+	let shown = false;
+	for (const target of targets) {
+		const section = sections.find((x) => {
+			const m = /^diff --git a\/(.+?) b\/(.+)$/m.exec(x);
+			return !!m && (m[2] === target || m[2].endsWith(`/${target}`) || target.endsWith(m[2]));
+		});
+		const pre = section && /^index ([0-9a-f]{7,64})\.\.[0-9a-f]+/m.exec(section)?.[1];
+		if (!section || !pre || /^0+$/.test(pre)) {
+			continue;
+		}
+		const base = await repo.run(['cat-file', 'blob', pre]).then((x) => x.stdout, () => undefined);
+		if (base === undefined) {
+			continue;
+		}
+		const index = path.join(os.tmpdir(), `changeline-conflict-${Date.now()}`);
+		const single = path.join(os.tmpdir(), `changeline-conflict-${Date.now()}.patch`);
+		try {
+			await repo.run(['update-index', '--add', '--cacheinfo', `100644,${(await repo.run(['rev-parse', '--verify', pre])).stdout.trim()},${target}`], { env: { GIT_INDEX_FILE: index } });
+			await fs.promises.writeFile(single, section, 'utf8');
+			const applied = await repo.applyPatch(single, { cachedIndex: index, strip, directory });
+			if (!applied.ok) {
+				continue;
+			}
+			const patched = (await repo.run(['show', `:${target}`], { env: { GIT_INDEX_FILE: index } })).stdout;
+			const abs = repo.absolutePath(target);
+			const local = fs.existsSync(abs) ? await fs.promises.readFile(abs, 'utf8') : '';
+			const { MergePanel } = await import('../webviews/mergePanel');
+			shown = true;
+			const title = vscode.l10n.t('Apply Patch: {0}', basename(target));
+			void MergePanel.show({
+				title,
+				tabTitle: title,
+				path: abs,
+				base,
+				left: local,
+				right: patched,
+				leftTitle: vscode.l10n.t('Local'),
+				rightTitle: vscode.l10n.t('After the patch'),
+				apply: async (result) => fs.promises.writeFile(abs, result, 'utf8'),
+			});
+		} finally {
+			await fs.promises.rm(index, { force: true });
+			await fs.promises.rm(single, { force: true });
+		}
+	}
+	return shown;
 }
 
 /** JetBrains' Map File of Apply Patch: a file of the patch is applied to another file of the repository. */
@@ -456,14 +525,63 @@ async function mapPatchFile(repo: Repository, files: string[], overrides: Map<st
 	}
 }
 
+/**
+ * Strip Directory and Set Base Directory of JetBrains' Apply Patch dialog for chosen files or directories of the
+ * patch: Strip removes the leading directory of their paths, Set Base Directory maps a directory of the patch (with
+ * the files below it) or the folder of a file to a directory of the repository.
+ */
+async function adjustPatchDirectories(repo: Repository, files: string[], overrides: Map<string, string>, current: (f: string) => string, mode: 'strip' | 'base'): Promise<void> {
+	const targets = new Map(files.map((f) => [f, current(f)]));
+	const dirs = [...new Set([...targets.values()].flatMap((t) => t.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'))))].sort();
+	const picks = await vscode.window.showQuickPick(
+		[...dirs.map((d) => ({ label: `$(folder) ${d}/`, dir: d, file: undefined as string | undefined })), ...files.map((f) => ({ label: `$(file) ${targets.get(f)}`, dir: undefined as string | undefined, file: f }))],
+		{ canPickMany: true, title: mode === 'strip' ? vscode.l10n.t('Strip Directory') : vscode.l10n.t('Set Base Directory'), placeHolder: vscode.l10n.t('Files or directories of the patch') },
+	);
+	if (!picks?.length) {
+		return;
+	}
+	let base = '';
+	if (mode === 'base') {
+		const folder = await vscode.window.showOpenDialog({ title: vscode.l10n.t('Set Base Directory'), defaultUri: vscode.Uri.file(repo.root), canSelectFiles: false, canSelectFolders: true, openLabel: vscode.l10n.t('Select') });
+		if (!folder?.[0] || !repo.contains(folder[0].fsPath)) {
+			return;
+		}
+		base = repo.relativePath(folder[0].fsPath).replace(/^\.$/, '');
+	}
+	const join = (...parts: string[]) => parts.filter(Boolean).join('/');
+	for (const [f, t] of targets) {
+		const dir = picks.find((p) => p.dir !== undefined && t.startsWith(`${p.dir}/`))?.dir;
+		const file = picks.some((p) => p.file === f);
+		if (dir === undefined && !file) {
+			continue;
+		}
+		if (mode === 'strip') {
+			const parts = t.split('/');
+			if (parts.length > 1) {
+				overrides.set(f, parts.slice(1).join('/'));
+			}
+		} else {
+			overrides.set(f, dir !== undefined ? join(base, t.slice(dir.length + 1)) : join(base, path.posix.basename(t)));
+		}
+	}
+}
+
 /** The Show Diff of the Apply Patch dialog: the files as they would look after applying, against the local ones. */
 async function previewPatch(repo: Repository, patchFile: string, targets: string[], strip: number, directory: string | undefined): Promise<void> {
 	const index = path.join(os.tmpdir(), `changeline-preview-${Date.now()}`);
 	try {
 		await fs.promises.copyFile(path.join(repo.gitDir, 'index'), index).catch(() => undefined);
+		for (const f of targets) {
+			const local = await fs.promises.readFile(repo.absolutePath(f)).catch(() => undefined);
+			if (local) {
+				await repo.writeIndexContent(f, local, { indexFile: index });
+			}
+		}
 		const r = await repo.applyPatch(patchFile, { cachedIndex: index, strip, directory, include: targets });
 		if (!r.ok) {
-			void vscode.window.showWarningMessage(vscode.l10n.t('The patch does not apply cleanly: {0}', r.output.trim().split('\n')[0] ?? ''));
+			if (!(await showPatchConflicts(repo, patchFile, targets, strip, directory))) {
+				void vscode.window.showWarningMessage(vscode.l10n.t('The patch does not apply cleanly: {0}', r.output.trim().split('\n')[0] ?? ''));
+			}
 			return;
 		}
 		const diffTargets = [];

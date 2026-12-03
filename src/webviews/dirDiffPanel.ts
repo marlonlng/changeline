@@ -1,6 +1,8 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { applyChunks, chunkKey, diffLines, splitLines } from '../shared/diff';
 import { compareListings, DirEntry, sameText, SyncOp } from '../shared/dirDiff';
 import { externalDiffConfigured, showExternalDiff } from '../externalTools';
 import { services } from '../services';
@@ -41,6 +43,18 @@ export class DirDiffPanel extends WebviewPanelBase {
 	}
 
 	private compareBy: 'contents' | 'text' | 'size' | 'timestamp' | 'sizeTimestamp' = 'contents';
+	/** Changes taken over in the differences pane, for Undo / Redo. */
+	private readonly undoStack: { file: string; before: string; after: string }[] = [];
+	private readonly redoStack: { file: string; before: string; after: string }[] = [];
+
+	private undoRedo(from: { file: string; before: string; after: string }[], to: { file: string; before: string; after: string }[], state: 'before' | 'after') {
+		const step = from.pop();
+		if (step) {
+			fs.writeFileSync(step.file, step[state]);
+			to.push(step);
+		}
+		return this.data();
+	}
 
 	/** JetBrains' Warn When Delete: synchronizing asks before files are deleted. */
 	private get warnWhenDelete(): boolean {
@@ -150,6 +164,17 @@ export class DirDiffPanel extends WebviewPanelBase {
 				[this.left, this.right] = [this.right, this.left];
 				return this.data();
 			},
+			setPath: (p: { side: 'left' | 'right'; path: string }) => {
+				const dir = p.path.trim().replace(/^~(?=$|[\\/])/, os.homedir());
+				if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
+					void vscode.window.showWarningMessage(vscode.l10n.t('{0} is not a folder.', dir));
+				} else if (p.side === 'left') {
+					this.left = path.resolve(dir);
+				} else {
+					this.right = path.resolve(dir);
+				}
+				return this.data();
+			},
 			browse: async (p: { side: 'left' | 'right' }) => {
 				const picked = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, defaultUri: vscode.Uri.file(p.side === 'left' ? this.left : this.right) });
 				if (picked?.[0]) {
@@ -172,6 +197,29 @@ export class DirDiffPanel extends WebviewPanelBase {
 				};
 				return { left: text(this.left), right: text(this.right) };
 			},
+			previewChunk: (p: { path: string; key: string; action: 'revert' | 'acceptLeft'; append?: boolean }) => {
+				const leftFile = path.join(this.left, p.path);
+				const rightFile = path.join(this.right, p.path);
+				const leftText = fs.existsSync(leftFile) ? fs.readFileSync(leftFile, 'utf8') : '';
+				const rightText = fs.existsSync(rightFile) ? fs.readFileSync(rightFile, 'utf8') : '';
+				const oldLines = splitLines(leftText);
+				const newLines = splitLines(rightText);
+				const chunks = diffLines(oldLines, newLines);
+				const target = chunks.find((c) => chunkKey(c, oldLines, newLines) === p.key);
+				if (!target) {
+					return this.data();
+				}
+				const [file, before, after] =
+					p.action === 'revert'
+						? [rightFile, rightText, p.append ? [...newLines.slice(0, target.newEnd), ...oldLines.slice(target.oldStart, target.oldEnd), ...newLines.slice(target.newEnd)].join('') : applyChunks(oldLines, newLines, chunks, (c) => c !== target)]
+						: [leftFile, leftText, [...oldLines.slice(0, p.append ? target.oldEnd : target.oldStart), ...newLines.slice(target.newStart, target.newEnd), ...oldLines.slice(target.oldEnd)].join('')];
+				fs.writeFileSync(file, after);
+				this.undoStack.push({ file, before, after });
+				this.redoStack.length = 0;
+				return this.data();
+			},
+			undo: () => this.undoRedo(this.undoStack, this.redoStack, 'before'),
+			redo: () => this.undoRedo(this.redoStack, this.undoStack, 'after'),
 			compareNew: async (p: { left: string; right: string }) => {
 				const l = vscode.Uri.file(path.join(this.left, p.left));
 				const r = vscode.Uri.file(path.join(this.right, p.right));

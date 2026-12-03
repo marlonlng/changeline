@@ -5,6 +5,7 @@ import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { FileTree, Icon, IconButton, PopupMenu, useKeys, useSplitter } from '../common/components';
 import { formatDate } from '../common/format';
+import { linkMentions } from '../common/diffRender';
 import { call, on } from '../common/rpc';
 import { plural, t, tx } from '../common/l10n';
 
@@ -123,9 +124,20 @@ function stateIcon(p: PullRequest): { icon: string; cls: string; label: string }
 	return { icon: 'git-pull-request', cls: 'open', label: t('Open') };
 }
 
-function Markdown({ text }: { text: string }) {
-	const html = useMemo(() => md.render(text || ''), [text]);
-	return <div class="markdown" dangerouslySetInnerHTML={{ __html: html }} />;
+function Markdown({ text, profileBase }: { text: string; profileBase?: string }) {
+	const html = useMemo(() => linkMentions(md.render(text || '')), [text]);
+	return (
+		<div
+			class="markdown"
+			dangerouslySetInnerHTML={{ __html: html }}
+			onClick={(e) => {
+				const login = (e.target as HTMLElement).closest<HTMLElement>('[data-mention]')?.dataset.mention;
+				if (login && profileBase) {
+					void call('open', { url: `${profileBase}/${login}` });
+				}
+			}}
+		/>
+	);
 }
 
 function App() {
@@ -169,6 +181,7 @@ function App() {
 	const [error, setError] = useState<string | undefined>();
 	const [selected, setSelected] = useState<number | undefined>();
 	const [details, setDetails] = useState<Details | undefined>();
+	const profileBase = init?.hosting?.webUrl.replace(/^(https?:\/\/[^/]+).*$/, '$1');
 	const [tab, setTab] = useState<'overview' | 'commits' | 'files'>('overview');
 	const [comment, setComment] = useState('');
 	const [busy, setBusy] = useState(false);
@@ -181,6 +194,22 @@ function App() {
 
 	const stateRef = useRef(state);
 	stateRef.current = state;
+	const listFilterRef = useRef(listFilter);
+	listFilterRef.current = listFilter;
+	const sortRef = useRef(sort);
+	sortRef.current = sort;
+	const queryRef = useRef(query);
+	queryRef.current = query;
+	const [filterValues, setFilterValues] = useState<{ users: string[]; labels: string[] }>({ users: [], labels: [] });
+	const firstQuery = useRef(true);
+	useEffect(() => {
+		if (firstQuery.current) {
+			firstQuery.current = false;
+			return;
+		}
+		const timer = window.setTimeout(() => void load(), 400);
+		return () => window.clearTimeout(timer);
+	}, [listFilter.author, listFilter.label, listFilter.assignee, listFilter.reviewer, sort, query]);
 	const selectedRef = useRef(selected);
 	selectedRef.current = selected;
 
@@ -189,7 +218,10 @@ function App() {
 		setError(undefined);
 		try {
 			const next = more ? page + 1 : 1;
-			const items = await call<PullRequest[]>('list', { state: st, page: next });
+			const lf = listFilterRef.current;
+			const text = queryRef.current.trim();
+			const serverQuery = { text: text && !/^#?\d+$/.test(text) ? text : undefined, author: lf.author, label: lf.label, assignee: lf.assignee, reviewer: lf.reviewer, sort: sortRef.current };
+			const items = await call<PullRequest[]>('list', { state: st, page: next, query: serverQuery });
 			setList((prev) => (more ? [...prev, ...items.filter((i) => !prev.some((p) => p.number === i.number))] : items));
 			setPage(next);
 			setHasMore(items.length >= 100);
@@ -326,10 +358,10 @@ function App() {
 					{ label: `${f.reviewer === me ? '✓ ' : '   '}${t('Review requested from me')}`, onClick: () => setListFilter({ ...f, reviewer: f.reviewer === me ? undefined : me }) },
 				]
 			: []),
-		...pick('author', uniq(list.map((p) => p.author.login)), t('Author')),
-		...pick('label', uniq(list.flatMap((p) => p.labels)), t('Label')),
-		...pick('assignee', uniq(list.flatMap((p) => p.assigneeLogins ?? [])), t('Assignee')),
-		...pick('reviewer', uniq(list.flatMap((p) => p.requestedReviewers ?? [])), t('Reviewer')),
+		...pick('author', uniq([...list.map((p) => p.author.login), ...filterValues.users]), t('Author')),
+		...pick('label', uniq([...list.flatMap((p) => p.labels), ...filterValues.labels]), t('Label')),
+		...pick('assignee', uniq([...list.flatMap((p) => p.assigneeLogins ?? []), ...filterValues.users]), t('Assignee')),
+		...pick('reviewer', uniq([...list.flatMap((p) => p.requestedReviewers ?? []), ...filterValues.users]), t('Reviewer')),
 		...(list.some((p) => p.reviewDecision)
 			? [
 					{ heading: t('Review state') },
@@ -387,6 +419,9 @@ function App() {
 					onClick={(e) => {
 						const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
 						setListMenu({ x: r.left, y: r.bottom + 2, kind: 'filter' });
+						if (!filterValues.users.length && !filterValues.labels.length) {
+							void call<{ users: string[]; labels: string[] }>('filterValues').then(setFilterValues, () => undefined);
+						}
 					}}
 				/>
 				<IconButton
@@ -494,10 +529,10 @@ function App() {
 									) : (
 										<span class="title">{details.title}</span>
 									)}
-									<span class="jg-muted">
+									<a class="jg-link pr-number" title={t('Open in Browser')} onClick={() => void call('open', { url: details.url })}>
 										{prefix}
 										{details.number}
-									</span>
+									</a>
 									{details.state === 'open' && !editing && <IconButton icon="edit" title={t('Edit Title')} onClick={() => setEditing({ field: 'title', value: details.title })} />}
 								</div>
 								<div class="jg-muted sub">
@@ -594,7 +629,7 @@ function App() {
 											</div>
 										) : (
 											<div class="description">
-												{details.body.trim() ? <Markdown text={details.body} /> : <p class="jg-muted">{t('No description provided.')}</p>}
+												{details.body.trim() ? <Markdown text={details.body} profileBase={profileBase} /> : <p class="jg-muted">{t('No description provided.')}</p>}
 												{details.state === 'open' && (
 													<button class="jg-link" onClick={() => setEditing({ field: 'body', value: details.body })}>
 														{t('Edit Description')}
@@ -702,7 +737,7 @@ function App() {
 													) : timelineItem.kind === 'commit' ? (
 														<div class="tl-commit">{(timelineItem.body ?? '').split('\n')[0]}</div>
 													) : timelineItem.body ? (
-														<Markdown text={timelineItem.body} />
+														<Markdown text={timelineItem.body} profileBase={profileBase} />
 													) : null}
 													{timelineItem.diffHunk && <pre class="hunk">{timelineItem.diffHunk.split('\n').slice(-4).join('\n')}</pre>}
 													{(timelineItem.kind === 'comment' || timelineItem.kind === 'reviewComment') && (
@@ -825,6 +860,9 @@ function App() {
 											if (e.key === 'F4' && selFiles[0]) {
 												e.preventDefault();
 												void call('openSource', { path: selFiles[0] });
+											} else if (e.key.toLowerCase() === 'd' && (e.metaKey || e.ctrlKey) && selFiles[0]) {
+												e.preventDefault();
+												void call('openFile', { number: details.number, path: selFiles[0] });
 											}
 										}}
 									>
@@ -904,7 +942,7 @@ function App() {
 					y={fileMenu.y}
 					onClose={() => setFileMenu(null)}
 					items={[
-						{ label: t('Show Diff'), icon: 'diff', onClick: () => void call('openFile', { number: details.number, path: fileMenu.paths[0] }) },
+						{ label: t('Show Diff (Ctrl+D)'), icon: 'diff', onClick: () => void call('openFile', { number: details.number, path: fileMenu.paths[0] }) },
 						{ label: t('Jump to Source (F4)'), icon: 'go-to-file', onClick: () => void call('openSource', { path: fileMenu.paths[0] }) },
 						'sep',
 						{ label: t('Mark as Viewed'), icon: 'eye', onClick: () => void Promise.all(fileMenu.paths.map((path) => call('setViewed', { number: details.number, path, viewed: true }))).then(() => loadDetails(details.number)) },
@@ -946,6 +984,8 @@ function App() {
 										{ label: t('Checkout'), icon: 'check', onClick: () => void act('checkout', { number: listMenu.pr!.number }, false) },
 										{ label: t('Open in Worktree'), icon: 'repo-forked', onClick: () => void act('openInWorktree', { number: listMenu.pr!.number }, false) },
 										{ label: t('Show Branch in Git Log'), icon: 'history', onClick: () => void act('showInLog', { number: listMenu.pr!.number }, false) },
+										'sep' as const,
+										{ label: t('Refresh List'), icon: 'refresh', onClick: () => void load() },
 									]
 					}
 				/>

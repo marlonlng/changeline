@@ -6,7 +6,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 
 - **U**: unit test (`src/test/unit`)
 - **I**: integration test against real temporary git repositories (`src/test/integration`)
-- **E**: end-to-end test inside VS Code 1.148 on Windows, macOS and Linux, through commands and the extension API (`src/test/e2e/suite.ts`)
+- **E**: end-to-end test inside the current stable VS Code (1.149 at the last run) on Windows, macOS and Linux, through commands and the extension API (`src/test/e2e/suite.ts`)
 - **V**: end-to-end test that clicks and types in the real VS Code window (webviews, quick picks, trees) through the DevTools protocol and checks the result in the repository (`src/test/e2e/ui.ts`)
 - **S**: screenshot of the real VS Code window (`docs/screenshots`)
 - **H**: webview checked in the browser preview harness (`test-harness`)
@@ -47,9 +47,12 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | Create Patch (file or clipboard, reverse patch, base path, encoding of the file (UTF-8/16, ISO-8859, windows-125x, KOI8, Mac Roman, Shift_JIS, EUC-JP, GBK, Big5, EUC-KR); When patch is created: ask, reveal or nothing), Copy as Patch to Clipboard, Apply Patch (file selection, target changelist, strip leading directories, base directory, 3-way, Show Diff of the result, Import to Shelf; message and author of git format-patch go to the commit), Apply Patch from Clipboard, apply patch from clipboard on the fly | Commands, VCS popup | U, E |
 | Line status gutter markers; change popup with Rollback Lines, Show Diff, Copy, Move to Another Changelist, Commit this Change, Stage (staging area mode) | Quick diff (on when built-in Git is off) with Changeline's actions in the change peek | U, E, V (Show Diff selects the change) |
 | Hollow gutter markers for staged changes (staging area); whitespace-only modifications in a different color (`changeline.gutter.whitespaceOnlyColor`); Highlight files changed in the last N days (`changeline.decorations.recentDays`) | Editor gutter, Explorer | U, E |
-| Shelve Changes dialog with the changelist selector, Show Differences, Revert and Group by Directory; Track context of changelists (editors and breakpoints come back with the changelist) | Shelve dialog, New / Edit Changelist | E |
+| Shelve Changes dialog with the changelist selector, Show Differences, Revert, Group by Directory, Expand / Collapse All, Refresh (Ctrl+F5) and the summary of the checked files (modified, added, deleted); the name can be edited after dragging changes to the shelf; Shelve base revisions (`changeline.shelf.shelveBaseRevisions`) for unshelving after the commit is gone; Track context of changelists (editors and breakpoints come back with the changelist) | Shelve dialog, New / Edit Changelist, settings | E, V (summary, collapse) |
 | Before commit: Rearrange code (`changeline.commit.rearrangeCodeAction`); close the Commit tool window after a commit (`changeline.commit.closeToolWindow`) | Options (gear), settings | E |
-| Apply Patch from .patch / .diff files (Explorer, editor, drop on Local Changes) with Map File for single files of the patch | Context menus, Apply Patch dialog | U, E |
+| Apply Patch from .patch / .diff files (Explorer, editor, drop on Local Changes) with Map File for single files of the patch, Strip Directory and Set Base Directory for chosen files or directories of the patch, Reset Directories; Show Diff of a patch that does not apply cleanly opens the merge window (local, the version the patch was made from, the patched version) | Context menus, Apply Patch dialog | U, E |
+| New Changelist moves the selected changes (registry key `vcs.changelist.move.changes.on.create`, `changeline.changelists.moveChangesOnCreate`); Toggle commit controls (message and checkboxes only after Commit, `changeline.commit.toggleControls`); the modal commit dialog when *Use non-modal commit interface* is off (`changeline.commit.nonModal`): Commit Changes with files, message, options and Cancel in an editor tab, which can be moved to a window of its own | Settings, ⌘K | E, V (commit dialog) |
+| Commit and Push runs the before-commit checks first; ⌃O opens the commit options; ⌘K selects the active changelist; ⌃⌥A stages in staging area mode; Track context, comment and Set active in Move to Another Changelist, Unshelve and Apply Patch; Delete in the shelf; the patch file name comes from the commit message; ⌥⇧M moves to another changelist | Commit tool window, dialogs, keybindings | E |
+| Folder colors in the Explorer: *Have immediate changed children* and *Have changed descendants* (`changeline.decorations.highlightDirectories`, colors `changeline.immediateChangedChildrenForeground` and `changeline.changedDescendantsForeground`) | Explorer | E |
 
 ## Diff and merge
 
@@ -73,6 +76,9 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | Errors and warnings of the local file in the diff viewer, Next / Previous Problem (F2 / Shift+F2) | Diff viewer | V |
 | Annotate with Git Blame in the side panes of the merge window | Merge window toolbar | V |
 | Compare Directories: Mirror to Right / Left, Warn When Delete, filter with wildcards and ! & \|, F7 / Shift+F7 and F4 in the table, Compare with External Tool | Folder diff | U, V |
+| Undo / Redo (⌘Z / ⇧⌘Z) of revert and accept; editing in the unified viewer with « Accept; the commit hash in the header opens the commit in the log; a preview of the lines when hovering the scrollbar; Go to high-priority problems only; Accept, Append and Revert as keybindable commands; annotations in the diff viewer (click shows the commit, context menu, age colors); .zip / .jar archives compared by their entries; History for Selection shows the selected lines | Diff viewer | U, V |
+| Compare HEAD, Staged and Local Versions with the staged version editable in the middle (Stage writes it to the index); merge result gutter popup with Before the change, Revert and Copy; Compare Directories: the diff of the selected file can be edited (revert chunks, undo / redo) and the folder paths typed in | Diff viewer, merge window, folder diff | V |
+| External diff and merge tools per file pattern (`changeline.externalDiff.tools`, `changeline.externalMerge.tools`) with $BASE, *Trust process exit code* (`changeline.externalMerge.trustExitCode`); VS Code as `git difftool` / `git mergetool` through the URI handler | Settings, README | U, E |
 
 ## Git tool window: Log
 
@@ -90,6 +96,7 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | Commit context menu (cherry-pick with the "cherry picked from" suffix for commits on protected branches, revert through the commit with a generated message and mainline choice for merges, reset, rebase the current branch onto the commit, undo with Select Target Changelist, edit message, fixup and squash into (with Commit and Rebase on the commit button), squash commits, drop (Undo in the notification after edit message, squash and drop; commits already pushed to a protected branch cannot be rewritten), interactive rebase from here, push up to here, new branch / tag, checkout revision, show repository at revision (a tree of the files as of the commit, with Compare with Local and Show History), compare with local, create patch, copy revision, Compare Versions of two selected commits, go to parent / child, open in browser, the branches and tags at the commit with their actions, Add Commits to Remote Branch) | Right-click on a commit; dialogs open as overlay in the log | I (operations), E, V (menu context of the rows, edit message overlay, reset quick pick), H, S 14 |
 | Changed file context menu for one or several files (show diff, show diff in a new window, compare with local, compare before with local, create patch, extract selected changes to a separate commit, drop selected changes, edit source, open repository version, revert / cherry-pick selected changes, history up to here, Get, annotate revision, open in browser) | Right-click on a file | E |
 | New Log tab, Open External Git Repository Log | Log toolbar (+), branch → Show in New Log Tab, command | E |
+| Recent searches of the text filter (search icon or ⌥↓); Roots filter for the log of all repositories; author marked * when the committer differs; issue links in subjects; Cherry-Pick disabled when the selected commits are in HEAD; ⌃F5, ⌘D, F4 and NumPad + / −; a new log tab copies the filters; branches pane: New Branch from the selected branch, Show Tags; details: mail link of the author, repository; file history rows: Get, Annotate, Show All Affected Files | Log | V, E |
 | Console | *Show Git Console* | E |
 
 ## Branches, remotes, history
@@ -144,11 +151,24 @@ Reference: the Git integration of PhpStorm / IntelliJ IDEA (2024–2025), includ
 | GitHub Enterprise and self-managed GitLab (also for clone, share, gist and snippets); accounts: Log In with Token (also for github.com), several accounts per server, Set as Default for the project; Clone using SSH | Settings `changeline.github.enterpriseHosts`, `changeline.gitlab.hosts`, `changeline.github.cloneUsingSsh`, `changeline.gitlab.cloneUsingSsh`; Manage GitHub and GitLab Accounts | M, E (default account) |
 | Log In via GitHub (the GitHub account of VS Code, also several github.com accounts), Generate token with the needed scopes, connection timeout (`changeline.hosting.connectionTimeout`) | Accounts, settings | E |
 | JetBrains keymap: previous / next review comment (⌥⌘↑ / ⌥⌘↓), next / previous change (⌃⌥⇧↓ / ⌃⌥⇧↑) | Keybindings | – |
+| Accounts of every server are known hosts (also `*.ghe.com`); with several accounts and no default, the account is chosen once and becomes the default; Create Snippet in a project chosen from a list (up to 10 files); the request number links to the request; Refresh List in the context menu; ⌘D in the Files tab; token scopes with read:user and user:email; filters and sort run as a server-side search; Create pull request with the head branch and reviewer / assignee lists; review threads in the diff viewer: edit and delete pending and own comments, reactions, @-mentions with completion and profile links, uploads; Review Mode options popup; *Keep increased margins for Diff threads* (`changeline.pullRequests.increasedThreadMargins`) | Pull Requests view, diff viewer, accounts | M, I, E, V |
+
+## Left out
+
+Only what VS Code or the nature of an editor extension does not allow:
+
+- Floating tool windows (*View Mode* Float / Window): VS Code views cannot float. The commit dialog (`changeline.commit.nonModal` off) is an editor tab that can be moved to a window of its own.
+- Ctrl-drag to the shelf to keep the local changes: tree drag and drop gets no modifier keys; the Shelve Changes dialog has *Keep local changes* for this.
+- Double-click actions and inline renaming in trees: VS Code trees have neither; context menus, inline actions and input boxes take their place.
+- Dropping a file onto a side of the blank diff: VS Code opens dropped files as editors.
+- Create Gist from the Output panel or Debug Console: extensions cannot read them.
+- The badge of unseen pull request updates is a number: view badges in VS Code are numeric.
+- IDE-only features: upload to deployment servers, inspection and copyright profiles, Update copyright and Check malicious dependencies before commit, Group by module, SVN's Check for conflicts with the server.
 
 ## Platforms
 
-All suites run in GitHub Actions on every push (`.github/workflows/ci.yml`): 112 unit and integration tests (including the two checks against the real GitHub and GitLab APIs and the completeness check of the German translation), 73 end-to-end tests through commands, 28 end-to-end tests in the real UI and 2 end-to-end tests with the German display language. The end-to-end tests run with an isolated Git configuration (`GIT_CONFIG_GLOBAL`) and lay VS Code out at a fixed 1280 × 800, so the machine's settings and screen cannot change the results.
+All suites run in GitHub Actions on every push (`.github/workflows/ci.yml`): 116 unit and integration tests (including the two checks against the real GitHub and GitLab APIs and the completeness check of the German translation), 80 end-to-end tests through commands, 34 end-to-end tests in the real UI and 2 end-to-end tests with the German display language. The end-to-end tests run with an isolated Git configuration (`GIT_CONFIG_GLOBAL`) and lay VS Code out at a fixed 1280 × 800, so the machine's settings and screen cannot change the results.
 
 - **Windows (windows-latest):** all suites pass (2026-10-26). The SSH passphrase test is skipped there, because it starts `ssh-agent` on a Unix socket. The path logic (drive letter case, backslashes against git's forward slashes, UNC paths, named pipe for askpass, script paths for Git for Windows' `sh`) is additionally unit-tested with `path.win32` on every platform. Day-to-day use on a Windows desktop has not happened yet.
-- **macOS (macos-latest and locally):** all suites pass locally (2026-12-02), plus the screenshot run.
+- **macOS (macos-latest and locally):** all suites pass locally (2026-12-03), plus the screenshot run.
 - **Linux (ubuntu-latest, Xvfb):** all suites pass (2026-10-26).

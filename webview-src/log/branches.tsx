@@ -53,10 +53,11 @@ export function BranchesPane(props: {
 	onDoubleClick: (ref: string) => void;
 	onCommand: (cmd: string, args?: unknown[]) => void;
 }) {
-	const saved = getState<{ branchCollapsed: string[]; branchGroup: boolean; myBranches: boolean }>();
+	const saved = getState<{ branchCollapsed: string[]; branchGroup: boolean; myBranches: boolean; branchTags: boolean }>();
 	const [collapsed, setCollapsed] = useState<Set<string>>(new Set(saved.branchCollapsed ?? ['tags']));
 	const [group, setGroup] = useState<boolean>(saved.branchGroup ?? true);
 	const [mineOnly, setMineOnly] = useState<boolean>(saved.myBranches ?? false);
+	const [showTags, setShowTags] = useState<boolean>(saved.branchTags ?? true);
 	const [filter, setFilter] = useState('');
 	const [multi, setMulti] = useState<string[]>([]);
 	const [focused, setFocused] = useState<RefInfo | undefined>(undefined);
@@ -99,7 +100,7 @@ export function BranchesPane(props: {
 		const out: Node[] = [{ key: 'HEAD', label: props.refs.detached ? t('HEAD (detached)') : t('HEAD (Current Branch)'), depth: 0, kind: 'head' }];
 		const local = props.refs.refs.filter((r) => r.type === 'head' && match(r)).sort(sortFav);
 		const remote = props.refs.refs.filter((r) => r.type === 'remote' && match(r)).sort(sortFav);
-		const tags = props.refs.refs.filter((r) => r.type === 'tag' && match(r));
+		const tags = showTags ? props.refs.refs.filter((r) => r.type === 'tag' && match(r)) : [];
 		out.push({ key: 'local', label: t('Local'), depth: 0, kind: 'section', count: local.length });
 		if (!collapsed.has('local') || f) {
 			const favs = local.filter((r) => favorites.has(r.shortName));
@@ -130,13 +131,17 @@ export function BranchesPane(props: {
 			}
 		}
 		return out;
-	}, [props.refs, collapsed, filter, group, mineOnly]);
+	}, [props.refs, collapsed, filter, group, mineOnly, showTags]);
 
 	return (
 		<div class="branches-pane">
 			<div class="jg-toolbar">
 				<input type="search" class="branch-filter" placeholder={t('Search branches')} value={filter} onInput={(e) => setFilter((e.target as HTMLInputElement).value)} />
-				<IconButton icon="add" title={t('New Branch...')} onClick={() => props.onCommand('changeline.newBranch')} />
+				<IconButton
+					icon="add"
+					title={focused ? t('New Branch from \'{0}\'...', focused.shortName) : t('New Branch...')}
+					onClick={() => props.onCommand('changeline.newBranch', focused ? [{ ...refArgs(focused), startPoint: focused.type === 'tag' ? `refs/tags/${focused.shortName}` : focused.shortName }] : undefined)}
+				/>
 				<IconButton icon="repo-fetch" title={t('Fetch')} onClick={() => props.onCommand('changeline.fetch')} />
 				<IconButton
 					icon="account"
@@ -154,6 +159,15 @@ export function BranchesPane(props: {
 				<IconButton icon="go-to-search" title={t('Navigate Log to Selected Branch Head')} disabled={!focused} onClick={() => focused && props.onClick(focused.type === 'tag' ? `refs/tags/${focused.shortName}` : focused.shortName)} />
 				<IconButton icon="expand-all" title={t('Expand All')} onClick={() => setAllCollapsed([])} />
 				<IconButton icon="collapse-all" title={t('Collapse All')} onClick={() => setAllCollapsed(nodes.filter((n) => n.kind === 'section' || n.kind === 'folder').map((n) => n.key))} />
+				<IconButton
+					icon="tag"
+					title={t('Show Tags')}
+					active={showTags}
+					onClick={() => {
+						setShowTags(!showTags);
+						patchState({ branchTags: !showTags });
+					}}
+				/>
 				<IconButton
 					icon="list-tree"
 					title={t('Group by Directory')}

@@ -105,7 +105,7 @@ function App() {
 			binary: false,
 			tooLarge: false,
 			mode: 'readonly',
-			capabilities: { revert: false, include: false, stage: false, unstage: false, source: false },
+			capabilities: { revert: true, include: false, stage: false, unstage: false, source: false, acceptLeft: true },
 			included: false,
 			excluded: [],
 			fileIndex: 0,
@@ -177,7 +177,10 @@ function App() {
 		if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') {
 			return;
 		}
-		if (e.key === 'F7') {
+		if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'z' || (e.key.toLowerCase() === 'y' && e.ctrlKey))) {
+			e.preventDefault();
+			void run(e.shiftKey || e.key.toLowerCase() === 'y' ? 'redo' : 'undo');
+		} else if (e.key === 'F7') {
 			e.preventDefault();
 			step(e.shiftKey ? -1 : 1);
 		} else if (e.key === 'F4' && selected.length) {
@@ -231,7 +234,18 @@ function App() {
 			</div>
 			<div class="heads">
 				<span class="head-path" title={data.left}>
-					{data.left}
+					<input
+						class="path-input"
+						key={data.left}
+						defaultValue={data.left}
+						title={t('Folder (Enter to compare)')}
+						onKeyDown={(e) => {
+							if (e.key === 'Enter') {
+								e.preventDefault();
+								void run('setPath', { side: 'left', path: (e.target as HTMLInputElement).value });
+							}
+						}}
+					/>
 					<button class="jg-link browse" title={t('Choose the left folder')} onClick={() => run('browse', { side: 'left' })}>
 						…
 					</button>
@@ -240,7 +254,18 @@ function App() {
 				<span class="col-date">{t('Date')}</span>
 				<span />
 				<span class="head-path" title={data.right}>
-					{data.right}
+					<input
+						class="path-input"
+						key={data.right}
+						defaultValue={data.right}
+						title={t('Folder (Enter to compare)')}
+						onKeyDown={(e) => {
+							if (e.key === 'Enter') {
+								e.preventDefault();
+								void run('setPath', { side: 'right', path: (e.target as HTMLInputElement).value });
+							}
+						}}
+					/>
 					<button class="jg-link browse" title={t('Choose the right folder')} onClick={() => run('browse', { side: 'right' })}>
 						…
 					</button>
@@ -289,7 +314,15 @@ function App() {
 				})}
 			</div>
 			{focused && focused.state !== 'equal' && (
-				<div class="preview diff-body unified pane jg-code">
+				<div
+					class="preview diff-body unified pane jg-code"
+					onClick={(e) => {
+						const btn = (e.target as HTMLElement).closest('[data-action]') as HTMLElement | null;
+						if (btn && focused) {
+							void run('previewChunk', { path: focused.path, key: btn.dataset.key, action: btn.dataset.action, append: e.ctrlKey || e.metaKey });
+						}
+					}}
+				>
 					{preview && (preview.left === null || preview.right === null) ? (
 						<div class="jg-empty">{t('Binary files differ')}</div>
 					) : (

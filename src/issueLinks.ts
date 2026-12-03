@@ -13,7 +13,8 @@ export async function issueRules(repo: Repository | undefined): Promise<IssueRul
 	}
 	let rules = hosted.get(repo.root);
 	if (!rules) {
-		const target = detectHosting(await repo.getRemotes().catch(() => []), config<string[]>('github.enterpriseHosts', []), config<string[]>('gitlab.hosts', []));
+		const hosts = (await import('./hosting/service')).knownHosts();
+		const target = detectHosting(await repo.getRemotes().catch(() => []), hosts.github, hosts.gitlab);
 		rules = target ? hostingIssueRules(target.kind, target.webUrl) : [];
 		hosted.set(repo.root, rules);
 	}

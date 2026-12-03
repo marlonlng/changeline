@@ -143,3 +143,63 @@ body {
 .problem .fix {
 	margin-left: 6px;
 }
+
+.commit-view.dialog {
+	max-width: 900px;
+	margin: 0 auto;
+	padding: 12px 16px;
+}
+
+body:has(.commit-view.dialog) {
+	background: var(--vscode-editor-background);
+}
+
+.dialog-files {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 40%;
+	min-height: 120px;
+	border: 1px solid var(--jg-border);
+	border-radius: 3px;
+}
+
+.dialog-files-head {
+	padding: 4px 6px;
+	border-bottom: 1px solid var(--jg-border);
+	font-weight: 600;
+}
+
+.dialog-files-list {
+	overflow: auto;
+	padding: 2px 0;
+}
+
+.dialog-files-group {
+	padding: 3px 6px;
+	font-weight: 600;
+}
+
+.dialog-file {
+	padding: 0 6px;
+}
+
+.dialog-file.in-group {
+	padding-left: 22px;
+}
+
+.dialog-file .status-M,
+.dialog-file .status-R {
+	color: var(--vscode-changeline-modifiedForeground, var(--vscode-gitDecoration-modifiedResourceForeground));
+}
+
+.dialog-file .status-A {
+	color: var(--vscode-changeline-addedForeground, var(--vscode-gitDecoration-addedResourceForeground));
+}
+
+.dialog-file .status-D {
+	color: var(--vscode-changeline-deletedForeground, var(--vscode-gitDecoration-deletedResourceForeground));
+}
+
+.dialog-file .status-unversioned {
+	color: var(--vscode-changeline-unversionedForeground, var(--vscode-gitDecoration-untrackedResourceForeground));
+}

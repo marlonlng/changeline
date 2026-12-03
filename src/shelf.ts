@@ -5,6 +5,7 @@ import { listPart, ListPart } from './listParts';
 import { Emitter } from './shared/emitter';
 import { autoMerge } from './shared/diff3';
 import { isBinary, splitLines } from './shared/diff';
+import { config } from './util';
 import type { ChangeStatus, FileChange } from './shared/types';
 
 export interface ShelvedFile {
@@ -112,6 +113,10 @@ export class ShelfManager {
 		return path.join(this.listDir(id), String(repoIndex), 'files', ...file.split('/'));
 	}
 
+	private basePath(id: string, repoIndex: number, file: string): string {
+		return path.join(this.listDir(id), String(repoIndex), 'base', ...file.split('/'));
+	}
+
 	/** Shelves the given changes and (unless `keepLocal`) reverts them. */
 	async shelve(name: string, changes: { repo: Repository; change: FileChange; listId?: string }[], keepLocal = false): Promise<ShelvedList> {
 		const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -143,6 +148,14 @@ export class ShelfManager {
 					const target = this.contentPath(id, repoIndex, f.path);
 					await fs.promises.mkdir(path.dirname(target), { recursive: true });
 					await fs.promises.writeFile(target, content);
+				}
+				if (status !== 'A' && repo.state.head && config('shelf.shelveBaseRevisions', false)) {
+					const base = await repo.getContentOrEmpty('HEAD', f.origPath ?? f.path, { filters: true });
+					if (base) {
+						const target = this.basePath(id, repoIndex, f.path);
+						await fs.promises.mkdir(path.dirname(target), { recursive: true });
+						await fs.promises.writeFile(target, base);
+					}
 				}
 				entry.files.push({ path: f.path, origPath: f.origPath, status, binary });
 			}
@@ -212,7 +225,8 @@ export class ShelfManager {
 					continue;
 				}
 				const abs = repo.absolutePath(file.path);
-				const baseBuf = entry.base ? await repo.getContentOrEmpty(entry.base, file.origPath ?? file.path, { filters: true }) : undefined;
+				const storedBase = await fs.promises.readFile(this.basePath(list.id, ri, file.path)).catch(() => undefined);
+				const baseBuf = storedBase ?? (entry.base ? await repo.getContentOrEmpty(entry.base, file.origPath ?? file.path, { filters: true }) : undefined);
 				const localBuf = await repo.readWorkingFile(file.path);
 				if (file.status === 'D') {
 					if (localBuf === undefined) {

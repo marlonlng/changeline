@@ -456,6 +456,14 @@ body.vscode-high-contrast-light {
 	margin-left: calc(var(--lnw) * 2 + 8px);
 }
 
+.diff-body.compact-threads .thread,
+.diff-body.unified.compact-threads .thread {
+	width: calc(100% - 8px);
+	max-width: none;
+	margin-left: 4px;
+	padding: 4px 6px;
+}
+
 .diff-body .cmt + .cmt {
 	border-top: 1px solid var(--jg-border);
 	margin-top: 6px;
@@ -756,4 +764,98 @@ body.vscode-high-contrast-light {
 
 .diag-count.warning {
 	color: var(--vscode-editorWarning-foreground);
+}
+
+.diff-body .ann[data-hash] {
+	cursor: pointer;
+}
+
+.diff-body .ann.age-0 {
+	background: color-mix(in srgb, var(--vscode-charts-blue) 32%, var(--vscode-editorGutter-background, var(--vscode-editor-background)));
+}
+
+.diff-body .ann.age-1 {
+	background: color-mix(in srgb, var(--vscode-charts-blue) 24%, var(--vscode-editorGutter-background, var(--vscode-editor-background)));
+}
+
+.diff-body .ann.age-2 {
+	background: color-mix(in srgb, var(--vscode-charts-blue) 17%, var(--vscode-editorGutter-background, var(--vscode-editor-background)));
+}
+
+.diff-body .ann.age-3 {
+	background: color-mix(in srgb, var(--vscode-charts-blue) 11%, var(--vscode-editorGutter-background, var(--vscode-editor-background)));
+}
+
+.diff-body .ann.age-4 {
+	background: color-mix(in srgb, var(--vscode-charts-blue) 6%, var(--vscode-editorGutter-background, var(--vscode-editor-background)));
+}
+
+.commit-info .commit-hash.jg-link {
+	cursor: pointer;
+}
+
+.diff-body.unified.editing .u-line.del,
+.diff-body.unified.editing .u-actions,
+.diff-body.unified.editing .thread,
+.diff-body.unified.editing .fold {
+	display: none;
+}
+
+.archive-diff {
+	flex: 1;
+	min-height: 0;
+	padding: 6px 0;
+}
+
+.archive-head {
+	padding: 0 10px 6px;
+}
+
+.archive-entry {
+	display: grid;
+	grid-template-columns: 20px minmax(0, 1fr) 90px 90px;
+	gap: 6px;
+	padding: 1px 10px;
+}
+
+.archive-entry.left .name {
+	color: var(--jg-deleted, var(--vscode-errorForeground));
+}
+
+.archive-entry.right .name {
+	color: var(--jg-added);
+}
+
+.archive-entry.different .name {
+	color: var(--jg-modified);
+}
+
+.diff-body .cmt-actions {
+	float: right;
+}
+
+.diff-body .cmt-reactions {
+	display: flex;
+	gap: 4px;
+	align-items: center;
+	margin-top: 2px;
+}
+
+.diff-body .cmt-reactions .reaction {
+	border: 1px solid var(--jg-border);
+	border-radius: 10px;
+	background: transparent;
+	color: inherit;
+	padding: 0 6px;
+	cursor: pointer;
+}
+
+.diff-body .mention {
+	color: var(--vscode-textLink-foreground);
+	cursor: pointer;
+}
+
+.mention-list {
+	position: static;
+	max-width: 280px;
 }

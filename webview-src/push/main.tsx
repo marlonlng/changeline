@@ -112,6 +112,12 @@ function App() {
 			setDetails(null);
 		} else if (e.key === 'Escape' && !editing) {
 			void call('cancel');
+		} else if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !editing && (e.target as HTMLElement).tagName !== 'INPUT' && (e.target as HTMLElement).tagName !== 'BUTTON') {
+			const root = selectedRange?.root ?? selectedCommit?.root ?? targets[0]?.root;
+			if (root && targets.find((x) => x.root === root)?.remote) {
+				e.preventDefault();
+				setEditing(root);
+			}
 		} else if (((e.ctrlKey && e.key.toLowerCase() === 'q') || e.key === 'F1') && selectedCommit) {
 			e.preventDefault();
 			void call<CommitInfo & { body: string }>('commitDetails', selectedCommit).then(setDetails);

@@ -13,6 +13,7 @@ import type { ShelfNode, ShelfView } from '../views/shelfView';
 import type { StashNode, StashView } from '../views/stashView';
 import { showDialog } from '../webviews/dialogPanel';
 import { MergePanel } from '../webviews/mergePanel';
+import { changelistTargetFields, resolveChangelistTarget } from './changelistPicker';
 import { CommandContext, confirm, handleOutcome, resolveRepo, savePatch } from './common';
 
 export async function stashDialog(repo: Repository): Promise<void> {
@@ -264,15 +265,7 @@ export function registerStashShelfCommands(ctx: CommandContext, stashView: Stash
 				title: vscode.l10n.t('Unshelve Changes'),
 				description: vscode.l10n.t('Unshelve \'{0}\' ({1})', list.name, plural(only ? only.size : list.repos.reduce((x, r) => x + r.files.length, 0), '{0} file', '{0} files')),
 				fields: [
-					{
-						id: 'changelist',
-						type: 'combo',
-						label: vscode.l10n.t('Move to changelist:'),
-						value: services().changelists.active.name,
-						options: [{ value: list.name, label: list.name }, ...services().changelists.all.map((c) => ({ value: c.name, label: c.name }))],
-					},
-					{ id: 'comment', type: 'textarea', label: vscode.l10n.t('Comment:'), rows: 3 },
-					{ id: 'active', type: 'checkbox', label: vscode.l10n.t('Set active'), value: false },
+					...changelistTargetFields(services().changelists.active.name, { label: vscode.l10n.t('Move to changelist:'), extra: [{ value: list.name, label: list.name }] }),
 					{ id: 'remove', type: 'checkbox', label: vscode.l10n.t('Remove successfully applied files from the shelf'), value: config('shelf.removeAfterUnshelve', false) },
 				],
 				okLabel: vscode.l10n.t('Unshelve'),
@@ -282,21 +275,12 @@ export function registerStashShelfCommands(ctx: CommandContext, stashView: Stash
 				return;
 			}
 			const cl = services().changelists;
-			const target = String(result.values.changelist ?? '').trim();
-			const comment = String(result.values.comment ?? '').trim() || undefined;
 			await vscode.workspace.getConfiguration('changeline').update('shelf.removeAfterUnshelve', result.values.remove === true, vscode.ConfigurationTarget.Global);
 			const paths = list.repos.flatMap((r, ri) => r.files.filter((f) => !only || only.has(`${ri}:${f.path}`)).map((f) => path.join(r.repoRoot, ...f.path.split('/'))));
 			await unshelveList(list, only);
-			if (target) {
-				const found = cl.findByName(target);
-				const existing = found ?? cl.create(target, comment);
-				if (found && comment) {
-					cl.edit(found.id, found.name, comment);
-				}
+			const existing = resolveChangelistTarget(result.values);
+			if (existing) {
 				cl.move(paths, existing.id);
-				if (result.values.active === true) {
-					cl.setActive(existing.id);
-				}
 			}
 		}
 	});

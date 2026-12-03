@@ -74,9 +74,9 @@ async function logInWithToken(): Promise<void> {
 	}
 }
 
-/** Scopes JetBrains asks for: GitHub repo, workflow, gist and read:org; GitLab api and read_user. */
+/** Scopes JetBrains asks for: GitHub repo, workflow, gist, read:org, read:user and user:email; GitLab api and read_user. */
 export function tokenScopes(service: 'github' | 'gitlab'): string[] {
-	return service === 'gitlab' ? ['api', 'read_user'] : ['repo', 'workflow', 'gist', 'read:org'];
+	return service === 'gitlab' ? ['api', 'read_user'] : ['repo', 'workflow', 'gist', 'read:org', 'read:user', 'user:email'];
 }
 
 /** The page that creates a token with these scopes (the Generate link of JetBrains' token dialog). */

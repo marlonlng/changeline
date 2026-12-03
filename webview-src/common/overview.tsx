@@ -20,8 +20,39 @@ export function measureMarks(scroller: HTMLElement, selector: string, classOf: (
 }
 
 /** Vertical scrollbar for target with a mark for every change, like the error stripe in JetBrains IDEs; marks are measured again whenever revision changes or target is resized. */
-export function OverviewRuler({ target, revision, measure, onMark }: { target: RefObject<HTMLElement>; revision: unknown; measure: (scroller: HTMLElement) => OverviewMark[]; onMark: (index: number) => void }) {
+export function OverviewRuler({ target, revision, measure, onMark, lens }: { target: RefObject<HTMLElement>; revision: unknown; measure: (scroller: HTMLElement) => OverviewMark[]; onMark: (index: number) => void; lens?: string }) {
 	const track = useRef<HTMLDivElement>(null);
+	const [preview, setPreview] = useState<{ top: number; left: number; html: string } | null>(null);
+	const lensFrame = useRef(0);
+
+	/** JetBrains' code lens on scrollbar hover: the lines at that height of the scrollbar in a small preview. */
+	const onPointerMove = (e: PointerEvent) => {
+		const el = target.current;
+		const tr = track.current;
+		if (!lens || !el || !tr || tr.classList.contains('dragging')) {
+			return;
+		}
+		cancelAnimationFrame(lensFrame.current);
+		const y = e.clientY;
+		lensFrame.current = requestAnimationFrame(() => {
+			const trackRect = tr.getBoundingClientRect();
+			const elRect = el.getBoundingClientRect();
+			const pos = ((y - trackRect.top) / trackRect.height) * el.scrollHeight;
+			const rows = [...el.querySelectorAll<HTMLElement>(lens)]
+				.map((row) => ({ row, top: row.getBoundingClientRect().top - elRect.top + el.scrollTop }))
+				.filter((r) => r.top >= pos - 70 && r.top <= pos + 70)
+				.slice(0, 8);
+			if (!rows.length) {
+				setPreview(null);
+				return;
+			}
+			const html = rows.map(({ row }) => {
+				const chunk = row.parentElement?.closest<HTMLElement>('[data-chunk]');
+				return chunk ? `<div class="${chunk.className}">${row.outerHTML}</div>` : row.outerHTML;
+			});
+			setPreview({ top: Math.min(Math.max(4, y - 60), window.innerHeight - 170), left: Math.max(4, trackRect.left - 460), html: html.join('') });
+		});
+	};
 	const thumb = useRef<HTMLDivElement>(null);
 	const measureRef = useRef(measure);
 	measureRef.current = measure;
@@ -96,11 +127,22 @@ export function OverviewRuler({ target, revision, measure, onMark }: { target: R
 	};
 
 	return (
-		<div ref={track} class="jg-overview" onPointerDown={onPointerDown as any} onWheel={(e) => target.current?.scrollBy({ top: e.deltaY })}>
+		<div
+			ref={track}
+			class="jg-overview"
+			onPointerDown={onPointerDown as any}
+			onPointerMove={onPointerMove as any}
+			onPointerLeave={() => {
+				cancelAnimationFrame(lensFrame.current);
+				setPreview(null);
+			}}
+			onWheel={(e) => target.current?.scrollBy({ top: e.deltaY })}
+		>
 			{marks.map((m) => (
 				<div key={m.index} class={`mark ${m.className}`} data-mark={m.index} style={{ top: `${m.top * 100}%`, height: `${m.height * 100}%` }} />
 			))}
 			<div ref={thumb} class="thumb" />
+			{preview && <div class={`jg-lens ${target.current?.className ?? ''}`} style={{ top: `${preview.top}px`, left: `${preview.left}px` }} dangerouslySetInnerHTML={{ __html: preview.html }} />}
 		</div>
 	);
 }

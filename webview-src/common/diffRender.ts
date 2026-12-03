@@ -17,7 +17,12 @@ export interface ReviewComment {
 	thread?: string;
 	resolved?: boolean;
 	pending?: boolean;
+	/** Written by the signed-in user: can be edited and deleted. */
+	own?: boolean;
+	reactions?: Record<string, number>;
 }
+
+const EMOJI: Record<string, string> = { '+1': '👍', '-1': '👎', laugh: '😄', hooray: '🎉', confused: '😕', heart: '❤️', rocket: '🚀', eyes: '👀' };
 
 export type Threads = Map<string, ReviewComment[]>;
 
@@ -55,7 +60,14 @@ export function threadHtml(item: Threads, side: 'LEFT' | 'RIGHT', from: number, 
 						!c.pending && /```suggestion\b/.test(c.body)
 							? `<button class="jg-link apply-suggestion" data-suggest="${escapeHtml(c.id)}">${escapeHtml(t('Apply Suggestion'))}</button> <button class="jg-link apply-suggestion" data-suggest="${escapeHtml(c.id)}" data-commit="1">${escapeHtml(t('Commit Suggestion'))}</button>`
 							: '';
-					return `<div class="cmt${c.pending ? ' pending' : ''}"><div class="cmt-head"><b>${escapeHtml(c.author)}</b> ${badge}<span class="cmt-meta">${escapeHtml(t('line {0}', c.line))} · ${escapeHtml(new Date(c.createdAt).toLocaleString(language))}</span></div><div class="cmt-body">${md.render(c.body)}</div>${suggestion}</div>`;
+					const own = c.own || c.pending ? `<button class="jg-link" data-edit-comment="${escapeHtml(c.id)}">${escapeHtml(t('Edit'))}</button> <button class="jg-link" data-delete-comment="${escapeHtml(c.id)}">${escapeHtml(t('Delete'))}</button>` : '';
+					const reactions = c.pending
+						? ''
+						: `<span class="cmt-reactions">${Object.entries(c.reactions ?? {})
+								.filter(([, n]) => n > 0)
+								.map(([key, n]) => `<button class="reaction" data-react="${escapeHtml(c.id)}" data-reaction="${escapeHtml(key)}">${EMOJI[key] ?? key} ${n}</button>`)
+								.join('')}<button class="jg-link add-reaction" data-react-menu="${escapeHtml(c.id)}" title="${escapeHtml(t('Add Reaction'))}">☺+</button></span>`;
+					return `<div class="cmt${c.pending ? ' pending' : ''}" data-comment="${escapeHtml(c.id)}"><div class="cmt-head"><b>${escapeHtml(c.author)}</b> ${badge}<span class="cmt-meta">${escapeHtml(t('line {0}', c.line))} · ${escapeHtml(new Date(c.createdAt).toLocaleString(language))}</span> <span class="cmt-actions">${own}</span></div><div class="cmt-body">${linkMentions(md.render(c.body))}</div>${suggestion}${reactions}</div>`;
 				})
 				.join('');
 			const reply = `<button class="jg-link reply" data-reply="${escapeHtml(thread)}" data-rline="${line}" data-rside="${side}">${escapeHtml(t('Reply'))}</button>`;
@@ -70,6 +82,11 @@ export function threadHtml(item: Threads, side: 'LEFT' | 'RIGHT', from: number, 
 		}
 	}
 	return parts.join('');
+}
+
+/** Links @mentions in rendered Markdown to the profile (JetBrains: clicking a mention opens the profile). */
+export function linkMentions(html: string): string {
+	return html.replace(/(^|[\s(>])@([A-Za-z0-9][\w.-]*[A-Za-z0-9_]|[A-Za-z0-9])(?=[\s.,:;!?)<]|$)/g, (_m, pre: string, login: string) => `${pre}<a class="mention" data-mention="${login}">@${login}</a>`);
 }
 
 export function escapeHtml(s: string): string {
@@ -96,7 +113,10 @@ function annHtml(a: Annotation | undefined, on: boolean): string {
 		return '<span class="ann"></span>';
 	}
 	const date = a.date ? new Date(a.date * 1000).toLocaleDateString(language) : '';
-	return `<span class="ann" title="${escapeHtml(`${a.hash.slice(0, 8)} ${a.author}\n${a.summary}`)}">${escapeHtml(`${date} ${a.author}`)}</span>`;
+	const committed = !/^0+$/.test(a.hash);
+	const days = (Date.now() / 1000 - a.date) / 86400;
+	const age = !committed || !a.date ? '' : ` age-${days < 1 ? 0 : days < 7 ? 1 : days < 31 ? 2 : days < 183 ? 3 : days < 365 ? 4 : 5}`;
+	return `<span class="ann${age}"${committed ? ` data-hash="${a.hash}"` : ''} title="${escapeHtml(`${a.hash.slice(0, 8)} ${a.author}\n${a.summary}`)}">${escapeHtml(`${date} ${a.author}`)}</span>`;
 }
 
 export interface Settings {
@@ -114,6 +134,7 @@ export interface Settings {
 	goToNextFile?: boolean;
 	indentGuides?: boolean;
 	allInOne?: boolean;
+	errorsOnly?: boolean;
 }
 
 export interface Problem {
@@ -143,7 +164,8 @@ export interface DiffData {
 	files: { path: string; status: string }[];
 	settings: Settings;
 	externalDiff?: boolean;
-	review?: { title: string; comments: ReviewComment[]; pending: number };
+	/** `compact`: less horizontal space around the threads (JetBrains' Keep increased margins for Diff threads off). */
+	review?: { title: string; comments: ReviewComment[]; pending: number; canUpload?: boolean; compact?: boolean };
 	fileList?: string;
 	chunkLists?: Record<string, string>;
 	/** Partial changelists are off: changes are moved with their whole file, not per chunk. */
@@ -153,6 +175,8 @@ export interface DiffData {
 	focus?: { change: LineChange; id: number };
 	/** Errors and warnings of the local file (right side). */
 	problems?: Problem[];
+	/** Two zip archives (.zip, .jar, …): their entries compared like a folder. */
+	archive?: { name: string; state: 'left' | 'right' | 'different' | 'equal'; leftSize?: number; rightSize?: number }[];
 	commit?: { hash: string; subject: string; body: string; author: string; authorEmail: string; authorDate: number; issueRules: IssueRule[] };
 }
 
@@ -442,6 +466,9 @@ export function renderUnified(m: Model, blocks: Block[], d: DiffData, s: Setting
 			const actions: string[] = [];
 			if (caps.revert) {
 				actions.push(`<button class="act" data-action="revert" data-key="${key}" title="${escapeHtml(t('Revert'))}">&raquo; ${escapeHtml(t('Revert'))}</button>`);
+			}
+			if (caps.acceptLeft) {
+				actions.push(`<button class="act" data-action="acceptLeft" data-key="${key}" title="${escapeHtml(t('Replace on the left (Ctrl/Cmd+click: Append)'))}">&laquo; ${escapeHtml(t('Accept'))}</button>`);
 			}
 			if (caps.stage) {
 				actions.push(`<button class="act" data-action="stage" data-key="${key}" title="${escapeHtml(t('Stage this change'))}">+ ${escapeHtml(t('Stage'))}</button>`);

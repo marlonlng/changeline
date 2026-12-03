@@ -327,4 +327,8 @@ export function registerWorktreeCommands(ctx: CommandContext, view?: WorktreesVi
 		}
 	});
 	ctx.register('changeline.worktree.refresh', () => view?.refresh(true));
+	ctx.register('changeline.worktrees.showTab', async () => {
+		await vscode.commands.executeCommand('setContext', 'changeline.worktreesTab', true);
+		await vscode.commands.executeCommand('changeline.worktrees.focus');
+	});
 }

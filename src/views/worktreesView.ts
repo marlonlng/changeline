@@ -26,6 +26,13 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreeNode>, vsc
 			s.repos.onDidChangeRefs(() => this.refresh()),
 			s.repos.onDidChangeRepositories(() => this.refresh()),
 		);
+		void this.updateContext();
+	}
+
+	/** JetBrains shows the Worktrees tab by default once a repository has more than one worktree. */
+	private async updateContext(): Promise<void> {
+		const counts = await Promise.all(services().repos.repositories.map((r) => r.listWorktrees().then((l) => l.length, () => 1)));
+		void vscode.commands.executeCommand('setContext', 'changeline.multipleWorktrees', counts.some((n) => n > 1));
 	}
 
 	/** Redraws the tab; with `reload` the pull requests of the worktrees are loaded again. */
@@ -33,6 +40,7 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreeNode>, vsc
 		if (reload) {
 			this.prs.clear();
 		}
+		void this.updateContext();
 		this.onDidChangeTreeDataEmitter.fire();
 	}
 

@@ -4,7 +4,7 @@ import { checkoutRef, checkoutRemoteBranch } from '../commands/branches';
 import { commitFileTarget, DiffTarget, openDiff, ReviewComment, revisionTarget } from '../diff';
 import type { Repository } from '../git/repository';
 import { fetchPullRequest, forgetHosting, Hosting, hostingFor, setToken } from '../hosting/service';
-import type { HostingProvider, LineCommentParams, PrDetails, PrState, PrTimelineItem, PullRequest, ReviewVerdict } from '../hosting/types';
+import type { HostingProvider, LineCommentParams, PrDetails, PrQuery, PrState, PrTimelineItem, PullRequest, ReviewVerdict } from '../hosting/types';
 import { services } from '../services';
 import type { FileChange } from '../shared/types';
 import { config, errorMessage, plural, showError } from '../util';
@@ -17,7 +17,7 @@ import { renderWebviewHtml, RpcChannel, webviewOptions } from '../webviews/host'
 function reviewComments(details: PrDetails, path: string, pending: LineCommentParams[] = [], me = ''): ReviewComment[] {
 	const posted = details.timeline
 		.filter((t): t is PrTimelineItem & { path: string; line: number } => t.kind === 'reviewComment' && t.path === path && typeof t.line === 'number')
-		.map((t) => ({ id: t.id, author: t.author?.login ?? '', createdAt: t.createdAt, body: t.body ?? '', line: t.line, side: t.side ?? 'RIGHT', inReplyTo: t.inReplyTo, thread: t.thread, resolved: t.resolved, startLine: t.startLine }));
+		.map((t) => ({ id: t.id, author: t.author?.login ?? '', createdAt: t.createdAt, body: t.body ?? '', line: t.line, side: t.side ?? 'RIGHT', inReplyTo: t.inReplyTo, thread: t.thread, resolved: t.resolved, startLine: t.startLine, own: !!me && t.author?.login === me, reactions: t.reactions }));
 	const drafts = pending
 		.map((c, i) => ({ c, i }))
 		.filter(({ c }) => c.path === path)
@@ -168,11 +168,19 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 					return undefined;
 				}
 			},
-			list: async (p: { state: PrState | 'all'; page?: number }) => {
+			filterValues: async () => {
+				const h = await this.hosting(false);
+				const [users, labels] = await Promise.all([h.provider.candidates('users').catch(() => [] as string[]), h.provider.candidates('labels').catch(() => [] as string[])]);
+				return { users, labels };
+			},
+			list: async (p: { state: PrState | 'all'; page?: number; query?: PrQuery }) => {
 				const h = await this.hosting(true);
 				const seen = this.seenMap();
 				const marks = config('pullRequests.unreadMarkers', true);
-				const list = (await h.provider.list(p.state, p.page ?? 1)).map((pr) => ({ ...pr, unseen: marks && (!seen[pr.number] || seen[pr.number] < pr.updatedAt) }));
+				const q = p.query ?? {};
+				const filtered = !!(q.text || q.author || q.label || q.assignee || q.reviewer || (q.sort && q.sort !== 'updated'));
+				const found = filtered && h.provider.search ? await h.provider.search(p.state, q, p.page ?? 1) : await h.provider.list(p.state, p.page ?? 1);
+				const list = found.map((pr) => ({ ...pr, unseen: marks && (!seen[pr.number] || seen[pr.number] < pr.updatedAt) }));
 				if ((p.page ?? 1) === 1 && (p.state === 'open' || p.state === 'all')) {
 					this.unseen = new Set(list.filter((pr) => pr.unseen && pr.state === 'open').map((pr) => pr.number));
 					this.updateBadge();
@@ -435,14 +443,25 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 		const repo = this.repo!;
 		const h = await this.hosting();
 		const d = this.details.get(n) ?? (await this.loadDetails(n));
-		const local = `pr/${n}-${d.headRef}`.replace(/[^\w./-]+/g, '-');
-		const existing = (await repo.listWorktrees().catch(() => [])).find((w) => w.branch === local);
+		let local = `pr/${n}-${d.headRef}`.replace(/[^\w./-]+/g, '-');
+		const existing = (await repo.listWorktrees().catch(() => [])).find((w) => w.branch === local || w.branch === d.headRef);
 		if (existing) {
 			const open = vscode.l10n.t('Open Existing Worktree');
-			if ((await vscode.window.showInformationMessage(vscode.l10n.t('#{0} is already checked out in the worktree {1}.', n, existing.path), open)) === open) {
+			const anyway = vscode.l10n.t('Create Anyway');
+			const choice = await vscode.window.showInformationMessage(vscode.l10n.t('#{0} is already checked out in the worktree {1}.', n, existing.path), open, anyway);
+			if (choice === open) {
 				await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(existing.path), true);
+				return;
 			}
-			return;
+			if (choice !== anyway) {
+				return;
+			}
+			const taken = new Set(repo.refs.filter((r) => r.type === 'head').map((r) => r.shortName));
+			let i = 2;
+			while (taken.has(`${local}-${i}`)) {
+				i++;
+			}
+			local = `${local}-${i}`;
 		}
 		await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Fetching #{0}...', n) }, () =>
 			repo.run(['fetch', '--no-tags', h.target.remote, `+${h.provider.headRefSpec(n)}:refs/heads/${local}`], { log: true }),
@@ -515,6 +534,9 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 		const repo = this.repo!;
 		const h = await this.hosting();
 		let d = this.details.get(n) ?? (await this.loadDetails(n));
+		if (!this.me) {
+			this.me = await h.provider.currentUser().then((u) => u.login, () => '');
+		}
 		const head = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: vscode.l10n.t('Fetching #{0}', n) }, () => fetchPullRequest(repo, h, n));
 		const headSha = (await repo.revParse(head)) ?? d.headSha;
 		if (!(await repo.revParse(d.baseSha))) {
@@ -530,7 +552,7 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 				rightTitle: `#${n} ${d.headRef} (${headSha.slice(0, 8)})`,
 				review: {
 					title: `#${n} ${d.title}`,
-					comments: reviewComments(d, f.path, this.pending(n), this.me),
+					comments: this.visibleComments(reviewComments(d, f.path, this.pending(n), this.me)),
 					pending: () => this.pending(n).length,
 					submit: async (c, mode = 'single') => {
 						const params: LineCommentParams = { body: c.body, path: f.path, line: c.line, side: c.side, commitSha: headSha, baseSha: base, inReplyTo: c.inReplyTo, startLine: c.startLine };
@@ -541,19 +563,87 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 							d = await this.loadDetails(n);
 						}
 						this.rpc?.emit('updated', n);
-						return reviewComments(d, f.path, this.pending(n), this.me);
+						return this.visibleComments(reviewComments(d, f.path, this.pending(n), this.me));
 					},
 					resolve: async (thread, resolved) => {
 						await h.provider.resolveThread(n, thread, resolved);
 						d = await this.loadDetails(n);
 						this.rpc?.emit('updated', n);
-						return reviewComments(d, f.path, this.pending(n), this.me);
+						return this.visibleComments(reviewComments(d, f.path, this.pending(n), this.me));
 					},
 					applySuggestion: (id, commit) => this.applySuggestion(n, d, id, commit),
+					edit: async (id, body) => {
+						if (id.startsWith('pending-')) {
+							const list = this.pending(n);
+							const i = Number(id.slice(8));
+							if (list[i]) {
+								list[i] = { ...list[i], body };
+								await this.setPending(n, list);
+							}
+						} else {
+							const item = d.timeline.find((x) => x.id === id);
+							if (item) {
+								await h.provider.editComment(n, item, body);
+								d = await this.loadDetails(n);
+							}
+						}
+						this.rpc?.emit('updated', n);
+						return this.visibleComments(reviewComments(d, f.path, this.pending(n), this.me));
+					},
+					remove: async (id) => {
+						const ok = vscode.l10n.t('Delete');
+						if ((await vscode.window.showWarningMessage(vscode.l10n.t('Delete the comment?'), { modal: true }, ok)) !== ok) {
+							return this.visibleComments(reviewComments(d, f.path, this.pending(n), this.me));
+						}
+						if (id.startsWith('pending-')) {
+							await this.setPending(n, this.pending(n).filter((_, i) => i !== Number(id.slice(8))));
+						} else {
+							const item = d.timeline.find((x) => x.id === id);
+							if (item) {
+								await h.provider.deleteComment(n, item);
+								d = await this.loadDetails(n);
+							}
+						}
+						this.rpc?.emit('updated', n);
+						return this.visibleComments(reviewComments(d, f.path, this.pending(n), this.me));
+					},
+					react: async (id, reaction) => {
+						const item = d.timeline.find((x) => x.id === id);
+						if (item) {
+							await h.provider.react(n, item, reaction);
+							d = await this.loadDetails(n);
+							this.rpc?.emit('updated', n);
+						}
+						return this.visibleComments(reviewComments(d, f.path, this.pending(n), this.me));
+					},
+					mentions: () => this.mentionCandidates(),
+					profileUrl: (login) => `${h.target.webUrl.replace(/^(https?:\/\/[^/]+).*$/, '$1')}/${login}`,
+					upload: h.provider.uploadFile ? (name, data) => h.provider.uploadFile!(name, data) : undefined,
 				},
 			};
 		});
 		return { targets, files: d.files };
+	}
+
+	/** The review comments the Review Mode options let through (all, unresolved only, none). */
+	private visibleComments(list: ReviewComment[]): ReviewComment[] {
+		const filter = this.editorComments.commentFilter;
+		return filter === 'all' ? list : filter === 'none' ? list.filter((c) => c.pending) : list.filter((c) => c.pending || !c.resolved);
+	}
+
+	private mentionList?: Promise<string[]>;
+
+	/** Users for @-mentions: the participants of the open requests first, then the members of the project. */
+	mentionCandidates(): Promise<string[]> {
+		if (!this.mentionList) {
+			this.mentionList = (async () => {
+				const h = await this.hosting(false);
+				const participants = [...this.details.values()].flatMap((d) => [d.author.login, ...d.timeline.map((x) => x.author?.login ?? '')]).filter(Boolean);
+				const members = await h.provider.candidates('users').catch(() => [] as string[]);
+				return [...new Set([...participants, ...members])];
+			})().catch(() => []);
+		}
+		return this.mentionList;
 	}
 
 	/** Submits the pending review with its collected comments. */
@@ -682,6 +772,8 @@ export async function createPullRequest(repo: Repository): Promise<void> {
 	const changed = await repo.diffFiles(`${h.target.remote}/${defaultBase}`, 'HEAD').catch(() => []);
 	const remotes = await repo.getRemotes();
 	const labels = await h.provider.candidates('labels').catch(() => [] as string[]);
+	const users = await h.provider.candidates('users').catch(() => [] as string[]);
+	const localBranches = repo.refs.filter((r) => r.type === 'head').map((r) => r.shortName);
 	const template = await pullRequestTemplate(repo, h.target.kind);
 	const gitlab = h.target.kind === 'gitlab';
 	let values: Record<string, unknown> = {};
@@ -692,11 +784,19 @@ export async function createPullRequest(repo: Repository): Promise<void> {
 			description: vscode.l10n.t('{0} · {1} → base branch', h.target.path, branch),
 			fields: [
 				{ id: 'base', type: 'combo', label: vscode.l10n.t('Base branch:'), value: String(values.base ?? defaultBase), options: remoteBranches.map((b) => ({ value: b, label: b })), required: true },
+				{ id: 'head', type: 'combo', label: vscode.l10n.t('Head branch (with your changes):'), value: String(values.head ?? branch), options: localBranches.map((b) => ({ value: b, label: b })), required: true },
 				...(remotes.length > 1 ? [{ id: 'pushRemote', type: 'select' as const, label: vscode.l10n.t('Head repository (push to):'), value: String(values.pushRemote ?? pushRemote), options: remotes.map((r) => ({ value: r.name, label: `${r.name} (${r.fetchUrl ?? ''})` })) }] : []),
 				{ id: 'title', type: 'text', label: vscode.l10n.t('Title:'), value: String(values.title ?? (commits.length === 1 ? commits[0].subject : branch.replace(/^[^/]+\//, '').replace(/[-_]/g, ' '))), required: true, focus: true },
 				{ id: 'body', type: 'textarea', label: vscode.l10n.t('Description:'), rows: 8, value: String(values.body ?? (template ?? (commits.length > 1 ? commits.map((c) => `- ${c.subject}`).reverse().join('\n') : ''))) },
-				{ id: 'reviewers', type: 'text', label: vscode.l10n.t('Reviewers:'), value: String(values.reviewers ?? ''), placeholder: vscode.l10n.t('user names, comma separated') },
-				{ id: 'assignees', type: 'text', label: vscode.l10n.t('Assignees:'), value: String(values.assignees ?? ''), placeholder: vscode.l10n.t('user names, comma separated') },
+				...(users.length
+					? [
+							{ id: 'reviewers', type: 'checklist' as const, label: vscode.l10n.t('Reviewers:'), value: (values.reviewers as string[] | undefined) ?? [], options: users.map((u) => ({ value: u, label: u })) },
+							{ id: 'assignees', type: 'checklist' as const, label: vscode.l10n.t('Assignees:'), value: (values.assignees as string[] | undefined) ?? [], options: users.map((u) => ({ value: u, label: u })) },
+						]
+					: [
+							{ id: 'reviewers', type: 'text' as const, label: vscode.l10n.t('Reviewers:'), value: String(values.reviewers ?? ''), placeholder: vscode.l10n.t('user names, comma separated') },
+							{ id: 'assignees', type: 'text' as const, label: vscode.l10n.t('Assignees:'), value: String(values.assignees ?? ''), placeholder: vscode.l10n.t('user names, comma separated') },
+						]),
 				...(labels.length ? [{ id: 'labels', type: 'checklist' as const, label: vscode.l10n.t('Labels:'), value: (values.labels as string[] | undefined) ?? [], options: labels.map((l) => ({ value: l, label: l })) }] : []),
 				{ id: 'draft', type: 'checkbox', label: vscode.l10n.t('Create as draft'), value: values.draft === true },
 				...(gitlab
@@ -715,27 +815,32 @@ export async function createPullRequest(repo: Repository): Promise<void> {
 			break;
 		}
 		values = result.values;
-		await ComparePanel.show({ repo, title: vscode.l10n.t('Compare {0} with {1}', branch, String(values.base ?? defaultBase)), left: `${h.target.remote}/${String(values.base ?? defaultBase)}`, right: 'HEAD', leftLabel: String(values.base ?? defaultBase), rightLabel: branch, withCommits: true });
+		const shownHead = String(values.head ?? branch);
+		await ComparePanel.show({ repo, title: vscode.l10n.t('Compare {0} with {1}', shownHead, String(values.base ?? defaultBase)), left: `${h.target.remote}/${String(values.base ?? defaultBase)}`, right: shownHead, leftLabel: String(values.base ?? defaultBase), rightLabel: shownHead, withCommits: true });
 	}
 	if (!result) {
 		return;
 	}
 	const v = result.values;
-	const list = (x: unknown) => String(x ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+	const list = (x: unknown) => (Array.isArray(x) ? x.map(String) : String(x ?? '').split(',').map((s) => s.trim()).filter(Boolean));
 	const pushTo = String(v.pushRemote ?? pushRemote);
-	if (!repo.state.upstream || repo.state.ahead > 0 || pushTo !== pushRemote) {
-		const push = await repo.push({ remote: pushTo, source: 'HEAD', remoteBranch: branch, setUpstream: !repo.state.upstream || pushTo !== pushRemote });
+	const chosen = String(v.head ?? branch).trim() || branch;
+	const chosenRef = repo.refs.find((r) => r.type === 'head' && r.shortName === chosen);
+	const upstream = chosen === branch ? repo.state.upstream : chosenRef?.upstream;
+	const ahead = chosen === branch ? repo.state.ahead : chosenRef?.ahead ?? 0;
+	if (!upstream || ahead > 0 || pushTo !== pushRemote) {
+		const push = await repo.push({ remote: pushTo, source: chosen === branch ? 'HEAD' : chosen, remoteBranch: chosen, setUpstream: !upstream || pushTo !== pushRemote });
 		if (push.rejected) {
-			void vscode.window.showErrorMessage(vscode.l10n.t('Push of {0} was rejected. Update the branch and try again.', branch));
+			void vscode.window.showErrorMessage(vscode.l10n.t('Push of {0} was rejected. Update the branch and try again.', chosen));
 			return;
 		}
 	}
-	let head = branch;
+	let head = chosen;
 	if (h.target.kind === 'github' && pushTo !== h.target.remote) {
 		const url = remotes.find((r) => r.name === pushTo)?.fetchUrl ?? '';
 		const owner = /[:/]([^/:]+)\/[^/]+?(?:\.git)?\/?$/.exec(url)?.[1];
 		if (owner) {
-			head = `${owner}:${branch}`;
+			head = `${owner}:${chosen}`;
 		}
 	}
 	try {

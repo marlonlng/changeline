@@ -116,13 +116,20 @@ type ShelveFile = { repo: Repository; change: import('../shared/types').FileChan
  * JetBrains' Shelve Changes dialog: the name, the changelist whose files are shown (with more than one changelist), the
  * files to shelve and Show Differences for the checked files.
  */
-export async function shelveDialog(files: ShelveFile[], defaultName: string, lists?: { id: string; name: string; files: ShelveFile[] }[]): Promise<void> {
+export async function shelveDialog(
+	files: ShelveFile[],
+	defaultName: string,
+	lists?: { id: string; name: string; files: ShelveFile[] }[],
+	reload?: () => Promise<{ files: ShelveFile[]; lists?: { id: string; name: string; files: ShelveFile[] }[] }>,
+): Promise<void> {
 	const tracked = files.filter((f) => f.change.status !== '!');
 	if (!tracked.length) {
 		void vscode.window.showInformationMessage(vscode.l10n.t('No changes to shelve.'));
 		return;
 	}
-	const groups = !config('commit.useStagingArea', false) && lists && lists.filter((l) => l.files.length).length > 1 ? lists.filter((l) => l.files.length).map((l) => ({ ...l, files: l.files.filter((f) => f.change.status !== '!') })) : undefined;
+	const groupsOf = (all?: { id: string; name: string; files: ShelveFile[] }[]) =>
+		!config('commit.useStagingArea', false) && all && all.filter((l) => l.files.length).length > 1 ? all.filter((l) => l.files.length).map((l) => ({ ...l, files: l.files.filter((f) => f.change.status !== '!') })) : undefined;
+	let groups = groupsOf(lists);
 	const initial = groups ? (groups.find((g) => tracked.some((t) => t.listId === g.id)) ?? groups[0]).id : undefined;
 	const describe = (f: ShelveFile) => `${f.change.status}${services().repos.repositories.length > 1 ? ` · ${f.repo.name}` : ''}`;
 	const preselected = (list: ShelveFile[]) => list.map((f, i) => (tracked.some((t) => t.repo === f.repo && t.change.path === f.change.path) ? String(i) : '')).filter(Boolean);
@@ -130,7 +137,7 @@ export async function shelveDialog(files: ShelveFile[], defaultName: string, lis
 	let byDirectory = false;
 	const optionsOf = (list: ShelveFile[]) =>
 		list
-			.map((f, i) => ({ value: String(i), label: byDirectory ? path.posix.basename(f.change.path) : f.change.path, description: describe(f), ...(byDirectory ? { group: path.posix.dirname(f.change.path).replace(/^\.$/, '') } : {}) }))
+			.map((f, i) => ({ value: String(i), label: byDirectory ? path.posix.basename(f.change.path) : f.change.path, description: describe(f), status: f.change.status, ...(byDirectory ? { group: path.posix.dirname(f.change.path).replace(/^\.$/, '') } : {}) }))
 			.sort((a, b) => (byDirectory ? (a.group ?? '').localeCompare(b.group ?? '') || a.label.localeCompare(b.label) : 0));
 	for (;;) {
 		const result = await showDialog({
@@ -157,6 +164,7 @@ export async function shelveDialog(files: ShelveFile[], defaultName: string, lis
 				{ id: 'diff', label: vscode.l10n.t('Show Differences') },
 				{ id: 'revert', label: vscode.l10n.t('Revert') },
 				{ id: 'group', label: byDirectory ? vscode.l10n.t('Show Flat') : vscode.l10n.t('Group by Directory') },
+				...(reload ? [{ id: 'refresh', label: vscode.l10n.t('Refresh'), key: 'Ctrl+F5' }] : []),
 			],
 			width: 640,
 		});
@@ -176,6 +184,31 @@ export async function shelveDialog(files: ShelveFile[], defaultName: string, lis
 		}
 		if (result.button === 'group') {
 			byDirectory = !byDirectory;
+			continue;
+		}
+		if (result.button === 'refresh' && reload) {
+			await Promise.all([...new Set([...tracked, ...(groups ?? []).flatMap((g) => g.files)].map((f) => f.repo))].map((r) => r.refresh()));
+			const fresh = await reload();
+			const same = (a: ShelveFile) => (b: ShelveFile) => a.repo === b.repo && a.change.path === b.change.path;
+			const remap = (before: ShelveFile[], after: ShelveFile[], checked: unknown) => {
+				const was = new Set((checked as string[] | undefined) ?? before.map((_, i) => String(i)));
+				return after.map((f, i) => (before.some((b, j) => same(b)(f) && was.has(String(j))) || !before.some(same(f)) ? String(i) : '')).filter(Boolean);
+			};
+			const freshTracked = tracked.map((f) => fresh.files.find(same(f))).filter((f): f is ShelveFile => !!f && f.change.status !== '!');
+			const next: Record<string, unknown> = { name: values.name, changelist: values.changelist, keep: values.keep, files: remap(tracked, freshTracked, values.files) };
+			const freshGroups = groupsOf(fresh.lists);
+			freshGroups?.forEach((g, gi) => {
+				const old = groups?.findIndex((x) => x.id === g.id) ?? -1;
+				if (old >= 0) {
+					next[`files${gi}`] = remap(groups![old].files, g.files, values[`files${old}`]);
+				}
+			});
+			tracked.splice(0, tracked.length, ...freshTracked);
+			groups = freshGroups;
+			values = next;
+			if (!tracked.length && !groups?.length) {
+				return;
+			}
 			continue;
 		}
 		if (result.button === 'revert') {
@@ -293,7 +326,15 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 		await rollbackDialog(view, files);
 	});
 	ctx.register('changeline.changes.moveToChangelist', async (node?: ChangeNode, nodes?: ChangeNode[]) => moveToChangelist(sel(node, nodes)));
-	ctx.register('changeline.changes.newChangelist', newChangelistDialog);
+	ctx.register('changeline.changes.newChangelist', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
+		const picked = nodes?.length ? nodes : node ? [node] : view.treeView.selection;
+		const files = config('changelists.moveChangesOnCreate', false) && !picked.some((n) => n.type === 'group') ? sel(node, nodes).filter((f) => f.group === 'changelist') : [];
+		const id = await newChangelistDialog();
+		if (id && files.length) {
+			await moveToList(files, id);
+		}
+		return id;
+	});
 	ctx.register('changeline.changes.setActive', (node?: ChangeNode) => {
 		const target = node ?? view.treeView.selection[0];
 		if (target?.listId) {
@@ -367,8 +408,12 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 			files = view.includedFiles();
 		}
 		const name = node?.type === 'group' && node.list ? node.list.name : commit.message.split('\n')[0] || services().changelists.active.name;
-		const lists = view.groups.filter((g) => g.listId && g.list).map((g) => ({ id: g.listId!, name: g.list!.name, files: g.files.map((f) => ({ repo: f.repo, change: f.change, listId: g.listId })) }));
-		await shelveDialog(files.map((f) => ({ repo: f.repo, change: f.change, listId: f.group === 'changelist' ? f.listId : undefined })), name, lists);
+		const listsNow = () => view.groups.filter((g) => g.listId && g.list).map((g) => ({ id: g.listId!, name: g.list!.name, files: g.files.map((f) => ({ repo: f.repo, change: f.change, listId: g.listId })) }));
+		const reload = async () => {
+			view.rebuild();
+			return { files: view.allFiles().map((f) => ({ repo: f.repo, change: f.change, listId: f.group === 'changelist' ? f.listId : undefined })), lists: listsNow() };
+		};
+		await shelveDialog(files.map((f) => ({ repo: f.repo, change: f.change, listId: f.group === 'changelist' ? f.listId : undefined })), name, listsNow(), reload);
 	});
 	ctx.register('changeline.changes.shelveSilently', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
 		let files = sel(node, nodes);
@@ -389,16 +434,33 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 		}
 		const read = async (ref: string) => (await f.repo.getContentOrEmpty(ref, f.change.path, { filters: true }))?.toString('utf8') ?? '';
 		const [head, staged, local] = await Promise.all([read('HEAD'), read(':0'), f.repo.readWorkingFile(f.change.path).then((b) => b?.toString('utf8') ?? '')]);
-		const { showThreeSide } = await import('../webviews/mergePanel');
-		await showThreeSide(vscode.l10n.t('{0}: HEAD, Staged and Local', basename(f.change.path)), f.abs, { text: head, title: 'HEAD' }, { text: staged, title: vscode.l10n.t('Staged') }, { text: local, title: vscode.l10n.t('Local') });
+		const { MergePanel } = await import('../webviews/mergePanel');
+		const title = vscode.l10n.t('{0}: HEAD, Staged and Local', basename(f.change.path));
+		await MergePanel.show({
+			title,
+			tabTitle: title,
+			path: f.abs,
+			base: staged,
+			left: head,
+			right: local,
+			leftTitle: 'HEAD',
+			rightTitle: vscode.l10n.t('Local'),
+			resultTitle: vscode.l10n.t('Staged'),
+			applyLabel: vscode.l10n.t('Stage'),
+			apply: async (result) => {
+				await f.repo.writeIndexContent(f.change.path, result);
+				await f.repo.refresh();
+			},
+		});
 	});
 	ctx.register('changeline.changes.shelveFiles', async (ids: string[]) => {
 		const wanted = new Set(ids);
 		const files = view.allFiles().filter((f) => wanted.has(f.id) && f.group !== 'unversioned' && f.group !== 'ignored');
 		if (files.length) {
 			const name = commit.message.split('\n')[0] || services().changelists.listOf(files[0].abs).name;
-			await services().shelf.shelve(name, files.map((f) => ({ repo: f.repo, change: f.change, listId: f.group === 'changelist' ? f.listId : undefined })));
+			const list = await services().shelf.shelve(name, files.map((f) => ({ repo: f.repo, change: f.change, listId: f.group === 'changelist' ? f.listId : undefined })));
 			vscode.window.setStatusBarMessage(vscode.l10n.t('$(inbox) Shelved {0}: {1}', plural(files.length, '{0} file', '{0} files'), name), 4000);
+			void vscode.window.showInputBox({ prompt: vscode.l10n.t('Rename shelved changelist'), value: name }).then((renamed) => (renamed?.trim() && renamed.trim() !== name ? services().shelf.rename(list, renamed.trim()) : undefined));
 		}
 	});
 	ctx.register('changeline.changes.addToVcs', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
@@ -469,7 +531,9 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 		if (!files.length) {
 			files = view.includedFiles();
 		}
-		await savePatch(await localPatch(files), 'changes.patch', groupByRepo(files).size === 1 ? [...groupByRepo(files).keys()][0].root : undefined);
+		const comment = commit.message.split('\n')[0].trim() || (node?.type === 'group' && node.list ? node.list.name : '') || services().changelists.active.name;
+		const fileName = `${comment.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').slice(0, 60) || 'changes'}.patch`;
+		await savePatch(await localPatch(files), fileName, groupByRepo(files).size === 1 ? [...groupByRepo(files).keys()][0].root : undefined);
 	});
 	const conflictsOf = (node?: ChangeNode, nodes?: ChangeNode[]) =>
 		[...groupByRepo(sel(node, nodes).filter((f) => f.group === 'conflicts'))].map(([repo, files]) => ({ repo, conflicts: repo.state.conflicts.filter((c) => files.some((f) => f.change.path === c.path)) }));
@@ -522,13 +586,23 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 		}
 		await vscode.workspace.getConfiguration('changeline').update('changes.showIgnored', !current, vscode.ConfigurationTarget.Global);
 	});
-	ctx.register('changeline.commit', async (arg?: { message?: string; author?: string } | vscode.Uri) => {
+	ctx.register('changeline.commit', async (arg?: { message?: string; author?: string; selectActive?: boolean } | vscode.Uri) => {
+		if (arg && !(arg instanceof vscode.Uri) && arg.selectActive && !view.stagingMode) {
+			const active = services().changelists.active.id;
+			services().changelists.includeOnly(view.allFiles().filter((f) => f.group === 'changelist' && f.listId === active).map((f) => f.abs));
+		}
 		if (arg && !(arg instanceof vscode.Uri) && typeof arg.message === 'string' && arg.message) {
 			commit.setMessage(arg.message);
 		}
 		if (arg && !(arg instanceof vscode.Uri) && typeof arg.author === 'string') {
 			await commit.setOptions({ author: arg.author });
 		}
+		if (!config('commit.nonModal', true)) {
+			const { showCommitDialog } = await import('../views/commitMessageView');
+			showCommitDialog(services().context.extensionUri, messageView, commit);
+			return;
+		}
+		view.setCommitControls(true);
 		await vscode.commands.executeCommand('changeline.changes.focus');
 		messageView.focus();
 	});

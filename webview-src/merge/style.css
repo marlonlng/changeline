@@ -337,3 +337,35 @@ body.vscode-light .m-body .ch .wd {
 	font-size: 0.85em;
 	user-select: none;
 }
+
+.m-body.gutter-marks .pane.c .ch .ln-col {
+	cursor: pointer;
+}
+
+.gutter-popup {
+	width: 400px;
+	max-height: 200px;
+	display: flex;
+	flex-direction: column;
+	padding: 0;
+}
+
+.gutter-popup-bar {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding: 2px 6px;
+	border-bottom: 1px solid var(--jg-border);
+}
+
+.gutter-popup-bar .spacer {
+	flex: 1;
+}
+
+.gutter-popup-text {
+	margin: 0;
+	padding: 4px 8px;
+	overflow: auto;
+	white-space: pre;
+	background: color-mix(in srgb, var(--jg-deleted, var(--vscode-errorForeground)) 10%, transparent);
+}

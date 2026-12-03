@@ -32,6 +32,8 @@ interface MergeData {
 	leftTitle: string;
 	rightTitle: string;
 	annotate?: boolean;
+	resultTitle?: string;
+	applyLabel?: string;
 }
 
 interface LineAnnotation {
@@ -111,6 +113,7 @@ function App() {
 	const [current, setCurrent] = useState(-1);
 	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
 	const [blockMenu, setBlockMenu] = useState<{ x: number; y: number; i: number } | null>(null);
+	const [gutterPopup, setGutterPopup] = useState<{ x: number; y: number; i: number } | null>(null);
 	const [gear, setGear] = useState<{ x: number; y: number } | null>(null);
 	const [compare, setCompare] = useState<{ x: number; y: number } | null>(null);
 	const undoRef = useRef<Map<number, BlockState>[]>([]);
@@ -205,7 +208,7 @@ function App() {
 		undoRef.current = [];
 		redoRef.current = [];
 		lastEdit.current = -1;
-		setStates(settings?.autoApply ? nonConflicting(model.blocks, m, 'all') : m);
+		setStates(settings?.autoApply && !data?.resultTitle ? nonConflicting(model.blocks, m, 'all') : m);
 		const firstConflict = model.blocks.findIndex((b) => b.type === 'change');
 		setCurrent(firstConflict);
 	}, [model]);
@@ -372,7 +375,7 @@ function App() {
 	const submit = async (result?: string) => {
 		setBusy(true);
 		try {
-			await call('apply', { result: result ?? composeResult(), unresolved: result !== undefined ? 0 : unresolved.length });
+			await call('apply', { result: result ?? composeResult(), unresolved: result !== undefined || data?.resultTitle ? 0 : unresolved.length });
 		} finally {
 			setBusy(false);
 		}
@@ -614,7 +617,18 @@ function App() {
 		resultRows.push(
 			<div class={cls} data-chunk={i} key={`cc${i}`}>
 				<div class="ta-row">
-					<div class="ln-col">{numbers.join('\n')}</div>
+					<div
+						class="ln-col"
+						title={data.readonly ? undefined : t('Show the previous content of the change')}
+						onClick={(e) => {
+							if (!data.readonly && settings.gutterMarks !== false) {
+								const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+								setGutterPopup({ x: r.right + 4, y: r.top, i });
+							}
+						}}
+					>
+						{numbers.join('\n')}
+					</div>
 					<textarea
 						readOnly={!!data.readonly}
 						class="result jg-code"
@@ -723,7 +737,7 @@ function App() {
 			<div class="m-titles" style={{ '--lnw': lnw } as any}>
 				<div class="title">{data.leftTitle}</div>
 				<div />
-				<div class="title">{data.readonly ? data.readonly.middleTitle : t('Result')}</div>
+				<div class="title">{data.readonly ? data.readonly.middleTitle : data.resultTitle ?? t('Result')}</div>
 				<div />
 				<div class="title">{data.rightTitle}</div>
 			</div>
@@ -780,7 +794,7 @@ function App() {
 					{t('Cancel')}
 				</button>
 				<button class="jg-btn primary" disabled={busy} onClick={() => submit()} title={t('Save result and mark as resolved (⌘↩)')}>
-					{t('Apply')}
+					{data.applyLabel ?? t('Apply')}
 				</button>
 			</div>
 			{menu && (
@@ -830,6 +844,29 @@ function App() {
 						{ label: t('Redo (⇧⌘Z)'), icon: 'redo', onClick: () => undo(true) },
 					]}
 				/>
+			)}
+			{gutterPopup && model && (
+				<div class="gutter-popup jg-menu" style={{ left: `${Math.min(gutterPopup.x, window.innerWidth - 420)}px`, top: `${Math.min(gutterPopup.y, window.innerHeight - 220)}px` }} onMouseLeave={() => setGutterPopup(null)}>
+					<div class="gutter-popup-bar">
+						<span class="jg-muted">{t('Before the change')}</span>
+						<span class="spacer" />
+						<IconButton
+							icon="discard"
+							title={t('Revert')}
+							onClick={() => {
+								reset(gutterPopup.i);
+								setGutterPopup(null);
+							}}
+						/>
+						<IconButton
+							icon="copy"
+							title={t('Copy')}
+							onClick={() => void navigator.clipboard.writeText(model.base.slice((model.blocks[gutterPopup.i] as ChangeBlock).baseStart, (model.blocks[gutterPopup.i] as ChangeBlock).baseEnd).join(''))}
+						/>
+						<IconButton icon="close" title={t('Close')} onClick={() => setGutterPopup(null)} />
+					</div>
+					<pre class="gutter-popup-text jg-code">{model.base.slice((model.blocks[gutterPopup.i] as ChangeBlock).baseStart, (model.blocks[gutterPopup.i] as ChangeBlock).baseEnd).join('') || t('(no lines)')}</pre>
+				</div>
 			)}
 			{blockMenu && (
 				<PopupMenu

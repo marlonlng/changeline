@@ -191,7 +191,15 @@ function App() {
 			<div class="jg-split-h body">
 				<div class="list jg-focus-within" tabIndex={0} style={{ width: `${width}px` }}>
 					{entries.map((e, i) => (
-						<div class={`jg-row entry action-${e.action}${i === selected ? ' selected' : ''}`} onClick={() => setSelected(i)}>
+						<div
+							class={`jg-row entry action-${e.action}${i === selected ? ' selected' : ''}`}
+							onClick={() => setSelected(i)}
+							onDblClick={() => {
+								setSelected(i);
+								setEntries((es) => es.map((x, k) => (k === i ? { ...x, action: 'reword', message: x.message ?? x.commit.body } : x)));
+								setTimeout(() => document.querySelector<HTMLTextAreaElement>('.message-editor textarea')?.focus(), 0);
+							}}
+						>
 							<span class="graph" title={e.action === 'squash' || e.action === 'fixup' ? t('Squashed into the commit below') : undefined}>
 								{graphCell(i).up && <span class="g-line up" />}
 								{graphCell(i).down && <span class="g-line down" />}

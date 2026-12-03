@@ -37,6 +37,18 @@ export interface DiffReview {
 	submit(comment: { line: number; side: 'LEFT' | 'RIGHT'; body: string; inReplyTo?: string; startLine?: number }, mode?: 'single' | 'review'): Promise<ReviewComment[]>;
 	resolve?(thread: string, resolved: boolean): Promise<ReviewComment[]>;
 	applySuggestion?(commentId: string, commit?: boolean): Promise<void>;
+	/** Edits an own or pending comment. */
+	edit?(commentId: string, body: string): Promise<ReviewComment[]>;
+	/** Deletes an own or pending comment. */
+	remove?(commentId: string): Promise<ReviewComment[]>;
+	/** Adds a reaction (a GitHub / GitLab emoji key) to a comment. */
+	react?(commentId: string, reaction: string): Promise<ReviewComment[]>;
+	/** User names for @-mentions. */
+	mentions?(): Promise<string[]>;
+	/** The profile page of a user, for clicked @-mentions. */
+	profileUrl?(login: string): string;
+	/** GitLab attachments: uploads a file and returns its Markdown link. */
+	upload?(name: string, data: Uint8Array): Promise<string | undefined>;
 }
 
 export interface DiffTarget {

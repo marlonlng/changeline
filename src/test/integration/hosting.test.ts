@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import * as http from 'node:http';
 import { after, before, test } from 'node:test';
-import { detectHosting } from '../../hosting/detect';
+import { detectHosting, githubApiUrl } from '../../hosting/detect';
 import { GitHubProvider } from '../../hosting/github';
 import { GitLabProvider, lineRange } from '../../hosting/gitlab';
 import type { Fetcher } from '../../hosting/types';
@@ -63,6 +63,11 @@ test('detects GitHub, GitHub Enterprise and GitLab remotes', () => {
 	assert.equal(gl?.path, 'group/sub/project');
 	assert.equal(gl?.apiUrl, 'https://gitlab.com/api/v4');
 	assert.equal(detectHosting([{ name: 'origin', fetchUrl: 'https://bitbucket.org/a/b.git' }]), undefined);
+	const cloud = detectHosting([{ name: 'origin', fetchUrl: 'https://acme.ghe.com/team/app.git' }]);
+	assert.equal(cloud?.kind, 'github', 'GitHub Enterprise Cloud with data residency');
+	assert.equal(cloud?.apiUrl, 'https://api.acme.ghe.com');
+	assert.equal(githubApiUrl('github.com'), 'https://api.github.com');
+	assert.equal(githubApiUrl('git.corp.example'), 'https://git.corp.example/api/v3');
 });
 
 test('GitHub client: list, details, create, merge, review and line comments', async () => {
@@ -393,6 +398,10 @@ test('GitLab uploads and snippets, GitHub fork parent', async () => {
 	assert.equal(await gl.createSnippet({ title: 'T', description: 'D', visibility: 'internal', files: [{ name: 'a.ts', content: 'x' }], inProject: false }), 'https://gitlab.com/-/snippets/7');
 	assert.deepEqual(calls.at(-1)!.body, { title: 'T', description: 'D', visibility: 'internal', files: [{ file_path: 'a.ts', content: 'x' }] });
 	assert.equal(await gl.createSnippet({ title: 'T', description: '', visibility: 'private', files: [{ name: 'b.ts', content: 'y' }], inProject: true }), 'https://gitlab.com/group/project/-/snippets/8');
+	routes['POST /projects/other%2Fthing/snippets'] = () => ({ web_url: 'https://gitlab.com/other/thing/-/snippets/9' });
+	assert.equal(await gl.createSnippet({ title: 'T', description: '', visibility: 'private', files: [{ name: 'c.ts', content: 'z' }], inProject: 'other/thing' }), 'https://gitlab.com/other/thing/-/snippets/9', 'a snippet in another project');
+	routes['GET /projects'] = () => [{ path_with_namespace: 'group/project' }, { path_with_namespace: 'other/thing' }];
+	assert.deepEqual(await gl.memberProjects(), ['group/project', 'other/thing']);
 
 	const gh = new GitHubProvider(base, 'https://github.com/me/fork', 'me', 'fork', async () => 'tok', fetcher);
 	routes['GET /repos/me/fork'] = () => ({ full_name: 'me/fork', parent: { full_name: 'acme/site', clone_url: 'https://github.com/acme/site.git', ssh_url: 'git@github.com:acme/site.git', default_branch: 'develop' } });
@@ -415,4 +424,29 @@ test('GitHub and GitLab: re-request review', async () => {
 	assert.deepEqual(call.body.variables, { projectPath: 'group/project', iid: '7', userId: 'gid://gitlab/User/42' });
 	routes['POST /api/graphql'] = () => ({ data: { mergeRequestReviewerRereview: { errors: ['not a reviewer'] } } });
 	await assert.rejects(gl.rerequestReview(7, ['lea']), /not a reviewer/);
+});
+
+test('GitHub and GitLab: list filtered and sorted by the server', async () => {
+	const gh = new GitHubProvider(base, 'https://github.com/acme/site', 'acme', 'site', async () => 'tok', fetcher);
+	routes['POST /graphql'] = () => ({
+		data: {
+			search: {
+				nodes: [
+					{ number: 5, title: 'Old fix', state: 'OPEN', isDraft: false, merged: false, createdAt: '2025-01-01T00:00:00Z', updatedAt: '2025-01-02T00:00:00Z', url: 'https://github.com/acme/site/pull/5', headRefName: 'fix', headRefOid: 'h5', baseRefName: 'main', reviewDecision: 'APPROVED', author: { login: 'anna' }, headRepository: { url: 'https://github.com/acme/site', nameWithOwner: 'acme/site' }, baseRepository: { nameWithOwner: 'acme/site' }, labels: { nodes: [{ name: 'bug' }] }, comments: { totalCount: 3 }, assignees: { nodes: [{ login: 'jonas' }] }, reviewRequests: { nodes: [{ requestedReviewer: { login: 'lea' } }] } },
+				],
+			},
+		},
+	});
+	const found = await gh.search('open', { author: 'anna', label: 'needs review', reviewer: 'lea', sort: 'oldest', text: 'fix' });
+	const q = calls.at(-1)!.body.variables.q as string;
+	for (const part of ['repo:acme/site', 'is:pr', 'is:open', 'author:anna', 'label:"needs review"', 'review-requested:lea', 'sort:created-asc', 'fix']) {
+		assert.ok(q.includes(part), `${part} in ${q}`);
+	}
+	assert.deepEqual(found.map((p) => [p.number, p.headRef, p.labels, p.assigneeLogins, p.requestedReviewers, p.reviewDecision, p.commentsCount]), [[5, 'fix', ['bug'], ['jonas'], ['lea'], 'approved', 3]]);
+
+	const gl = new GitLabProvider(base, 'https://gitlab.com/group/project', 'group/project', async () => 'gltok', fetcher);
+	routes['GET /projects/group%2Fproject/merge_requests'] = () => [];
+	await gl.search('merged', { author: 'anna', assignee: 'jonas', reviewer: 'lea', label: 'bug', text: 'fix', sort: 'oldest' });
+	const url = new URL(calls.at(-1)!.path, 'http://x');
+	assert.deepEqual(Object.fromEntries(url.searchParams), { state: 'merged', per_page: '100', order_by: 'created_at', sort: 'asc', page: '1', author_username: 'anna', labels: 'bug', assignee_username: 'jonas', reviewer_username: 'lea', search: 'fix' });
 });

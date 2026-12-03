@@ -18,6 +18,12 @@ function parseUrl(url: string): { host: string; path: string; protocol: string }
 	return m ? { protocol: 'https', host: m[1], path: m[2] } : undefined;
 }
 
+/** REST API of a GitHub server: api.github.com, api.<name>.ghe.com for Enterprise Cloud with data residency, /api/v3 for Enterprise Server. */
+export function githubApiUrl(host: string, protocol = 'https'): string {
+	const name = host.replace(/:\d+$/, '');
+	return name === 'github.com' ? 'https://api.github.com' : /\.ghe\.com$/.test(name) ? `https://api.${name}` : `${protocol}://${host}/api/v3`;
+}
+
 /**
  * Finds the hosting service of a repository from its remotes. Prefers
  * "upstream" (the repository pull requests go to) over "origin".
@@ -35,8 +41,8 @@ export function detectHosting(remotes: RemoteInfo[], extraGitHubHosts: string[] 
 		if (host === 'github.com') {
 			return { kind: 'github', host, path: p.path, remote: r.name, webUrl, apiUrl: 'https://api.github.com' };
 		}
-		if (extraGitHubHosts.includes(host)) {
-			return { kind: 'github', host, path: p.path, remote: r.name, webUrl, apiUrl: `${p.protocol === 'http' ? 'http' : 'https'}://${p.host}/api/v3` };
+		if (extraGitHubHosts.includes(host) || /\.ghe\.com$/.test(host)) {
+			return { kind: 'github', host, path: p.path, remote: r.name, webUrl, apiUrl: githubApiUrl(p.host, p.protocol === 'http' ? 'http' : 'https') };
 		}
 		if (host === 'gitlab.com' || extraGitLabHosts.includes(host) || /(^|\.)gitlab\./.test(host)) {
 			return { kind: 'gitlab', host, path: p.path, remote: r.name, webUrl, apiUrl: `${p.protocol === 'http' ? 'http' : 'https'}://${p.host}/api/v4` };

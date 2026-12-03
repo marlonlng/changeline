@@ -65,6 +65,9 @@ export class BlameController implements vscode.Disposable {
 		this.decoration = vscode.window.createTextEditorDecorationType({ rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed });
 		this.disposables.push(
 			this.decoration,
+			this.sameCommit,
+			vscode.languages.registerHoverProvider({ scheme: 'file' }, { provideHover: (doc, pos) => this.highlightCommitAt(doc, pos.line) }),
+			vscode.languages.registerHoverProvider({ scheme: 'changeline' }, { provideHover: (doc, pos) => this.highlightCommitAt(doc, pos.line) }),
 			vscode.window.onDidChangeVisibleTextEditors((editors) => {
 				editors.forEach((e) => this.render(e));
 				void this.annotateOnOpen(editors);
@@ -81,6 +84,32 @@ export class BlameController implements vscode.Disposable {
 	}
 
 	private readonly opened = new Set<string>();
+	private readonly sameCommit = vscode.window.createTextEditorDecorationType({ isWholeLine: true, backgroundColor: new vscode.ThemeColor('editor.rangeHighlightBackground') });
+	private highlightTimer?: NodeJS.Timeout;
+
+	/**
+	 * JetBrains highlights the other lines of a commit while the mouse is over an annotation: the hover over a line of an
+	 * annotated file marks all lines of its commit for a moment. Returns the lines, for tests.
+	 */
+	highlightCommitAt(doc: vscode.TextDocument, line: number): undefined {
+		const a = this.annotations.get(doc.uri.toString());
+		const editor = vscode.window.visibleTextEditors.find((e) => e.document === doc);
+		if (!a || !editor) {
+			return undefined;
+		}
+		const hash = a.lines.find((l) => l.line === line + 1)?.hash;
+		const lines = hash && !/^0+$/.test(hash) ? a.lines.filter((l) => l.hash === hash).map((l) => l.line - 1) : [];
+		editor.setDecorations(this.sameCommit, lines.map((l) => new vscode.Range(l, 0, l, 0)));
+		if (this.highlightTimer) {
+			clearTimeout(this.highlightTimer);
+		}
+		this.highlightTimer = setTimeout(() => editor.setDecorations(this.sameCommit, []), 3000);
+		this.lastHighlight = lines;
+		return undefined;
+	}
+
+	/** Lines of the last commit highlight, for tests. */
+	lastHighlight: number[] = [];
 
 	/**
 	 * JetBrains' "Load file annotations from VCS when file is opened in editor": files of a repository are annotated when

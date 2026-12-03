@@ -86,6 +86,12 @@ export class PushPanel extends WebviewPanelBase {
 	static async show(req: PushRequest): Promise<void> {
 		PushPanel.current?.dispose();
 		const targets = await Promise.all(req.repos.map((r) => buildTarget(r, req.source)));
+		const current = services().repos.current();
+		if (targets.length > 1 && !config('branches.syncControl', true) && current && targets.some((t) => t.root === current.root)) {
+			for (const t of targets) {
+				t.selected = t.selected && t.root === current.root;
+			}
+		}
 		PushPanel.current = new PushPanel(targets);
 	}
 

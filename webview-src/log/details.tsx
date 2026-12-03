@@ -36,7 +36,7 @@ export function IssueText({ text, rules, onHash }: { text: string; rules?: Issue
 	);
 }
 
-export function DetailsPane(props: { details?: Details; loading: boolean; logId: string; highlightPath?: string; parentIndex: number; onParentChange: (index: number) => void; onNavigate: (hash: string) => void; onFileSelect?: (file: FileChange | undefined) => void; issueRules?: IssueRule[]; diffPreview?: boolean; onToggleDiffPreview?: () => void }) {
+export function DetailsPane(props: { details?: Details; loading: boolean; logId: string; rootName?: string; highlightPath?: string; parentIndex: number; onParentChange: (index: number) => void; onNavigate: (hash: string) => void; onFileSelect?: (file: FileChange | undefined) => void; issueRules?: IssueRule[]; diffPreview?: boolean; onToggleDiffPreview?: () => void }) {
 	const [groupByDir, setGroupByDir] = useState<boolean>(getState<{ detailsGroup: boolean }>().detailsGroup ?? true);
 	const [selected, setSelected] = useState<string[]>([]);
 	const [selectedGroup, setSelectedGroup] = useState(0);
@@ -136,7 +136,21 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 					}}
 				/>
 			</div>
-			<div class="jg-scroll details-files">
+			<div
+				class="jg-scroll details-files"
+				onKeyDown={(e) => {
+					if (e.key.toLowerCase() === 'd' && (e.metaKey || e.ctrlKey) && selected.length) {
+						e.preventDefault();
+						runOnSelection('changeline.logFile.showDiff');
+					} else if (e.key === 'F4' && selected.length) {
+						e.preventDefault();
+						runOnSelection('changeline.logFile.editSource');
+					} else if ((e.code === 'NumpadAdd' || e.code === 'NumpadSubtract') && (e.metaKey || e.ctrlKey)) {
+						e.preventDefault();
+						setCollapseAll({ all: e.code === 'NumpadSubtract', n: (collapseAll?.n ?? 0) + 1 });
+					}
+				}}
+			>
 				{d.groups ? (
 					d.groups.map((g, gi) => (
 						<div class="parent-group">
@@ -196,8 +210,9 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 							<span class="hash" title={t('Click to copy')} onClick={() => call('command', { command: 'changeline.copyText', args: [single.hash] })}>
 								{single.hash.slice(0, 8)}
 							</span>{' '}
-							{tx('{0} {1} on {2}', <span class="author">{single.author}</span>, <span class="jg-muted">&lt;{single.authorEmail}&gt;</span>, fullDate(single.authorDate))}
+							{tx('{0} {1} on {2}', <span class="author">{single.author}</span>, <a class="jg-link jg-muted" title={t('Send an email to {0}', single.authorEmail)} onClick={() => void call('openUrl', { url: `mailto:${single.authorEmail}` })}>&lt;{single.authorEmail}&gt;</a>, fullDate(single.authorDate))}
 						</div>
+						{props.rootName && <div class="meta jg-muted">{t('Repository: {0}', props.rootName)}</div>}
 						{(single.committer !== single.author || single.commitDate !== single.authorDate) && (
 							<div class="meta jg-muted">
 								{t('committed by {0} on {1}', single.committer, fullDate(single.commitDate))}

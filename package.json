@@ -73,7 +73,7 @@
 					"id": "changeline.commitMessage",
 					"name": "%view.commitMessage%",
 					"contextualTitle": "%view.commitMessage.contextualTitle%",
-					"when": "changeline.hasRepository"
+					"when": "changeline.hasRepository && (!config.changeline.commit.toggleControls || changeline.commitControlsShown)"
 				},
 				{
 					"id": "changeline.shelf",
@@ -107,7 +107,7 @@
 					"name": "%view.worktrees%",
 					"contextualTitle": "%view.worktrees.contextualTitle%",
 					"visibility": "collapsed",
-					"when": "changeline.hasRepository"
+					"when": "changeline.hasRepository && (changeline.multipleWorktrees || changeline.worktreesTab)"
 				}
 			],
 			"changeline-pullrequests": [
@@ -1374,6 +1374,54 @@
 				"icon": "$(git-pull-request)"
 			},
 			{
+				"command": "changeline.worktrees.showTab",
+				"title": "%command.worktrees.showTab%",
+				"category": "Changeline",
+				"icon": "$(repo-forked)"
+			},
+			{
+				"command": "changeline.history.getRevision",
+				"title": "%command.history.getRevision%",
+				"category": "Changeline",
+				"icon": "$(cloud-download)"
+			},
+			{
+				"command": "changeline.diff.apply",
+				"title": "%command.diff.apply%",
+				"category": "Changeline",
+				"icon": "$(arrow-right)"
+			},
+			{
+				"command": "changeline.diff.append",
+				"title": "%command.diff.append%",
+				"category": "Changeline",
+				"icon": "$(arrow-right)"
+			},
+			{
+				"command": "changeline.diff.acceptLeft",
+				"title": "%command.diff.acceptLeft%",
+				"category": "Changeline",
+				"icon": "$(arrow-left)"
+			},
+			{
+				"command": "changeline.diff.appendLeft",
+				"title": "%command.diff.appendLeft%",
+				"category": "Changeline",
+				"icon": "$(arrow-left)"
+			},
+			{
+				"command": "changeline.history.annotate",
+				"title": "%command.history.annotate%",
+				"category": "Changeline",
+				"icon": "$(person)"
+			},
+			{
+				"command": "changeline.history.showAllAffectedFiles",
+				"title": "%command.history.showAllAffectedFiles%",
+				"category": "Changeline",
+				"icon": "$(files)"
+			},
+			{
 				"command": "changeline.revision.compareWithLocal",
 				"title": "%command.revision.compareWithLocal%",
 				"category": "Changeline",
@@ -1458,6 +1506,12 @@
 			{
 				"command": "changeline.pr.toggleReviewMode",
 				"title": "%command.pr.toggleReviewMode%",
+				"category": "Changeline",
+				"icon": "$(eye)"
+			},
+			{
+				"command": "changeline.pr.reviewModeOptions",
+				"title": "%command.pr.reviewModeOptions%",
 				"category": "Changeline",
 				"icon": "$(eye)"
 			},
@@ -2117,6 +2171,10 @@
 					"when": "false"
 				},
 				{
+					"command": "changeline.pr.reviewModeOptions",
+					"when": "false"
+				},
+				{
 					"command": "changeline.pr.saveComment",
 					"when": "false"
 				},
@@ -2182,6 +2240,34 @@
 				},
 				{
 					"command": "changeline.stagedMarkers.unstage",
+					"when": "false"
+				},
+				{
+					"command": "changeline.diff.apply",
+					"when": "activeWebviewPanelId == 'changeline.diff'"
+				},
+				{
+					"command": "changeline.diff.append",
+					"when": "activeWebviewPanelId == 'changeline.diff'"
+				},
+				{
+					"command": "changeline.diff.acceptLeft",
+					"when": "activeWebviewPanelId == 'changeline.diff'"
+				},
+				{
+					"command": "changeline.diff.appendLeft",
+					"when": "activeWebviewPanelId == 'changeline.diff'"
+				},
+				{
+					"command": "changeline.history.getRevision",
+					"when": "false"
+				},
+				{
+					"command": "changeline.history.annotate",
+					"when": "false"
+				},
+				{
+					"command": "changeline.history.showAllAffectedFiles",
 					"when": "false"
 				},
 				{
@@ -2854,6 +2940,21 @@
 					"group": "8_web@1"
 				},
 				{
+					"command": "changeline.history.getRevision",
+					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'commit' && isHistory && !multiple",
+					"group": "0_history@1"
+				},
+				{
+					"command": "changeline.history.annotate",
+					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'commit' && isHistory && !multiple",
+					"group": "0_history@2"
+				},
+				{
+					"command": "changeline.history.showAllAffectedFiles",
+					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'commit' && isHistory && !multiple",
+					"group": "0_history@3"
+				},
+				{
 					"command": "changeline.logFile.showDiff",
 					"when": "(webviewId == 'changeline.log' || webviewId == 'changeline.history') && webviewSection == 'logFile'",
 					"group": "1_diff@1"
@@ -3412,7 +3513,7 @@
 					"group": "navigation@99"
 				},
 				{
-					"command": "changeline.pr.toggleReviewMode",
+					"command": "changeline.pr.reviewModeOptions",
 					"when": "changeline.reviewModeAvailable && resourceScheme == file",
 					"group": "navigation@98"
 				},
@@ -3473,6 +3574,17 @@
 				"when": "focusedView == changeline.changes"
 			},
 			{
+				"command": "changeline.changes.moveToChangelist",
+				"key": "alt+shift+m",
+				"when": "config.changeline.jetbrainsKeymap && focusedView == changeline.changes"
+			},
+			{
+				"command": "changeline.shelf.delete",
+				"key": "delete",
+				"mac": "cmd+backspace",
+				"when": "focusedView == changeline.shelf"
+			},
+			{
 				"command": "changeline.changes.delete",
 				"key": "delete",
 				"mac": "cmd+backspace",
@@ -3488,7 +3600,10 @@
 				"command": "changeline.commit",
 				"key": "ctrl+k",
 				"mac": "cmd+k",
-				"when": "config.changeline.jetbrainsKeymap"
+				"when": "config.changeline.jetbrainsKeymap",
+				"args": {
+					"selectActive": true
+				}
 			},
 			{
 				"command": "changeline.push",
@@ -3554,7 +3669,13 @@
 				"command": "changeline.changes.addToVcs",
 				"key": "ctrl+alt+a",
 				"mac": "cmd+alt+a",
-				"when": "focusedView == changeline.changes"
+				"when": "focusedView == changeline.changes && !changeline.stagingArea"
+			},
+			{
+				"command": "changeline.changes.stage",
+				"key": "ctrl+alt+a",
+				"mac": "cmd+alt+a",
+				"when": "focusedView == changeline.changes && changeline.stagingArea"
 			},
 			{
 				"command": "changeline.addFile",
@@ -3603,6 +3724,11 @@
 				"key": "ctrl+c",
 				"mac": "cmd+c",
 				"when": "inQuickOpen && changeline.branchesPopup"
+			},
+			{
+				"command": "changeline.worktree.open",
+				"key": "enter",
+				"when": "focusedView == changeline.worktrees"
 			}
 		],
 		"configuration": {
@@ -3681,6 +3807,16 @@
 					"type": "boolean",
 					"default": true,
 					"markdownDescription": "%config.commit.checksAfterCommit%"
+				},
+				"changeline.commit.nonModal": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.commit.nonModal%"
+				},
+				"changeline.commit.toggleControls": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.commit.toggleControls%"
 				},
 				"changeline.commit.clearInitialMessage": {
 					"type": "boolean",
@@ -3863,6 +3999,51 @@
 					"type": "string",
 					"default": "",
 					"markdownDescription": "%config.externalMerge.command%"
+				},
+				"changeline.externalDiff.tools": {
+					"type": "array",
+					"default": [],
+					"markdownDescription": "%config.externalDiff.tools%",
+					"items": {
+						"type": "object",
+						"properties": {
+							"pattern": {
+								"type": "string"
+							},
+							"command": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"pattern",
+							"command"
+						]
+					}
+				},
+				"changeline.externalMerge.tools": {
+					"type": "array",
+					"default": [],
+					"markdownDescription": "%config.externalMerge.tools%",
+					"items": {
+						"type": "object",
+						"properties": {
+							"pattern": {
+								"type": "string"
+							},
+							"command": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"pattern",
+							"command"
+						]
+					}
+				},
+				"changeline.externalMerge.trustExitCode": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.externalMerge.trustExitCode%"
 				},
 				"changeline.merge.autoApplyNonConflicting": {
 					"type": "boolean",
@@ -4238,6 +4419,11 @@
 					"default": true,
 					"markdownDescription": "%config.pullRequests.unreadMarkers%"
 				},
+				"changeline.pullRequests.increasedThreadMargins": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.pullRequests.increasedThreadMargins%"
+				},
 				"changeline.pullRequests.reviewMode": {
 					"type": "boolean",
 					"default": true,
@@ -4267,6 +4453,11 @@
 					"type": "boolean",
 					"default": false,
 					"markdownDescription": "%config.shelf.combineWithStashes%"
+				},
+				"changeline.shelf.shelveBaseRevisions": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.shelf.shelveBaseRevisions%"
 				},
 				"changeline.shelf.location": {
 					"type": "string",
@@ -4305,6 +4496,11 @@
 					"type": "boolean",
 					"default": false,
 					"markdownDescription": "%config.changelists.highlightInactive%"
+				},
+				"changeline.changelists.moveChangesOnCreate": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.changelists.moveChangesOnCreate%"
 				},
 				"changeline.changelists.createAutomatically": {
 					"type": "boolean",
@@ -4499,6 +4695,26 @@
 					"light": "#7A7A7A",
 					"highContrast": "#9E9E9E",
 					"highContrastLight": "#7A7A7A"
+				}
+			},
+			{
+				"id": "changeline.immediateChangedChildrenForeground",
+				"description": "%color.immediateChangedChildrenForeground%",
+				"defaults": {
+					"dark": "#6897BB",
+					"light": "#0032A0",
+					"highContrast": "#6897BB",
+					"highContrastLight": "#0032A0"
+				}
+			},
+			{
+				"id": "changeline.changedDescendantsForeground",
+				"description": "%color.changedDescendantsForeground%",
+				"defaults": {
+					"dark": "#7E9BB5",
+					"light": "#5C6F9E",
+					"highContrast": "#7E9BB5",
+					"highContrastLight": "#5C6F9E"
 				}
 			},
 			{

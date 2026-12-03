@@ -832,6 +832,15 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		const files = arg.files?.some((f) => f.path === file.path) ? arg.files : [file];
 		return { repo, commits, file, files, newest: commits[0], oldest: commits[commits.length - 1] };
 	};
+	ctx.register('changeline.history.getRevision', (arg?: LogArg) => vscode.commands.executeCommand('changeline.logFile.getRevision', arg));
+	ctx.register('changeline.history.annotate', (arg?: LogArg) => vscode.commands.executeCommand('changeline.logFile.annotate', arg));
+	ctx.register('changeline.history.showAllAffectedFiles', async (arg?: LogArg) => {
+		const c = controllerOf(arg);
+		const hash = arg?.hash ?? c?.selectedCommits[0]?.hash;
+		if (c?.repo && hash) {
+			await vscode.commands.executeCommand('changeline.showLog', { repo: c.repo.root, hash });
+		}
+	});
 	ctx.register('changeline.logFile.showDiff', async (arg?: LogArg) => {
 		const a = await fileArg(arg);
 		if (!a) {

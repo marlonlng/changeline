@@ -88,7 +88,7 @@ export class ChangesView implements vscode.TreeDataProvider<ChangeNode>, vscode.
 			}),
 			this.watchChangedFiles(),
 			vscode.workspace.onDidChangeConfiguration((e) => {
-				if (e.affectsConfiguration('changeline.changes') || e.affectsConfiguration('changeline.commit.useStagingArea')) {
+				if (e.affectsConfiguration('changeline.changes') || e.affectsConfiguration('changeline.commit.useStagingArea') || e.affectsConfiguration('changeline.commit.toggleControls')) {
 					this.scheduleRebuild();
 				}
 			}),
@@ -98,6 +98,23 @@ export class ChangesView implements vscode.TreeDataProvider<ChangeNode>, vscode.
 
 	get stagingMode(): boolean {
 		return config('commit.useStagingArea', false);
+	}
+
+	private controlsShown = false;
+
+	/** JetBrains' Toggle commit controls: without it the commit message and the checkboxes are always shown. */
+	get commitControlsShown(): boolean {
+		return !config('commit.toggleControls', false) || this.controlsShown;
+	}
+
+	/** Shows or hides the commit controls (with Toggle commit controls on: Commit shows them, a commit hides them again). */
+	setCommitControls(shown: boolean): void {
+		if (this.controlsShown === shown) {
+			return;
+		}
+		this.controlsShown = shown;
+		void vscode.commands.executeCommand('setContext', 'changeline.commitControlsShown', shown);
+		this.onDidChangeTreeDataEmitter.fire();
 	}
 
 	get groups(): readonly GroupNode[] {
@@ -224,7 +241,7 @@ export class ChangesView implements vscode.TreeDataProvider<ChangeNode>, vscode.
 
 	getTreeItem(node: ChangeNode): vscode.TreeItem {
 		const s = services();
-		const checkboxes = !this.stagingMode && (node.group === 'changelist' || node.group === 'unversioned');
+		const checkboxes = !this.stagingMode && this.commitControlsShown && (node.group === 'changelist' || node.group === 'unversioned');
 		const stateOf = (included: boolean) => (included ? vscode.TreeItemCheckboxState.Checked : vscode.TreeItemCheckboxState.Unchecked);
 		if (node.type === 'file') {
 			const c = node.change;
@@ -304,15 +321,18 @@ export class ChangesView implements vscode.TreeDataProvider<ChangeNode>, vscode.
 	}
 
 	private onCheckbox(e: vscode.TreeCheckboxChangeEvent<ChangeNode>): void {
-		const cl = services().changelists;
 		for (const [node, state] of e.items) {
-			const include = state === vscode.TreeItemCheckboxState.Checked;
-			const files = collectFiles([node]);
-			const split = files.filter((f) => f.group === 'changelist' && cl.hasPartialLists(f.abs));
-			cl.setIncluded(files.filter((f) => !split.includes(f)).map((f) => f.abs), include);
-			for (const f of split) {
-				cl.setPartIncluded(f.abs, f.listId, include);
-			}
+			this.setIncluded(collectFiles([node]), state === vscode.TreeItemCheckboxState.Checked);
+		}
+	}
+
+	/** Includes files into the commit or excludes them, like their checkboxes (split files only with their part). */
+	setIncluded(files: FileNode[], include: boolean): void {
+		const cl = services().changelists;
+		const split = files.filter((f) => f.group === 'changelist' && cl.hasPartialLists(f.abs));
+		cl.setIncluded(files.filter((f) => !split.includes(f)).map((f) => f.abs), include);
+		for (const f of split) {
+			cl.setPartIncluded(f.abs, f.listId, include);
 		}
 	}
 

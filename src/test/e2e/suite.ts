@@ -905,8 +905,18 @@ test('drag and drop between Local Changes and the shelf shelves and unshelves in
 	await repo.refresh();
 	const file = await waitFor(() => api._test.changesView.allFiles().find((f) => f.change.path === 'dnd.txt'), 'dnd.txt listed');
 	const before = (await s.shelf.list()).length;
-	await vscode.commands.executeCommand('changeline.changes.shelveFiles', [file.id]);
-	assert.equal(read('dnd.txt'), 'base\n', 'dropping on the shelf shelved the change');
+	const w = vscode.window as any;
+	const inputBox = w.showInputBox;
+	let offeredName: string | undefined;
+	w.showInputBox = async (o: vscode.InputBoxOptions) => ((offeredName = o.value), 'Dragged to the shelf');
+	try {
+		await vscode.commands.executeCommand('changeline.changes.shelveFiles', [file.id]);
+		assert.equal(read('dnd.txt'), 'base\n', 'dropping on the shelf shelved the change');
+		await waitFor(async () => (await s.shelf.list()).some((l) => !l.deleted && l.name === 'Dragged to the shelf'), 'the name can be edited after the drop');
+		assert.ok(offeredName, 'the default name is offered');
+	} finally {
+		w.showInputBox = inputBox;
+	}
 	const list = (await s.shelf.list()).find((l) => !l.deleted && l.repos.some((r) => r.files.some((f) => f.path === 'dnd.txt')))!;
 	assert.ok(list && (await s.shelf.list()).length > before);
 	const target = s.changelists.create('Dropped here');
@@ -2453,6 +2463,20 @@ test('Review Mode marks the changes against the base of the checked out request'
 		assert.equal(mode.active, false, 'turned off');
 		await vscode.commands.executeCommand('changeline.pr.toggleReviewMode');
 		assert.equal(mode.active, true);
+		const pickLabel = (needle: string) => stubWindow({ quickPick: (items) => items.find((i: { label: string }) => i.label.includes(needle)) });
+		let undo = pickLabel('Show Unresolved Comments');
+		await vscode.commands.executeCommand('changeline.pr.reviewModeOptions');
+		undo();
+		assert.equal(api._test.pullRequests.editorComments.commentFilter, 'unresolved', 'Review Mode options: only unresolved comments');
+		undo = pickLabel('Review Mode');
+		await vscode.commands.executeCommand('changeline.pr.reviewModeOptions');
+		undo();
+		assert.equal(mode.active, false, 'Review Mode switched off from the options');
+		undo = pickLabel('Show All Comments');
+		await vscode.commands.executeCommand('changeline.pr.reviewModeOptions');
+		undo();
+		assert.equal(api._test.pullRequests.editorComments.commentFilter, 'all');
+		mode.toggle();
 		mode.set(undefined);
 		assert.equal(mode.active, false, 'ends with the request');
 	} finally {
@@ -3002,8 +3026,8 @@ test('branch delete: an unmerged branch is deleted right away, View Commits and 
 
 test('accounts: Generate opens the token page with the scopes of the integration', async () => {
 	const { generateTokenUrl } = await import('../../hosting/accounts');
-	assert.equal(generateTokenUrl('github', 'github.com'), 'https://github.com/settings/tokens/new?scopes=repo,workflow,gist,read:org&description=Changeline');
-	assert.equal(generateTokenUrl('github', 'git.example.com'), 'https://git.example.com/settings/tokens/new?scopes=repo,workflow,gist,read:org&description=Changeline');
+	assert.equal(generateTokenUrl('github', 'github.com'), 'https://github.com/settings/tokens/new?scopes=repo,workflow,gist,read:org,read:user,user:email&description=Changeline');
+	assert.equal(generateTokenUrl('github', 'git.example.com'), 'https://git.example.com/settings/tokens/new?scopes=repo,workflow,gist,read:org,read:user,user:email&description=Changeline');
 	assert.equal(generateTokenUrl('gitlab', 'gitlab.com'), 'https://gitlab.com/-/user_settings/personal_access_tokens?name=Changeline&scopes=api,read_user');
 });
 
@@ -3040,6 +3064,48 @@ test('status bar: incoming arrow when the remote has commits that are not fetche
 	}
 });
 
+test('Apply Patch: Strip Directory and Set Base Directory for a directory of the patch', async () => {
+	const repo = mainRepo();
+	const os = await import('os');
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-patch-'));
+	fs.mkdirSync(repo.absolutePath('base-target'), { recursive: true });
+	await commitFile('base-target/strip.txt', 'one\ntwo\n', 'patch base dir');
+	const patch = path.join(dir, 'dirs.patch');
+	fs.writeFileSync(patch, 'diff --git a/sub/deeper/strip.txt b/sub/deeper/strip.txt\n--- a/sub/deeper/strip.txt\n+++ b/sub/deeper/strip.txt\n@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n');
+	const w = vscode.window as any;
+	const open = w.showOpenDialog;
+	const pick = w.showQuickPick;
+	const buttons = ['stripDir', 'baseDir', 'ok'];
+	const offered: string[][] = [];
+	const restore = stubWindow({ info: () => undefined, warning: () => undefined });
+	try {
+		api._test.setDialogResponder((spec) => {
+			if (spec.title !== 'Apply Patch') {
+				return undefined;
+			}
+			offered.push((spec.fields.find((f) => f.id === 'files') as { options: { label: string }[] }).options.map((o) => o.label));
+			return { button: buttons.shift()!, values: { files: ['sub/deeper/strip.txt'], strip: '1', directory: '', threeWay: true, index: false } };
+		});
+		const dirs = ['sub', 'deeper'];
+		let picked = 0;
+		w.showQuickPick = async (items: any) => {
+			const wanted = dirs[picked++];
+			return (await items).filter((i: any) => i.dir === wanted);
+		};
+		w.showOpenDialog = async () => [vscode.Uri.file(repo.absolutePath('base-target'))];
+		await vscode.commands.executeCommand('changeline.applyPatch', vscode.Uri.file(patch));
+		assert.deepEqual(offered.map((o) => o[0]), ['sub/deeper/strip.txt', 'sub/deeper/strip.txt → deeper/strip.txt', 'sub/deeper/strip.txt → base-target/strip.txt']);
+		assert.equal(read('base-target/strip.txt'), 'one\nTWO\n', 'applied to the file below the base directory');
+	} finally {
+		restore();
+		w.showOpenDialog = open;
+		w.showQuickPick = pick;
+		api._test.setDialogResponder(undefined);
+		await repo.run(['checkout', '--', 'base-target/strip.txt']).catch(() => undefined);
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test('Apply Patch: from a .patch file, dropped on Local Changes, Map File to another file', async () => {
 	const repo = mainRepo();
 	const os = await import('os');
@@ -3070,6 +3136,30 @@ test('Apply Patch: from a .patch file, dropped on Local Changes, Map File to ano
 		assert.equal(read('patch-src.txt'), 'one\ntwo\n', 'the file of the patch is untouched');
 
 		await repo.run(['checkout', '--', 'patch-target.txt']);
+		await commitFile('patch-conflict.txt', 'one\ntwo\nthree\n', 'patch conflict base');
+		fs.writeFileSync(repo.absolutePath('patch-conflict.txt'), 'one\nTWO\nthree\n');
+		const conflictPatch = path.join(dir, 'conflict.patch');
+		fs.writeFileSync(conflictPatch, (await repo.run(['diff', '--full-index', '--', 'patch-conflict.txt'])).stdout);
+		fs.writeFileSync(repo.absolutePath('patch-conflict.txt'), 'one\n2\nthree\n');
+		let previewed = false;
+		api._test.setDialogResponder((spec) => {
+			if (spec.title !== 'Apply Patch' || previewed) {
+				return undefined;
+			}
+			previewed = true;
+			return { button: 'preview', values: { files: ['patch-conflict.txt'], strip: '1', directory: '', threeWay: true, index: false } };
+		});
+		await vscode.commands.executeCommand('changeline.applyPatch', vscode.Uri.file(conflictPatch));
+		await waitFor(() => vscode.window.tabGroups.all.some((g) => g.tabs.some((t) => t.label === 'Apply Patch: patch-conflict.txt')), 'Show Diff of a conflicting patch opens the merge window');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await repo.run(['checkout', '--', 'patch-conflict.txt']);
+		api._test.setDialogResponder((spec) => {
+			if (spec.title !== 'Apply Patch') {
+				return undefined;
+			}
+			round++;
+			return { button: round === 1 ? 'map' : 'ok', values: { files: ['patch-src.txt'], strip: '1', directory: '', threeWay: true, index: false } };
+		});
 		round = 1;
 		const data = new vscode.DataTransfer();
 		data.set('text/uri-list', new vscode.DataTransferItem(vscode.Uri.file(patch).toString()));
@@ -3157,12 +3247,37 @@ test('code author above or on the right, files changed in the last days, annotat
 	}
 });
 
-test('Shelve Changes dialog: changelist selector, Group by Directory, Revert and Show Differences', async () => {
+test('Explorer folders: immediate changed children and changed descendants get their own colors', async () => {
+	const repo = mainRepo();
+	const deco = api._test.decorations;
+	const colorOf = (rel: string) => (deco.provideFileDecoration(vscode.Uri.file(repo.absolutePath(rel)))?.color as unknown as { id: string } | undefined)?.id;
+	fs.mkdirSync(repo.absolutePath('deco-dir/inner'), { recursive: true });
+	await commitFile('deco-dir/inner/deep.txt', 'x\n', 'deco dir');
+	fs.writeFileSync(repo.absolutePath('deco-dir/inner/deep.txt'), 'changed\n');
+	await repo.refresh();
+	await setting('decorations.explorer', true);
+	await setting('decorations.highlightDirectories', true);
+	try {
+		await waitFor(() => colorOf('deco-dir/inner') === 'changeline.immediateChangedChildrenForeground', 'the folder of the changed file');
+		assert.equal(colorOf('deco-dir'), 'changeline.changedDescendantsForeground', 'a folder with the change further below');
+		assert.equal(colorOf('deco-dir/inner/deep.txt'), 'changeline.modifiedForeground');
+		await setting('decorations.highlightDirectories', undefined);
+		await waitFor(() => colorOf('deco-dir/inner') === undefined, 'no folder colors without the setting');
+	} finally {
+		await setting('decorations.explorer', undefined);
+		await setting('decorations.highlightDirectories', undefined);
+		await repo.run(['checkout', '--', 'deco-dir/inner/deep.txt']);
+		await repo.refresh();
+	}
+});
+
+test('Shelve Changes dialog: changelist selector, Group by Directory, Revert, Show Differences and Refresh', async () => {
 	const repo = mainRepo();
 	const cl = api._test.services().changelists;
 	await commitFile('shelve-a.txt', 'a\n', 'shelve a');
 	await commitFile('shelve-b.txt', 'b\n', 'shelve b');
 	await commitFile('shelve-c.txt', 'c\n', 'shelve c');
+	await commitFile('shelve-d.txt', 'd\n', 'shelve d');
 	fs.writeFileSync(repo.absolutePath('shelve-a.txt'), 'a changed\n');
 	fs.writeFileSync(repo.absolutePath('shelve-b.txt'), 'b changed\n');
 	fs.writeFileSync(repo.absolutePath('shelve-c.txt'), 'c changed\n');
@@ -3174,6 +3289,8 @@ test('Shelve Changes dialog: changelist selector, Group by Directory, Revert and
 	const rounds: string[] = [];
 	let changelists: string[] = [];
 	let grouped = false;
+	let refreshed = false;
+	let statuses = false;
 	const restore = stubWindow({ info: () => undefined, warning: (_m, items) => items.find((i) => i === 'Revert') });
 	try {
 		api._test.setDialogResponder((spec) => {
@@ -3185,16 +3302,26 @@ test('Shelve Changes dialog: changelist selector, Group by Directory, Revert and
 			const gi = select ? select.options.findIndex((o) => o.value === other.id) : -1;
 			const files = spec.fields.find((f) => f.id === `files${gi}`) as { options: { value: string; label: string; group?: string }[] };
 			const value = (name: string) => files.options.find((o) => o.label.endsWith(name))!.value;
-			const button = ['group', 'revert', 'diff', 'ok'][rounds.length];
+			const button = ['group', 'revert', 'diff', 'refresh', 'ok'][rounds.length];
 			if (rounds.length === 1) {
 				grouped = files.options.every((o) => o.group === '' && !o.label.includes('/'));
+				statuses = (files.options as { status?: string }[]).every((o) => o.status === 'M');
+			}
+			if (button === 'refresh') {
+				fs.writeFileSync(repo.absolutePath('shelve-d.txt'), 'd changed\n');
+				cl.move([repo.absolutePath('shelve-d.txt')], other.id);
+			}
+			if (button === 'ok') {
+				refreshed = files.options.some((o) => o.label.endsWith('shelve-d.txt'));
 			}
 			rounds.push(button);
 			return { button, values: { name: 'From other', changelist: other.id, [`files${gi}`]: [value(button === 'revert' ? 'shelve-c.txt' : 'shelve-b.txt')], keep: false } };
 		});
 		await vscode.commands.executeCommand('changeline.changes.shelve', view.groups.find((g) => g.listId === cl.active.id)!);
-		assert.deepEqual(rounds, ['group', 'revert', 'diff', 'ok']);
+		assert.deepEqual(rounds, ['group', 'revert', 'diff', 'refresh', 'ok']);
 		assert.ok(grouped, 'files grouped by directory');
+		assert.ok(statuses, 'the files carry their status for the summary');
+		assert.ok(refreshed, 'Refresh lists a file changed while the dialog was open');
 		assert.ok(changelists.includes('Shelve other') && changelists.length >= 2, changelists.join(', '));
 		assert.equal(read('shelve-c.txt'), 'c\n', 'Revert rolled back the file');
 		await waitFor(() => api._test.diffPanel(), 'Show Differences opened the diff');
@@ -3208,10 +3335,92 @@ test('Shelve Changes dialog: changelist selector, Group by Directory, Revert and
 		restore();
 		api._test.setDialogResponder(undefined);
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-		await repo.run(['checkout', '--', 'shelve-a.txt', 'shelve-b.txt', 'shelve-c.txt']).catch(() => undefined);
+		await repo.run(['checkout', '--', 'shelve-a.txt', 'shelve-b.txt', 'shelve-c.txt', 'shelve-d.txt']).catch(() => undefined);
 		cl.remove(other.id);
 		await repo.refresh();
 	}
+});
+
+test('Shelve base revisions: Unshelve merges with local changes when the commit of the shelf is gone', async () => {
+	const repo = mainRepo();
+	const s = api._test.services();
+	await commitFile('shelf-base.txt', 'a\nb\nc\nd\ne\n', 'shelf base');
+	fs.writeFileSync(repo.absolutePath('shelf-base.txt'), 'A\nb\nc\nd\ne\n');
+	await repo.refresh();
+	const cfg = vscode.workspace.getConfiguration('changeline');
+	await cfg.update('shelf.shelveBaseRevisions', true, vscode.ConfigurationTarget.Global);
+	let list: Awaited<ReturnType<typeof s.shelf.shelve>> | undefined;
+	try {
+		const change = repo.state.changes.find((c) => c.path === 'shelf-base.txt')!;
+		list = await s.shelf.shelve('with base revisions', [{ repo, change }]);
+		assert.equal(read('shelf-base.txt'), 'a\nb\nc\nd\ne\n');
+		list.repos[0].base = 'f'.repeat(40);
+		fs.writeFileSync(repo.absolutePath('shelf-base.txt'), 'a\nb\nc\nd\nE\n');
+		const result = await s.shelf.unshelve(list, (root) => s.repos.getByRoot(root));
+		assert.equal(result.conflicts.length, 0, 'the stored base revision allows the merge');
+		assert.equal(read('shelf-base.txt'), 'A\nb\nc\nd\nE\n');
+	} finally {
+		await cfg.update('shelf.shelveBaseRevisions', undefined, vscode.ConfigurationTarget.Global);
+		await repo.run(['checkout', '--', 'shelf-base.txt']);
+		if (list) {
+			await s.shelf.delete(list);
+		}
+		await repo.refresh();
+	}
+});
+
+test('New Changelist moves the selected changes with changelists.moveChangesOnCreate', async () => {
+	const repo = mainRepo();
+	const cl = api._test.services().changelists;
+	await commitFile('move-on-create.txt', 'x\n', 'move on create');
+	fs.writeFileSync(repo.absolutePath('move-on-create.txt'), 'x changed\n');
+	await repo.refresh();
+	const view = api._test.changesView;
+	const file = await waitFor(() => view.allFiles().find((f) => f.change.path === 'move-on-create.txt'), 'file listed');
+	const cfg = vscode.workspace.getConfiguration('changeline');
+	const names = ['Created empty', 'Created with the selection'];
+	api._test.setDialogResponder((spec) => (spec.title === 'New Changelist' ? { button: 'ok', values: { name: names.shift()!, comment: '', active: false, trackContext: false } } : undefined));
+	try {
+		await vscode.commands.executeCommand('changeline.changes.newChangelist', file, [file]);
+		assert.equal(cl.listOf(repo.absolutePath('move-on-create.txt')).id, cl.active.id, 'off by default: the file stays');
+		await cfg.update('changelists.moveChangesOnCreate', true, vscode.ConfigurationTarget.Global);
+		await vscode.commands.executeCommand('changeline.changes.newChangelist', file, [file]);
+		assert.equal(cl.listOf(repo.absolutePath('move-on-create.txt')).name, 'Created with the selection');
+	} finally {
+		api._test.setDialogResponder(undefined);
+		await cfg.update('changelists.moveChangesOnCreate', undefined, vscode.ConfigurationTarget.Global);
+		await repo.run(['checkout', '--', 'move-on-create.txt']);
+		for (const name of ['Created empty', 'Created with the selection']) {
+			const l = cl.findByName(name);
+			if (l) {
+				cl.remove(l.id);
+			}
+		}
+		await repo.refresh();
+	}
+});
+
+test('Toggle commit controls: checkboxes appear with Commit and go away after the commit', async () => {
+	const repo = mainRepo();
+	const view = api._test.changesView;
+	await commitFile('toggle-controls.txt', 'x\n', 'toggle controls base');
+	fs.writeFileSync(repo.absolutePath('toggle-controls.txt'), 'x changed\n');
+	await repo.refresh();
+	const file = await waitFor(() => view.allFiles().find((f) => f.change.path === 'toggle-controls.txt'), 'file listed');
+	const cfg = vscode.workspace.getConfiguration('changeline');
+	await cfg.update('commit.toggleControls', true, vscode.ConfigurationTarget.Global);
+	try {
+		assert.equal(view.getTreeItem(file).checkboxState, undefined, 'no checkboxes before Commit');
+		await vscode.commands.executeCommand('changeline.commit');
+		assert.notEqual(view.getTreeItem(file).checkboxState, undefined, 'Commit shows the checkboxes');
+		api._test.services().changelists.includeOnly([file.abs]);
+		assert.equal(await api._test.commit.commit({ message: 'toggle controls', amend: false, push: false, options: api._test.commit.options }), true);
+		assert.equal(view.commitControlsShown, false, 'hidden again after the commit');
+	} finally {
+		await cfg.update('commit.toggleControls', undefined, vscode.ConfigurationTarget.Global);
+		view.setCommitControls(false);
+	}
+	assert.equal(view.commitControlsShown, true, 'always shown without the setting');
 });
 
 test('changelists with Track context bring back their editors and breakpoints', async () => {
@@ -3250,6 +3459,119 @@ test('changelists with Track context bring back their editors and breakpoints', 
 		cl.remove(b.id);
 		vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+	}
+});
+
+test('difftool / mergetool links, external tools per file type with trusted exit code, commit lines highlighted on hover', async () => {
+	const repo = mainRepo();
+	const os = await import('os');
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-tool-'));
+	const [left, right, base, out] = ['left.txt', 'right.txt', 'base.txt', 'out.txt'].map((n) => path.join(dir, n));
+	fs.writeFileSync(left, 'one\nleft\n');
+	fs.writeFileSync(right, 'one\nright\n');
+	fs.writeFileSync(base, 'one\nbase\n');
+	try {
+		await api._test.handleToolUri(vscode.Uri.parse(`vscode://marlonlange.changeline/diff?left=${encodeURIComponent(left)}&right=${encodeURIComponent(right)}`));
+		const linked = await waitFor(() => api._test.diffPanel(), 'diff of the two files from the difftool link');
+		const shown = (await linked.request('ready')) as { left: string; right: string };
+		assert.deepEqual([shown.left, shown.right], ['one\nleft\n', 'one\nright\n']);
+		void api._test.handleToolUri(vscode.Uri.parse(`vscode://marlonlange.changeline/merge?base=${encodeURIComponent(base)}&local=${encodeURIComponent(left)}&remote=${encodeURIComponent(right)}&output=${encodeURIComponent(out)}`));
+		await waitFor(() => vscode.window.tabGroups.all.some((g) => g.tabs.some((t) => t.label === 'Merge: out.txt')), 'merge window from the mergetool link');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+
+		const tools = await import('../../externalTools');
+		await setting('externalMerge.tools', [{ pattern: '*.md;*.txt', command: 'cp $LEFT $OUTPUT' }]);
+		await setting('externalMerge.trustExitCode', true);
+		assert.equal(tools.toolFor('externalMerge', 'notes.txt'), 'cp $LEFT $OUTPUT');
+		assert.equal(tools.toolFor('externalMerge', 'image.png'), '');
+		assert.equal(await tools.runExternalMerge('notes.txt', 'b', 'from the tool', 'r'), 'from the tool', 'exit code 0 resolves without asking');
+		await setting('externalMerge.tools', [{ pattern: '*.txt', command: 'false' }]);
+		const restore = stubWindow({ warning: () => undefined });
+		try {
+			assert.equal(await tools.runExternalMerge('notes.txt', 'b', 'l', 'r'), undefined, 'a failing tool leaves the file unresolved');
+		} finally {
+			restore();
+		}
+
+		await commitFile('hover-blame.txt', 'a\nb\n', 'hover one');
+		fs.writeFileSync(repo.absolutePath('hover-blame.txt'), 'a\nb\nc\nd\n');
+		await repo.stage(['hover-blame.txt']);
+		await repo.commit({ message: 'hover two' });
+		const editor = await vscode.window.showTextDocument(vscode.Uri.file(repo.absolutePath('hover-blame.txt')));
+		await vscode.commands.executeCommand('changeline.annotate', editor.document.uri);
+		await waitFor(() => api._test.blame.isActive(editor.document.uri), 'annotated');
+		api._test.blame.highlightCommitAt(editor.document, 0);
+		assert.deepEqual(api._test.blame.lastHighlight, [0, 1], 'the lines of the first commit');
+		api._test.blame.highlightCommitAt(editor.document, 3);
+		assert.deepEqual(api._test.blame.lastHighlight, [2, 3], 'the lines of the second commit');
+	} finally {
+		await setting('externalMerge.tools', undefined);
+		await setting('externalMerge.trustExitCode', undefined);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('Create Pull Request: another head branch, reviewers and assignees picked from the project members (network stubbed)', async () => {
+	const repo = mainRepo();
+	const s = api._test.services();
+	const os = await import('os');
+	const g = globalThis as any;
+	const realFetch = g.fetch;
+	const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-prc-'));
+	const posted: { url: string; body: any }[] = [];
+	const original = repo.state.branch!;
+	await repo.run(['init', '--bare', '-q', bare]);
+	await repo.addRemote('upstream', 'https://github.com/acme/site.git');
+	await repo.addRemote('fork', bare);
+	await s.context.globalState.update('changeline.accounts', [{ kind: 'github', host: 'github.com', login: 'me' }]);
+	await s.context.secrets.store('changeline.token.github.github.com.me', 'tok');
+	g.fetch = async (url: string, init?: { method?: string; body?: string }) => {
+		const u = String(url);
+		const json = (o: unknown) => ({ ok: true, status: 200, json: async () => o, text: async () => JSON.stringify(o) });
+		if ((init?.method ?? 'GET') !== 'GET') {
+			posted.push({ url: u, body: init?.body ? JSON.parse(init.body) : undefined });
+			return json(u.endsWith('/pulls') ? { number: 42, title: 'T', state: 'open', html_url: 'https://github.com/acme/site/pull/42', user: { login: 'me' }, head: { ref: 'pr-head', sha: 'x' }, base: { ref: 'main', sha: 'y' }, labels: [] } : {});
+		}
+		if (u.includes('/assignees')) {
+			return json([{ login: 'lea' }, { login: 'jonas' }]);
+		}
+		return json([]);
+	};
+	const restore = stubWindow({ info: () => undefined, warning: () => undefined });
+	let fields: string[] = [];
+	try {
+		api._test.hosting.forgetHosting();
+		await repo.run(['branch', 'pr-head', 'HEAD']);
+		await repo.refresh();
+		api._test.setDialogResponder((spec) => {
+			if (!/^Create Pull Request/.test(spec.title)) {
+				return undefined;
+			}
+			fields = spec.fields.map((f) => `${f.id}:${f.type}`);
+			return { button: 'ok', values: { base: 'main', head: 'pr-head', pushRemote: 'fork', title: 'From another branch', body: '', reviewers: ['lea'], assignees: ['jonas'], labels: [], draft: false } };
+		});
+		await vscode.commands.executeCommand('changeline.pullRequests.create', repo);
+		await waitFor(() => posted.some((p) => p.url.endsWith('/pulls')), 'pull request created');
+		assert.ok(fields.includes('head:combo') && fields.includes('reviewers:checklist') && fields.includes('assignees:checklist'), fields.join(', '));
+		const created = posted.find((p) => p.url.endsWith('/pulls'))!;
+		assert.match(created.body.head, /:pr-head$/, 'the chosen head branch, from the fork');
+		assert.deepEqual(posted.find((p) => p.url.endsWith('/requested_reviewers'))?.body, { reviewers: ['lea'] });
+		assert.deepEqual(posted.find((p) => p.url.endsWith('/assignees'))?.body, { assignees: ['jonas'] });
+		assert.ok((await api._test.services().git.exec(bare, ['rev-parse', '--verify', 'refs/heads/pr-head']).catch(() => undefined))?.stdout.trim(), 'the chosen branch was pushed');
+	} finally {
+		restore();
+		g.fetch = realFetch;
+		api._test.setDialogResponder(undefined);
+		await s.context.globalState.update('changeline.accounts', undefined);
+		await s.context.secrets.delete('changeline.token.github.github.com.me');
+		await repo.removeRemote('upstream').catch(() => undefined);
+		await repo.removeRemote('fork').catch(() => undefined);
+		await repo.run(['checkout', '-q', original]).catch(() => undefined);
+		await repo.run(['branch', '-D', 'pr-head']).catch(() => undefined);
+		api._test.hosting.forgetHosting();
+		await repo.refresh();
+		fs.rmSync(bare, { recursive: true, force: true });
 	}
 });
 

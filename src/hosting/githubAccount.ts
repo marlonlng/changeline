@@ -4,9 +4,9 @@ import type { Repository } from '../git/repository';
 import { services } from '../services';
 import { config, plural, showError } from '../util';
 import { showDialog } from '../webviews/dialogPanel';
-import type { HostingTarget } from './detect';
+import { githubApiUrl, HostingTarget } from './detect';
 import { createGist, createGitHubRepository, listUserRepositories } from './github';
-import { accountToken, hostingToken } from './service';
+import { accountToken, hostingToken, knownHosts } from './service';
 import { filesToShare, sharedNames } from './sharedFiles';
 import type { Fetcher } from './types';
 import { hostFetch, hostFetcher } from './http';
@@ -21,7 +21,7 @@ interface GitHubServer {
 
 /** github.com, or with `changeline.github.enterpriseHosts` the server the user picks (JetBrains: the GitHub account to use). */
 async function pickServer(title: string): Promise<GitHubServer | undefined> {
-	const hosts = ['github.com', ...config<string[]>('github.enterpriseHosts', [])];
+	const hosts = [...new Set(['github.com', ...knownHosts().github])];
 	const host = hosts.length === 1 ? hosts[0] : (await vscode.window.showQuickPick(hosts, { title, placeHolder: vscode.l10n.t('GitHub server') }));
 	if (!host) {
 		return undefined;
@@ -30,10 +30,10 @@ async function pickServer(title: string): Promise<GitHubServer | undefined> {
 		return {
 			host,
 			api: 'https://api.github.com',
-			token: async (scopes) => (await accountToken('github', host)) ?? (await vscode.authentication.getSession('github', scopes, { createIfNone: true })).accessToken,
+			token: async (scopes) => (await accountToken('github', host, true)) ?? (await vscode.authentication.getSession('github', scopes, { createIfNone: true })).accessToken,
 		};
 	}
-	const target: HostingTarget = { kind: 'github', host, path: '', remote: '', webUrl: `https://${host}`, apiUrl: `https://${host}/api/v3` };
+	const target: HostingTarget = { kind: 'github', host, path: '', remote: '', webUrl: `https://${host}`, apiUrl: githubApiUrl(host) };
 	return { host, api: target.apiUrl, token: () => hostingToken(target) };
 }
 

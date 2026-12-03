@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as vscode from 'vscode';
 import { partialChangelists } from '../changelists';
 import { moveChunkToChangelist } from '../commands/changelistPicker';
-import { DiffContext, DiffSide, DiffTarget, openDiff, openNativeDiff } from '../diff';
+import { commitFileTarget, DiffContext, DiffSide, DiffTarget, openDiff, openNativeDiff } from '../diff';
 import type { Repository } from '../git/repository';
 import { services } from '../services';
 import { applyChunks, chunkKey, diffLines, HighlightMode, isBinary, splitChunks, splitLines, WhitespaceMode } from '../shared/diff';
@@ -11,6 +11,7 @@ import { basename, config, samePath } from '../util';
 import { RpcHandlers, WebviewPanelBase } from './host';
 import { externalDiffConfigured, showExternalDiff } from '../externalTools';
 import { issueRules } from '../issueLinks';
+import { compareZips, isZip, zipEntries } from '../shared/zip';
 
 const MAX_SIZE = 4 * 1024 * 1024;
 const SETTINGS_KEY = 'changeline.diff.viewSettings';
@@ -30,6 +31,7 @@ export interface DiffViewSettings {
 	goToNextFile: boolean;
 	indentGuides: boolean;
 	allInOne: boolean;
+	errorsOnly: boolean;
 }
 
 export async function readSide(repo: Repository, side: DiffSide): Promise<Buffer | undefined> {
@@ -78,6 +80,10 @@ export class DiffPanel extends WebviewPanelBase {
 	private focus?: { change: LineChange; id: number };
 	private static focusCounter = 0;
 	private reloadTimer?: NodeJS.Timeout;
+	/** Changes the viewer wrote into files (» and «), for Undo / Redo like JetBrains' diff viewer. */
+	private readonly undoStack: { abs: string; before: string; after: string }[] = [];
+	private readonly redoStack: { abs: string; before: string; after: string }[] = [];
+	private undoWrites: Promise<unknown> = Promise.resolve();
 
 	/** The diff window shown last, if any. */
 	static get open(): DiffPanel | undefined {
@@ -181,6 +187,7 @@ export class DiffPanel extends WebviewPanelBase {
 			goToNextFile: stored.goToNextFile ?? true,
 			indentGuides: stored.indentGuides ?? false,
 			allInOne: stored.allInOne ?? false,
+			errorsOnly: stored.errorsOnly ?? false,
 		};
 	}
 
@@ -244,11 +251,12 @@ export class DiffPanel extends WebviewPanelBase {
 			fileIndex: this.ctx.index,
 			files: this.ctx.targets.map((x) => ({ path: x.path, status: x.status })),
 			settings: this.settings(),
-			externalDiff: externalDiffConfigured(),
-			review: t.review ? { title: t.review.title, comments: t.review.comments, pending: t.review.pending() } : undefined,
+			externalDiff: externalDiffConfigured(basename(t.path)),
+			review: t.review ? { title: t.review.title, comments: t.review.comments, pending: t.review.pending(), canUpload: !!t.review.upload, compact: !config('pullRequests.increasedThreadMargins', true) } : undefined,
 			commit: commit && { hash: commit.hash, subject: commit.subject, body: commit.body, author: commit.author, authorEmail: commit.authorEmail, authorDate: commit.authorDate, issueRules: rules },
 			focus,
 			problems: this.problems(),
+			archive: binary && leftBuf && rightBuf && isZip(leftBuf) && isZip(rightBuf) ? compareZips(zipEntries(leftBuf), zipEntries(rightBuf)) : undefined,
 		};
 	}
 
@@ -267,6 +275,40 @@ export class DiffPanel extends WebviewPanelBase {
 				severity: d.severity === vscode.DiagnosticSeverity.Error ? ('error' as const) : ('warning' as const),
 				message: d.source ? `${d.message} (${d.source})` : d.message,
 			}));
+	}
+
+	/** Writes a file and remembers the change for Undo. */
+	private async writeUndoable(abs: string, text: string): Promise<void> {
+		await this.undoWrites;
+		const before = (await fs.promises.readFile(abs, 'utf8').catch(() => ''));
+		const doc = vscode.workspace.textDocuments.find((d) => d.uri.scheme === 'file' && samePath(d.uri.fsPath, abs));
+		this.undoStack.push({ abs, before: doc?.isDirty ? doc.getText() : before, after: text });
+		this.redoStack.length = 0;
+		await this.queueWrite(abs, text);
+	}
+
+	/** Writes one after the other, so a quick Undo or Redo finds the step of the write before it. */
+	private queueWrite(abs: string, text: string): Promise<void> {
+		const write = this.undoWrites.then(() => writeWorkingFile(abs, text));
+		this.undoWrites = write.catch(() => undefined);
+		return write;
+	}
+
+	private async undoRedo(from: { abs: string; before: string; after: string }[], to: { abs: string; before: string; after: string }[], state: 'before' | 'after'): Promise<boolean> {
+		const step = from.pop();
+		if (!step) {
+			return false;
+		}
+		to.push(step);
+		await this.queueWrite(step.abs, step[state]);
+		await this.target.repo.refresh();
+		await this.reload();
+		return true;
+	}
+
+	/** Runs a chunk action on the current change from a command (JetBrains lets the keymap assign the diff actions). */
+	runAction(action: 'apply' | 'append' | 'acceptLeft' | 'appendLeft'): void {
+		this.rpc.emit('chunkAction', action);
 	}
 
 	/** All files of the diff for JetBrains' All-in-One Diff: both sides of each file, one under the other. */
@@ -337,7 +379,7 @@ export class DiffPanel extends WebviewPanelBase {
 				const text = p.append
 					? [...newLines.slice(0, target.newEnd), ...oldLines.slice(target.oldStart, target.oldEnd), ...newLines.slice(target.newEnd)].join('')
 					: applyChunks(oldLines, newLines, chunks, (c) => c !== target);
-				await writeWorkingFile(t.repo.absolutePath(t.path), text);
+				await this.writeUndoable(t.repo.absolutePath(t.path), text);
 				await t.repo.refresh();
 				await this.reload();
 			},
@@ -352,9 +394,34 @@ export class DiffPanel extends WebviewPanelBase {
 					throw new Error(vscode.l10n.t('The change no longer exists.'));
 				}
 				const text = [...oldLines.slice(0, p.append ? target.oldEnd : target.oldStart), ...newLines.slice(target.newStart, target.newEnd), ...oldLines.slice(target.oldEnd)].join('');
-				await writeWorkingFile(t.repo.absolutePath(t.left.path), text);
+				await this.writeUndoable(t.repo.absolutePath(t.left.path), text);
 				await t.repo.refresh();
 				await this.reload();
+			},
+			undo: () => this.undoRedo(this.undoStack, this.redoStack, 'before'),
+			redo: () => this.undoRedo(this.redoStack, this.undoStack, 'after'),
+			showInLog: async (p: { hash: string }) => {
+				await vscode.commands.executeCommand('changeline.showLog', { repo: this.target.repo.root, hash: p.hash });
+			},
+			copyRevision: (p: { hash: string }) => vscode.env.clipboard.writeText(p.hash),
+			commitDiff: async (p: { hash: string; side: 'left' | 'right' }) => {
+				const t = this.target;
+				const side = p.side === 'left' ? t.left : t.right;
+				const path = side.kind === 'git' || side.kind === 'working' ? side.path : t.path;
+				const commit = await t.repo.getCommit(p.hash);
+				const files = await t.repo.getCommitFiles(commit.hash, commit.parents);
+				const file = files.find((f) => f.path === path || f.origPath === path);
+				if (file) {
+					await openDiff({ targets: [commitFileTarget(t.repo, commit, file)], index: 0 });
+				}
+			},
+			annotateRevision: async (p: { hash: string; side: 'left' | 'right' }) => {
+				const t = this.target;
+				const side = p.side === 'left' ? t.left : t.right;
+				const path = side.kind === 'git' || side.kind === 'working' ? side.path : t.path;
+				const { toGitUri } = await import('../content');
+				const doc = await vscode.window.showTextDocument(toGitUri(t.repo, p.hash, path), { preview: true });
+				await vscode.commands.executeCommand('changeline.annotate', doc.document.uri);
 			},
 			toggleChunk: async (p: { key: string; included: boolean; whitespace: WhitespaceMode }) => {
 				const t = this.target;
@@ -430,6 +497,35 @@ export class DiffPanel extends WebviewPanelBase {
 				review.comments = await review.submit(p, p.mode);
 				await this.reload();
 			},
+			editComment: async (p: { id: string; body: string }) => {
+				const review = this.target.review;
+				if (review?.edit) {
+					review.comments = await review.edit(p.id, p.body);
+					await this.reload();
+				}
+			},
+			deleteComment: async (p: { id: string }) => {
+				const review = this.target.review;
+				if (review?.remove) {
+					review.comments = await review.remove(p.id);
+					await this.reload();
+				}
+			},
+			reactComment: async (p: { id: string; reaction: string }) => {
+				const review = this.target.review;
+				if (review?.react) {
+					review.comments = await review.react(p.id, p.reaction);
+					await this.reload();
+				}
+			},
+			mentions: () => this.target.review?.mentions?.() ?? [],
+			openProfile: (p: { login: string }) => {
+				const url = this.target.review?.profileUrl?.(p.login);
+				if (url) {
+					void vscode.env.openExternal(vscode.Uri.parse(url));
+				}
+			},
+			uploadFile: async (p: { name: string; data: string }) => this.target.review?.upload?.(p.name, Buffer.from(p.data, 'base64')),
 			resolveThread: async (p: { thread: string; resolved: boolean }) => {
 				const review = this.target.review;
 				if (review?.resolve) {

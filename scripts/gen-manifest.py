@@ -237,6 +237,14 @@ cmd('changeline.worktree.remove', 'Delete', 'trash')
 cmd('changeline.worktree.prune', 'Prune Worktrees', 'clear-all')
 cmd('changeline.worktree.refresh', 'Refresh', 'refresh')
 cmd('changeline.worktree.openReview', 'Open Review', 'git-pull-request')
+cmd('changeline.worktrees.showTab', 'Show Worktrees Tab', 'repo-forked')
+cmd('changeline.history.getRevision', 'Get', 'cloud-download')
+cmd('changeline.diff.apply', 'Diff: Accept Change (»)', 'arrow-right')
+cmd('changeline.diff.append', 'Diff: Append Change (»)', 'arrow-right')
+cmd('changeline.diff.acceptLeft', 'Diff: Accept Change into the Left File («)', 'arrow-left')
+cmd('changeline.diff.appendLeft', 'Diff: Append Change into the Left File («)', 'arrow-left')
+cmd('changeline.history.annotate', 'Annotate', 'person')
+cmd('changeline.history.showAllAffectedFiles', 'Show All Affected Files', 'files')
 cmd('changeline.revision.compareWithLocal', 'Compare with Local', 'git-compare')
 cmd('changeline.revision.showHistory', 'Show History', 'history')
 cmd('changeline.annotate.previous', 'Annotate Previous Revision')
@@ -253,6 +261,7 @@ cmd('changeline.pr.editComment', 'Edit Comment', 'edit')
 cmd('changeline.pr.applySuggestion', 'Apply Suggestion', 'lightbulb')
 cmd('changeline.pr.commitSuggestion', 'Commit Suggestion', 'git-commit')
 cmd('changeline.pr.toggleReviewMode', 'Review Mode', 'eye')
+cmd('changeline.pr.reviewModeOptions', 'Review Mode Options...', 'eye')
 cmd('changeline.pr.saveComment', 'Save', 'check')
 cmd('changeline.pr.cancelEditComment', 'Cancel', 'close')
 cmd('changeline.pr.deleteComment', 'Delete Comment', 'trash')
@@ -282,6 +291,10 @@ palette.append(O(command='changeline.annotate.close', when='changeline.annotateA
 palette.append(O(command='changeline.pr.submitReview', when='changeline.reviewModeAvailable'))
 palette.append(O(command='changeline.branches.copyName', when='false'))
 palette.append(O(command='changeline.stagedMarkers.unstage', when='false'))
+for _id in ['apply', 'append', 'acceptLeft', 'appendLeft']:
+    palette.append(O(command=f'changeline.diff.{_id}', when="activeWebviewPanelId == 'changeline.diff'"))
+for _id in ['changeline.history.getRevision', 'changeline.history.annotate', 'changeline.history.showAllAffectedFiles']:
+    palette.append(O(command=_id, when='false'))
 palette.append(O(command='changeline.stagedMarkers.showDiff', when='false'))
 palette.append(O(command='changeline.annotate.restoreHidden', when='changeline.annotateHidden'))
 
@@ -431,6 +444,9 @@ menus['webview/context'] = [
     O(command='changeline.log.goToParent', when=f"{C} && !multiple && !isRoot", group='7_nav@1'),
     O(command='changeline.log.goToChild', when=f"{C} && !multiple", group='7_nav@2'),
     O(command='changeline.log.openInBrowser', when=f"{C} && !multiple", group='8_web@1'),
+    O(command='changeline.history.getRevision', when=f"{C} && isHistory && !multiple", group='0_history@1'),
+    O(command='changeline.history.annotate', when=f"{C} && isHistory && !multiple", group='0_history@2'),
+    O(command='changeline.history.showAllAffectedFiles', when=f"{C} && isHistory && !multiple", group='0_history@3'),
 ]
 LF = f"{LOGVIEW} && webviewSection == 'logFile'"
 menus['webview/context'] += [
@@ -557,7 +573,7 @@ menus['comments/commentThread/title'] = [
 ]
 menus['editor/title'] = [
     O(command='changeline.annotate.close', when='changeline.annotateActive', group='navigation@99'),
-    O(command='changeline.pr.toggleReviewMode', when='changeline.reviewModeAvailable && resourceScheme == file', group='navigation@98'),
+    O(command='changeline.pr.reviewModeOptions', when='changeline.reviewModeAvailable && resourceScheme == file', group='navigation@98'),
     O(command='changeline.applyPatch', when='changeline.hasRepository && resourceScheme == file && resourceExtname =~ /^\\.(patch|diff)$/', group='navigation@97'),
 ]
 
@@ -575,9 +591,11 @@ keybindings = [
     O(command='changeline.changes.openFile', key='f4', when='focusedView == changeline.changes'),
     O(command='changeline.changes.rollback', key='ctrl+alt+z', mac='cmd+alt+z', when='focusedView == changeline.changes'),
     O(command='changeline.changes.moveToChangelist', key='f6', when='focusedView == changeline.changes'),
+    O(command='changeline.changes.moveToChangelist', key='alt+shift+m', when=f'{JB} && focusedView == changeline.changes'),
+    O(command='changeline.shelf.delete', key='delete', mac='cmd+backspace', when='focusedView == changeline.shelf'),
     O(command='changeline.changes.delete', key='delete', mac='cmd+backspace', when='focusedView == changeline.changes'),
     O(command='changeline.changes.refresh', key='ctrl+r', mac='cmd+r', when='focusedView == changeline.changes'),
-    O(command='changeline.commit', key='ctrl+k', mac='cmd+k', when=JB),
+    O(command='changeline.commit', key='ctrl+k', mac='cmd+k', when=JB, args=O(selectActive=True)),
     O(command='changeline.push', key='ctrl+shift+k', mac='cmd+shift+k', when=JB),
     O(command='changeline.updateProject', key='ctrl+t', mac='cmd+t', when=JB),
     O(command='changeline.branches', key='ctrl+shift+`', mac='ctrl+shift+`', when=f'{JB} && !terminalFocus'),
@@ -588,7 +606,8 @@ keybindings = [
     O(command='changeline.commitAndPush', key='ctrl+alt+k', mac='cmd+alt+k', when=JB),
     O(command='changeline.changes.setActive', key='ctrl+space', mac='ctrl+space', when='focusedView == changeline.changes'),
     O(command='changeline.changes.shelveSilently', key='ctrl+shift+h', mac='cmd+shift+h', when='focusedView == changeline.changes'),
-    O(command='changeline.changes.addToVcs', key='ctrl+alt+a', mac='cmd+alt+a', when='focusedView == changeline.changes'),
+    O(command='changeline.changes.addToVcs', key='ctrl+alt+a', mac='cmd+alt+a', when='focusedView == changeline.changes && !changeline.stagingArea'),
+    O(command='changeline.changes.stage', key='ctrl+alt+a', mac='cmd+alt+a', when='focusedView == changeline.changes && changeline.stagingArea'),
     O(command='changeline.addFile', key='ctrl+alt+a', mac='cmd+alt+a', when=f'{JB} && editorTextFocus && resourceScheme == file'),
     O(command='changeline.shelf.unshelve', key='ctrl+shift+u', mac='cmd+shift+u', when='focusedView == changeline.shelf'),
     O(command='changeline.shelf.unshelveSilently', key='ctrl+alt+u', mac='cmd+alt+u', when='focusedView == changeline.shelf'),
@@ -597,6 +616,7 @@ keybindings = [
     O(command='workbench.action.editor.nextChange', key='ctrl+alt+shift+down', mac='ctrl+alt+shift+down', when=f'{JB} && editorTextFocus'),
     O(command='workbench.action.editor.previousChange', key='ctrl+alt+shift+up', mac='ctrl+alt+shift+up', when=f'{JB} && editorTextFocus'),
     O(command='changeline.branches.copyName', key='ctrl+c', mac='cmd+c', when='inQuickOpen && changeline.branchesPopup'),
+    O(command='changeline.worktree.open', key='enter', when='focusedView == changeline.worktrees'),
     O(command='changeline.stashChanges', key='', when='false'),
 ]
 keybindings = [k for k in keybindings if k.get('key') != '']
@@ -620,6 +640,8 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.commit.analyzeCode', setting('boolean', False, 'Default for "Analyze code" before commit (checks VS Code problems in the committed files).')),
     ('changeline.commit.checkTodo', setting('boolean', True, 'Default for "Check TODO" before commit.')),
     ('changeline.commit.checksAfterCommit', setting('boolean', True, 'Default for "Run advanced checks after a commit is done": Run tests and Analyze code run after the commit instead of before it.')),
+    ('changeline.commit.nonModal', setting('boolean', True, 'Commit from the Commit tool window (*Use non-modal commit interface*). Off: Commit opens the Commit Changes dialog in an editor tab with the files, the message and the options; the tab can be moved to a window of its own.')),
+    ('changeline.commit.toggleControls', setting('boolean', False, 'Hide the commit message and the checkboxes in Local Changes until Commit is invoked; they hide again after the commit (*Toggle commit controls* in the advanced settings of JetBrains IDEs).')),
     ('changeline.commit.clearInitialMessage', setting('boolean', False, 'Clear the commit message after a commit (*Clear initial commit message*). Off: the message stays as the comment of the changelist, like in JetBrains IDEs.')),
     ('changeline.commit.largeFileLimit', setting('number', 50, 'Warn when committing files larger than this many MB (*Warn when committing files larger than*; 0 = off).')),
     ('changeline.commit.warnAboutBadFileNames', setting('boolean', True, 'Warn when committing files with names that might cause issues on other systems (reserved or invalid names on Windows; not checked on Windows).')),
@@ -648,6 +670,9 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.diff.contextLines', setting('number', 4, 'Context lines kept around changes when unchanged fragments are collapsed.')),
     ('changeline.externalDiff.command', setting('string', '', 'Command of an external diff tool (*Use external diff tool*), with the placeholders `$LEFT`, `$RIGHT`, `$LEFT_TITLE` and `$RIGHT_TITLE`, e.g. `bcompare $LEFT $RIGHT`. The diff viewer then offers *Show Diff in External Tool*.')),
     ('changeline.externalMerge.command', setting('string', '', 'Command of an external merge tool (*Use external merge tool*), with the placeholders `$BASE`, `$LEFT`, `$RIGHT` and `$OUTPUT`, e.g. `meld $LEFT $BASE $RIGHT -o $OUTPUT`. The merge window then offers *Merge in External Tool*.')),
+    ('changeline.externalDiff.tools', setting('array', [], 'External diff tools per file type: the first entry whose `pattern` (wildcards, several separated by `;`) matches the file name is used, else `changeline.externalDiff.command`. The three-side viewer also passes `$BASE`.', items=O(type='object', properties=O(pattern=O(type='string'), command=O(type='string')), required=['pattern', 'command']))),
+    ('changeline.externalMerge.tools', setting('array', [], 'External merge tools per file type: the first entry whose `pattern` matches the file name is used, else `changeline.externalMerge.command`.', items=O(type='object', properties=O(pattern=O(type='string'), command=O(type='string')), required=['pattern', 'command']))),
+    ('changeline.externalMerge.trustExitCode', setting('boolean', False, 'Trust the exit code of the external merge tool (*Trust process exit code*): 0 marks the file as resolved without asking, any other code leaves it unresolved.')),
     ('changeline.merge.autoApplyNonConflicting', setting('boolean', False, 'Apply non-conflicting changes automatically when the merge window opens (*Automatically apply non-conflicting changes* in JetBrains IDEs).')),
     ('changeline.log.branchClickAction', setting('string', 'navigate', 'What a single click on a branch in the branches pane of the log does; a double click does the other.', enum=['navigate', 'filter'], enumDescriptions=['Navigate to the branch tip', 'Filter the log by the branch'])),
     ('changeline.log.indexing', setting('boolean', True, 'Index the history of the repositories in the background (*Enable Git log indexing*): the log filters by text, user and date without asking git and keeps the graph of the matching commits, and Search Commits looks through every message.')),
@@ -698,18 +723,21 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.gitlab.cloneUsingSsh', setting('boolean', False, 'Clone GitLab projects and share projects on GitLab using SSH instead of HTTPS (*Clone using SSH*).')),
     ('changeline.pullRequests.markViewedOnOpen', setting('boolean', False, 'Mark a file of a pull or merge request as viewed when its diff is opened (*Automatically mark opened files as viewed*).')),
     ('changeline.pullRequests.unreadMarkers', setting('boolean', True, 'Mark pull and merge requests with updates since you last opened them (*Enable unread markers on pull requests*).')),
+    ('changeline.pullRequests.increasedThreadMargins', setting('boolean', True, 'Keep the wide margins around review threads in the diff viewer. Off: less horizontal space around the comments (*Keep increased margins for Diff threads*).')),
     ('changeline.pullRequests.reviewMode', setting('boolean', True, 'Turn on Review Mode when the branch of a pull or merge request is checked out: the editor marks the changes against the base of the request.')),
     ('changeline.addNewFilesFromOutside', setting('boolean', False, 'With `changeline.addNewFiles` set to silently: also add files created outside VS Code, e.g. by build tools or the terminal (*Including files created outside the IDE*).')),
     ('changeline.patch.detectInClipboard', setting('boolean', False, 'Offer to apply a patch found in the clipboard when the window gets focus (*Analyze and apply patch from clipboard on the fly*).')),
     ('changeline.shelf.showRecentlyDeleted', setting('boolean', True, 'Show the Recently Deleted node with deleted and already unshelved changes in the Shelf view.')),
     ('changeline.shelf.groupByDirectory', setting('boolean', False, 'Group the files of shelved changelists by directory.')),
     ('changeline.shelf.combineWithStashes', setting('boolean', False, 'Show the stashes in the Shelf view instead of a Stash view of their own (*Combine stashes and shelves in one tab*).')),
+    ('changeline.shelf.shelveBaseRevisions', setting('boolean', False, 'Store the base version of each shelved file with the shelf, so Unshelve can merge with local changes even when the commit the changes were shelved on no longer exists (*Shelve base revisions of files under distributed version control systems*).')),
     ('changeline.shelf.location', setting('string', '', 'Folder of the shelf (*Change Shelves Location*). Relative paths are below the first workspace folder, e.g. `.shelf` to keep it with the project. Empty: the extension\'s workspace storage.')),
     ('changeline.stash.showDiffWith', setting('string', 'local', 'What *Show Diff* on a stashed file compares the stashed version with.', enum=['local', 'parent'], enumDescriptions=['The local version', 'The parent commit of the stash'])),
     ('changeline.autoFetch.interval', setting('number', 0, 'Fetch all remotes every N minutes (0 = off).')),
     ('changeline.statusBar.showBranch', setting('boolean', True, 'Show the current branch in the status bar.')),
     ('changeline.decorations.highlightDirectories', setting('boolean', False, 'Color folders that contain changed files in the Explorer (*Highlight directories that contain modified files*). Works together with `changeline.decorations.explorer`.')),
     ('changeline.changelists.highlightInactive', setting('boolean', False, 'Highlight files from changelists that are not active in the Explorer and in editor tabs (*Highlight files from non-active changelists*).')),
+    ('changeline.changelists.moveChangesOnCreate', setting('boolean', False, 'New Changelist moves the changes selected in Local Changes into the new changelist (registry key *vcs.changelist.move.changes.on.create* in JetBrains IDEs).')),
     ('changeline.changelists.createAutomatically', setting('boolean', False, 'Put changes taken from a commit (Cherry-Pick / Revert Selected Changes) into a new changelist named after the commit (*Create changelists automatically*).')),
     ('changeline.changelists.allowPartial', setting('boolean', True, 'Allow putting changes within one file into different changelists (partial changelists). Off: a file belongs to one changelist as a whole, and editing a file of a non-active changelist is a changelist conflict.')),
     ('changeline.changelists.conflictTracking', setting('boolean', False, 'Show dialog on attempt to edit file from inactive changelist (only without partial changelists, `changeline.changelists.allowPartial`).')),
@@ -738,6 +766,8 @@ colors = [
     color('changeline.conflictForeground', 'Files with merge conflicts.', '#D5756C', '#E10000'),
     color('changeline.ignoredForeground', 'Ignored files.', '#848504', '#827717'),
     color('changeline.inactiveChangelistForeground', 'Files from changelists that are not active.', '#9E9E9E', '#7A7A7A'),
+    color('changeline.immediateChangedChildrenForeground', 'Folders that directly contain changed files (`changeline.decorations.highlightDirectories`, *Have immediate changed children*).', '#6897BB', '#0032A0'),
+    color('changeline.changedDescendantsForeground', 'Folders with changed files further below (`changeline.decorations.highlightDirectories`, *Have changed descendants*).', '#7E9BB5', '#5C6F9E'),
     color('changeline.recentlyChangedForeground', 'Files changed in the last days (`changeline.decorations.recentDays`).', '#D5B778', '#9E880D'),
     color('changeline.reviewModeForeground', 'Gutter and overview ruler markers of Review Mode: lines that differ from the base of the pull or merge request.', '#D36EB5', '#B5479B'),
 ]
@@ -750,14 +780,14 @@ contributes['viewsContainers'] = O(
 contributes['views'] = O([
     ('changeline-commit', [
         O(id='changeline.changes', name='Local Changes', icon='media/commit.svg', contextualTitle='Commit'),
-        O(type='webview', id='changeline.commitMessage', name='Commit Message', contextualTitle='Commit', when='changeline.hasRepository'),
+        O(type='webview', id='changeline.commitMessage', name='Commit Message', contextualTitle='Commit', when='changeline.hasRepository && (!config.changeline.commit.toggleControls || changeline.commitControlsShown)'),
         O(id='changeline.shelf', name='Shelf', visibility='collapsed', contextualTitle='Commit'),
         O(id='changeline.stash', name='Stash', visibility='collapsed', contextualTitle='Commit', when='changeline.hasRepository && !config.changeline.shelf.combineWithStashes'),
     ]),
     ('changeline-panel', [
         O(type='webview', id='changeline.log', name='Log', contextualTitle='Git'),
         O(id='changeline.revision', name='Repository at Revision', contextualTitle='Git', when='changeline.revisionTree'),
-        O(id='changeline.worktrees', name='Worktrees', contextualTitle='Git', visibility='collapsed', when='changeline.hasRepository'),
+        O(id='changeline.worktrees', name='Worktrees', contextualTitle='Git', visibility='collapsed', when='changeline.hasRepository && (changeline.multipleWorktrees || changeline.worktreesTab)'),
     ]),
     ('changeline-pullrequests', [
         O(type='webview', id='changeline.pullRequests', name='Pull Requests', contextualTitle='Pull Requests', when='changeline.hasRepository'),

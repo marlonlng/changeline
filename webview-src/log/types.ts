@@ -9,6 +9,8 @@ export interface Filters {
 	until?: string;
 	dateLabel?: string;
 	paths?: string[];
+	/** Repositories shown when the log shows all repositories (JetBrains' roots in the Paths filter). */
+	roots?: string[];
 	text?: string;
 	regex?: boolean;
 	matchCase?: boolean;
@@ -44,6 +46,7 @@ export interface InitData extends RefsPayload {
 	issueRules: { pattern: string; link: string }[];
 	checks?: boolean;
 	signatures?: boolean;
+	recentSearches?: string[];
 }
 
 export interface Details {

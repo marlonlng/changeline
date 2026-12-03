@@ -7,7 +7,7 @@ import { Icon, IconButton, PopupMenu, useSplitter } from '../common/components';
 import { formatDate, fullDate } from '../common/format';
 import { call, getState, on, patchState } from '../common/rpc';
 import { BranchesPane } from './branches';
-import { DetailsPane } from './details';
+import { DetailsPane, IssueText } from './details';
 import { GraphCell, graphColor, ROW_HEIGHT } from './graph';
 import type { CommitInfo, Details, Filters, InitData, RefLabel, RefsPayload } from './types';
 import { plural, t } from '../common/l10n';
@@ -126,6 +126,8 @@ function App() {
 	const [refs, setRefs] = useState<RefsPayload>({ refs: [] });
 	const [filters, setFilters] = useState<Filters>({});
 	const [text, setText] = useState('');
+	const [recentSearches, setRecentSearches] = useState<string[]>([]);
+	const [searchMenu, setSearchMenu] = useState<{ x: number; y: number } | null>(null);
 	const [allCommits, setCommits] = useState<CommitInfo[]>([]);
 	const [hasMore, setHasMore] = useState(false);
 	const [loading, setLoading] = useState(true);
@@ -202,10 +204,18 @@ function App() {
 	});
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
+			if (e.altKey && e.shiftKey && e.code === 'KeyA' && isHistoryRef.current) {
+				e.preventDefault();
+				void call('command', { command: 'changeline.history.showAllAffectedFiles', args: [{ logId: idRef.current }] });
+				return;
+			}
 			if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) {
 				return;
 			}
-			if (e.key === 'f') {
+			if (e.key === 'F5') {
+				e.preventDefault();
+				void loadRef.current(filtersRef.current, false, []);
+			} else if (e.key === 'f') {
 				e.preventDefault();
 				void call('goTo');
 			} else if (e.key === 'l') {
@@ -284,6 +294,7 @@ function App() {
 	useEffect(() => {
 		call<InitData>('init').then((d) => {
 			setInit(d);
+			setRecentSearches(d.recentSearches ?? []);
 			setRefs(d);
 			const f: Filters = d.scope.filters ?? {};
 			setFilters(f);
@@ -297,6 +308,12 @@ function App() {
 
 	const filtersRef = useRef(filters);
 	filtersRef.current = filters;
+	const loadRef = useRef(load);
+	loadRef.current = load;
+	const isHistoryRef = useRef(false);
+	isHistoryRef.current = init?.scope.kind === 'history';
+	const idRef = useRef('');
+	idRef.current = init?.id ?? '';
 	const selectedRef = useRef(selected);
 	selectedRef.current = selected;
 	const commitsRef = useRef(allCommits);
@@ -336,6 +353,9 @@ function App() {
 		const next = { ...filters, ...patch };
 		setFilters(next);
 		void load(next, false, []);
+		if (patch.text) {
+			void call<string[]>('rememberSearch', { text: patch.text }).then(setRecentSearches);
+		}
 	};
 
 	useEffect(() => {
@@ -497,7 +517,7 @@ function App() {
 				break;
 			case 'Enter':
 				if (isHistory && selected[0]) {
-					void call('openCommitDiffForPath', { hash: selected[0] });
+					void call('openCommitDiffForPath', { hash: selected[0], path: commits.find((c) => c.hash === selected[0])?.path });
 				}
 				return;
 			case 'a':
@@ -675,7 +695,7 @@ function App() {
 									setRefs(await call<RefsPayload>('setRepo', { root }));
 									setSelected([]);
 									setDetails(undefined);
-									void load(filters, false, []);
+									void load(filtersRef.current, false, []);
 								}}
 							>
 								<option value="*">{t('All Repositories')}</option>
@@ -690,8 +710,30 @@ function App() {
 							</span>
 						)}
 						<span class="search">
-							<Icon name="search" />
-							<input type="search" placeholder={t('Text or hash')} value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} onKeyDown={(e) => e.key === 'Enter' && applyFilters({ text: text || undefined })} />
+							<IconButton
+								icon="search"
+								className="search-history"
+								title={t('Recent Searches')}
+								onClick={(e) => {
+									const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+									setSearchMenu({ x: r.left, y: r.bottom + 2 });
+								}}
+							/>
+							<input
+								type="search"
+								placeholder={t('Text or hash')}
+								value={text}
+								onInput={(e) => setText((e.target as HTMLInputElement).value)}
+								onKeyDown={(e) => {
+									if (e.key === 'Enter') {
+										applyFilters({ text: (e.target as HTMLInputElement).value || undefined });
+									} else if (e.key === 'ArrowDown' && e.altKey) {
+										e.preventDefault();
+										const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+										setSearchMenu({ x: r.left, y: r.bottom + 2 });
+									}
+								}}
+							/>
 							<IconButton icon="regex" title={t('Regex')} active={!!filters.regex} onClick={() => applyFilters({ regex: !filters.regex })} />
 							<IconButton icon="case-sensitive" title={t('Match Case')} active={!!filters.matchCase} onClick={() => applyFilters({ matchCase: !filters.matchCase })} />
 						</span>
@@ -736,6 +778,21 @@ function App() {
 							}}
 							onClear={() => applyFilters({ since: undefined, until: undefined, dateLabel: undefined })}
 						/>
+						{!isHistory && allRepos && (
+							<FilterButton
+								label={t('Roots')}
+								icon="repo"
+								compact={compact}
+								value={filters.roots?.length ? filters.roots.map((r) => init.repos.find((x) => x.root === r)?.name ?? r).join(', ') : undefined}
+								onClick={async () => {
+									const r = await call<string[] | undefined>('pickRoots', { current: filters.roots });
+									if (r) {
+										applyFilters({ roots: r.length ? r : undefined });
+									}
+								}}
+								onClear={() => applyFilters({ roots: undefined })}
+							/>
+						)}
 						{!isHistory && (
 							<FilterButton
 								label={t('Paths')}
@@ -753,11 +810,11 @@ function App() {
 						)}
 						<span class="spacer" />
 						{loading && <span class="codicon codicon-loading codicon-modifier-spin" title={t('Loading')} />}
-						<IconButton icon="refresh" title={t('Refresh')} onClick={() => void load(filters, false, [])} />
+						<IconButton icon="refresh" title={t('Refresh (Ctrl+F5)')} onClick={() => void load(filters, false, [])} />
 						<IconButton
 							icon="git-pull-request-go-to-changes"
 							title="Cherry-Pick"
-							disabled={!selected.length}
+							disabled={!selected.length || selected.every((h) => inHead.has(h))}
 							onClick={() => call('command', { command: 'changeline.log.cherryPick', args: [{ logId: init.id }] })}
 						/>
 						<IconButton
@@ -821,6 +878,7 @@ function App() {
 									multiple: selected.length > 1 && isSel,
 									selectedCount: isSel ? selected.length : 1,
 									isHistory,
+									...(isHistory ? { path: c.path ?? init.scope.path, status: 'M' } : {}),
 									preventDefaultContextMenuItems: true,
 								});
 								return (
@@ -836,7 +894,7 @@ function App() {
 											}
 										}}
 										onClick={(e) => rowClick(c, e as unknown as MouseEvent)}
-										onDblClick={() => isHistory && call('openCommitDiffForPath', { hash: c.hash })}
+										onDblClick={() => isHistory && call('openCommitDiffForPath', { hash: c.hash, path: c.path })}
 										title={`${c.subject}\n${c.hash}\n${c.author} <${c.authorEmail}>\n${fullDate(c.authorDate)}`}
 									>
 										{showRootCol && <div class="td root">{rootName.get(c.root ?? '') ?? ''}</div>}
@@ -845,7 +903,7 @@ function App() {
 											{row && <GraphCell row={row} isHead={c.hash === refs.head} dimmed={dim} onJump={(hash) => (select([hash]), scrollToHash(hash))} />}
 											{!row && <span class="no-graph-dot" />}
 											{opts.refsLeft && labelsOf(rowLabels)}
-											<span class="text">{c.subject}</span>
+											<span class="text">{init.issueRules?.length ? <IssueText text={c.subject} rules={init.issueRules} /> : c.subject}</span>
 											{collapsed?.counts.has(c.hash) && (
 												<button
 													class="collapsed-marker"
@@ -871,7 +929,12 @@ function App() {
 											</div>
 										)}
 										{showPathCol && <div class="td path" title={c.path}>{c.path}</div>}
-										{showAuthor && <div class="td author">{c.author}</div>}
+										{showAuthor && (
+											<div class="td author" title={c.committer && (c.committer !== c.author || c.committerEmail !== c.authorEmail) ? t('Committed by {0} <{1}>', c.committer, c.committerEmail) : undefined}>
+												{c.author}
+												{c.committer && (c.committer !== c.author || c.committerEmail !== c.authorEmail) ? ' *' : ''}
+											</div>
+										)}
 										{showDate && <div class="td date">{formatDate(opts.commitTimestamp ? c.commitDate : c.authorDate, opts.dateFormat)}</div>}
 										{showHashCol && <div class="td hash">{c.hash.slice(0, 8)}</div>}
 									</div>
@@ -888,6 +951,7 @@ function App() {
 								details={details}
 								loading={detailsLoading}
 								logId={init.id}
+								rootName={init.repoRoot === '*' && details?.root ? init.repos.find((r) => r.root === details.root)?.name : undefined}
 								highlightPath={isHistory ? init.scope.path : undefined}
 								parentIndex={parentIndex}
 								onParentChange={async (i) => {
@@ -922,6 +986,29 @@ function App() {
 					</>
 				)}
 			</div>
+			{searchMenu && (
+				<PopupMenu
+					x={searchMenu.x}
+					y={searchMenu.y}
+					onClose={() => setSearchMenu(null)}
+					items={
+						recentSearches.length
+							? [
+									{ heading: t('Recent Searches') },
+									...recentSearches.map((x) => ({
+										label: x,
+										onClick: () => {
+											setText(x);
+											applyFilters({ text: x });
+										},
+									})),
+									'sep' as const,
+									{ label: t('Clear Recent Searches'), onClick: () => void call<string[]>('clearSearches').then(setRecentSearches) },
+								]
+							: [{ heading: t('No Recent Searches') }]
+					}
+				/>
+			)}
 			{menu && (
 				<PopupMenu
 					x={menu.x}

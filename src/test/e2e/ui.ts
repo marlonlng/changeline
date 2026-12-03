@@ -256,6 +256,176 @@ test('diff viewer: errors and warnings of the local file, F2 goes to the next pr
 	}
 });
 
+test('diff viewer: undo and redo a revert, edit in the unified viewer, annotations open the commit, code lens on the scrollbar', async () => {
+	const base = Array.from({ length: 60 }, (_, i) => `line ${i + 1}\n`).join('');
+	await commitFile('undo-diff.txt', base, 'undo diff base');
+	const changedText = base.replace('line 2\n', 'LINE 2\n').replace('line 55\n', 'LINE 55\n');
+	fs.writeFileSync(path.join(ws, 'undo-diff.txt'), changedText);
+	const node = await changed('undo-diff.txt');
+	await vscode.commands.executeCommand('changeline.changes.open', node);
+	try {
+		const w = await webview('Diff: undo-diff.txt');
+		await w.waitFor(`document.querySelectorAll('.pane.r .ch').length === 2`, 'two changes');
+		await w.click('.acts[data-acts="0"] [data-action="revert"]');
+		await waitFor(() => read('undo-diff.txt') === base.replace('line 55\n', 'LINE 55\n'), 'first change reverted');
+		await w.key('z', { ctrl: true });
+		await waitFor(() => read('undo-diff.txt') === changedText, 'Ctrl+Z undoes the revert');
+		await w.key('z', { ctrl: true, shift: true });
+		await waitFor(() => read('undo-diff.txt') === base.replace('line 55\n', 'LINE 55\n'), 'Ctrl+Shift+Z redoes it');
+		await w.key('z', { ctrl: true });
+		await waitFor(() => read('undo-diff.txt') === changedText, 'undone again');
+
+		await w.eval(`(() => {
+			const body = document.querySelector('.pane.r');
+			const row = [...body.querySelectorAll('.line')].find((l) => l.textContent.includes('LINE 55'));
+			const top = row.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+			const o = document.querySelector('.jg-overview');
+			const r = o.getBoundingClientRect();
+			o.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + 5, clientY: r.top + (top / body.scrollHeight) * r.height }));
+		})()`);
+		await w.waitFor(`!!document.querySelector('.jg-lens') && document.querySelector('.jg-lens').textContent.includes('LINE 55')`, 'code lens of the lines at that height of the scrollbar');
+		await w.eval(`document.querySelector('.jg-overview').dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }))`);
+
+		await w.select('select[title="Viewer"]', 'unified');
+		await w.waitFor(`!!document.querySelector('.diff-body.unified .u-line.ins .code')`, 'unified viewer');
+		await w.eval(`document.querySelector('.diff-body.unified .u-line.ins .code').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+		await w.waitFor(`!!document.querySelector('.diff-body.unified.editing textarea.inline-editor')`, 'editing in the unified viewer', 10000, `JSON.stringify({ cls: document.querySelector('.diff-body.unified')?.className, ta: !!document.querySelector('textarea.inline-editor'), code: document.querySelector('.diff-body.unified .u-line.ins .code')?.textContent, sel: String(window.getSelection()) })`);
+		await w.eval(`(() => { const ta = document.querySelector('textarea.inline-editor'); ta.value = ta.value.replace('LINE 2', 'Line Two'); ta.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+		await waitFor(() => read('undo-diff.txt').includes('Line Two\n'), 'typed text saved to the file', 10000);
+		await w.key('Escape', {}, 'textarea.inline-editor');
+		await w.select('select[title="Viewer"]', 'side');
+
+		await w.click('button[title="Diff Settings"]');
+		await w.clickText('.jg-menu .item', 'Annotate with Git Blame');
+		await w.waitFor(`(() => { const el = document.querySelector('.pane.l .ann[data-hash]'); el?.click(); return !!el; })()`, 'annotations with the commit of each line, clicked');
+		await waitFor(() => api._test.logView.current?.selectedCommits[0]?.subject === 'undo diff base', 'a click on an annotation shows the commit in the Git log', 15000);
+		await w.click('button[title="Diff Settings"]');
+		await w.clickText('.jg-menu .item', 'Annotate with Git Blame');
+	} finally {
+		await closeAll();
+		await repo().restore(['undo-diff.txt']);
+	}
+});
+
+test('diff viewer: zip archives are compared by their entries; History for Selection opens the diff at the selected lines', async () => {
+	const zip = (entries: { name: string; crc: number; size: number }[]) => {
+		const parts: Buffer[] = [];
+		const central: Buffer[] = [];
+		let offset = 0;
+		for (const e of entries) {
+			const name = Buffer.from(e.name);
+			const local = Buffer.alloc(30);
+			local.writeUInt32LE(0x04034b50, 0);
+			local.writeUInt16LE(name.length, 26);
+			parts.push(local, name, Buffer.alloc(e.size));
+			const head = Buffer.alloc(46);
+			head.writeUInt32LE(0x02014b50, 0);
+			head.writeUInt32LE(e.crc, 16);
+			head.writeUInt32LE(e.size, 24);
+			head.writeUInt16LE(name.length, 28);
+			head.writeUInt32LE(offset, 42);
+			central.push(head, name);
+			offset += 30 + name.length + e.size;
+		}
+		const dir = Buffer.concat(central);
+		const end = Buffer.alloc(22);
+		end.writeUInt32LE(0x06054b50, 0);
+		end.writeUInt16LE(entries.length, 8);
+		end.writeUInt16LE(entries.length, 10);
+		end.writeUInt32LE(dir.length, 12);
+		end.writeUInt32LE(offset, 16);
+		return Buffer.concat([...parts, dir, end]);
+	};
+	fs.writeFileSync(path.join(ws, 'lib.jar'), zip([{ name: 'A.class', crc: 1, size: 2 }, { name: 'B.class', crc: 2, size: 2 }]));
+	await repo().stage(['lib.jar']);
+	await repo().commit({ message: 'add jar' });
+	fs.writeFileSync(path.join(ws, 'lib.jar'), zip([{ name: 'A.class', crc: 1, size: 2 }, { name: 'B.class', crc: 7, size: 2 }, { name: 'C.class', crc: 3, size: 2 }]));
+	const node = await changed('lib.jar');
+	await vscode.commands.executeCommand('changeline.changes.open', node);
+	const w = await webview('Diff: lib.jar');
+	await w.waitFor(`document.querySelectorAll('.archive-entry').length === 2 && !!document.querySelector('.archive-entry.different') && !!document.querySelector('.archive-entry.right')`, 'changed and added entries of the archive');
+	await closeAll();
+	await repo().restore(['lib.jar']);
+
+	await commitFile('sel-hist.txt', 'a\nb\nc\nd\ne\nf\ng\n', 'sel one');
+	await commitFile('sel-hist.txt', 'a\nb\nc\nd\ne\nF\ng\n', 'sel two');
+	const editor = await vscode.window.showTextDocument(vscode.Uri.file(path.join(ws, 'sel-hist.txt')));
+	editor.selection = new vscode.Selection(5, 0, 6, 1);
+	await vscode.commands.executeCommand('changeline.showHistoryForSelection');
+	const h = await webview(/^History: sel-hist\.txt:6-7/);
+	await h.waitFor(`[...document.querySelectorAll('.commit-row')].some((r) => r.textContent.includes('sel two'))`, 'commits of the selection');
+	await h.eval(`[...document.querySelectorAll('.commit-row')].find((r) => r.textContent.includes('sel two')).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+	const panel = await waitFor(() => api._test.diffPanel(), 'diff of the commit');
+	const data = (await panel.request('ready')) as { focus?: { change: { modifiedStartLineNumber: number } } };
+	assert.equal(data.focus?.change.modifiedStartLineNumber, 6, 'the diff opens at the change of the selected lines');
+	await closeAll();
+});
+
+test('diff viewer review threads: edit and delete pending and own comments, reactions, @-mention links and completion', async () => {
+	await commitFile('review-thread.txt', 'a\nb\nc\nd\n', 'review thread base');
+	fs.writeFileSync(path.join(ws, 'review-thread.txt'), 'a\nB\nc\nD\n');
+	const now = new Date().toISOString();
+	let comments: any[] = [
+		{ id: 'c1', author: 'me', createdAt: now, body: 'Own note for @lea', line: 2, side: 'RIGHT', thread: 't1', own: true, reactions: { '+1': 1 } },
+		{ id: 'pending-0', author: 'me', createdAt: now, body: 'Draft remark', line: 4, side: 'RIGHT', thread: 'pending-0', pending: true },
+	];
+	const reacted: string[] = [];
+	const review = {
+		title: '#1 Review',
+		comments,
+		pending: () => comments.filter((c) => c.pending).length,
+		submit: async () => comments,
+		edit: async (id: string, body: string) => (comments = comments.map((c) => (c.id === id ? { ...c, body } : c))),
+		remove: async (id: string) => (comments = comments.filter((c) => c.id !== id)),
+		react: async (id: string, reaction: string) => {
+			reacted.push(`${id}:${reaction}`);
+			return (comments = comments.map((c) => (c.id === id ? { ...c, reactions: { ...c.reactions, [reaction]: (c.reactions?.[reaction] ?? 0) + 1 } } : c)));
+		},
+		mentions: async () => ['lea', 'anna'],
+		profileUrl: (login: string) => `https://example.com/${login}`,
+	};
+	await api._test.openDiff({ targets: [{ repo: repo(), path: 'review-thread.txt', status: 'M', left: { kind: 'git', ref: 'HEAD', path: 'review-thread.txt' }, right: { kind: 'working', path: 'review-thread.txt' }, leftTitle: 'HEAD', rightTitle: 'Local', mode: 'readonly', review }], index: 0 });
+	const w = await webview('Diff: review-thread.txt');
+	await w.waitFor(`!!document.querySelector('.cmt[data-comment="c1"] [data-edit-comment]') && document.querySelector('.cmt[data-comment="c1"] .mention')?.textContent === '@lea'`, 'own comment with Edit and a linked mention');
+	await w.click('.cmt[data-comment="c1"] [data-edit-comment]');
+	await w.waitFor(`document.querySelector('.review-bar .composer textarea')?.value === 'Own note for @lea'`, 'the comment in the edit bar');
+	await w.type('.review-bar .composer textarea', 'Own note, edited');
+	await w.clickText('.review-bar .composer-buttons .jg-btn', 'Save');
+	await w.waitFor(`document.querySelector('.cmt[data-comment="c1"] .cmt-body')?.textContent.trim() === 'Own note, edited'`, 'edited');
+	await w.click('.cmt[data-comment="pending-0"] [data-delete-comment]');
+	await w.waitFor(`!document.querySelector('.cmt[data-comment="pending-0"]')`, 'the pending comment deleted');
+	await w.click('.cmt[data-comment="c1"] [data-reaction="+1"]');
+	await w.waitFor(`document.querySelector('.cmt[data-comment="c1"] [data-reaction="+1"]')?.textContent.includes('2')`, 'reaction added');
+	assert.deepEqual(reacted, ['c1:+1']);
+	await w.eval(`document.querySelector('.pane.r [data-line="3"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+	await w.waitFor(`!!document.querySelector('.review-bar .composer textarea')`, 'composer for a new comment');
+	await w.type('.review-bar .composer textarea', 'Ask @l');
+	await w.waitFor(`[...document.querySelectorAll('.mention-list .item')].map((e) => e.textContent.trim()).join(',') === 'lea'`, '@-mention completion');
+	await closeAll();
+	await repo().restore(['review-thread.txt']);
+});
+
+test('Compare HEAD, Staged and Local Versions: a local change is staged from the three-way viewer', async () => {
+	await commitFile('three-stage.txt', 'a\nb\nc\nd\ne\nf\ng\nh\n', 'three stage base');
+	fs.writeFileSync(path.join(ws, 'three-stage.txt'), 'a\nB\nc\nd\ne\nf\ng\nh\n');
+	await repo().stage(['three-stage.txt']);
+	fs.writeFileSync(path.join(ws, 'three-stage.txt'), 'a\nB\nc\nd\ne\nf\ng\nH\n');
+	const node = await changed('three-stage.txt');
+	try {
+		void vscode.commands.executeCommand('changeline.changes.compareThreeVersions', node);
+		const m = await webview('three-stage.txt: HEAD, Staged and Local');
+		await m.waitFor(`[...document.querySelectorAll('.m-titles .title')].map((e) => e.textContent).join('|') === 'HEAD|Staged|Local'`, 'HEAD, Staged and Local');
+		await m.waitFor(`!!document.querySelector('.acts button[title="Accept right change"]')`, 'the local change can be taken into the staged version');
+		await m.click('.acts button[title="Accept right change"]');
+		await m.clickText('.m-footer .jg-btn.primary', 'Stage');
+		await waitFor(async () => (await repo().getContent('', 'three-stage.txt')).toString() === 'a\nB\nc\nd\ne\nf\ng\nH\n', 'the change of the line is in the index');
+	} finally {
+		await closeAll();
+		await repo().run(['reset', '-q', '--', 'three-stage.txt']);
+		await repo().restore(['three-stage.txt']);
+	}
+});
+
 test('diff viewer: edit the local side in place, the diff follows and the file is saved', async () => {
 	await commitFile('edit-in-diff.txt', 'one\ntwo\nthree\nfour\nfive\n', 'edit in diff base');
 	fs.writeFileSync(path.join(ws, 'edit-in-diff.txt'), 'one\nTWO\nthree\nfour\nfive\n');
@@ -332,6 +502,9 @@ test('conflicts dialog and merge window: accept theirs, resolve simple conflicts
 	await m.waitFor(`[...document.querySelectorAll('.pane.l .ann')].some((e) => e.textContent.includes('E2E')) && [...document.querySelectorAll('.pane.r .ann')].some((e) => e.textContent.includes('E2E')) && document.querySelector('.pane.r .ann[title*="theirs"]') !== null`, 'annotations of ours and theirs in the side panes');
 	await m.click('button[title="Annotate with Git Blame"]');
 	await m.waitFor(`!document.querySelector('.pane .ann')`, 'annotations off');
+	await m.eval(`document.querySelector('.pane.c .ch .ln-col').click()`);
+	await m.waitFor(`!!document.querySelector('.gutter-popup') && document.querySelector('.gutter-popup').textContent.includes('Before the change')`, 'the gutter of the result shows the previous content of a change');
+	await m.click('.gutter-popup button[title="Close"]');
 	const start = await counts();
 	assert.deepEqual(start, { changes: 4, conflicts: 2 }, JSON.stringify(start));
 	assert.ok((await m.count('.pane.c .ch')) >= 4);
@@ -471,7 +644,7 @@ test('commit message view: inspections, options, commit button, amend, message h
 		await cfg.update('commit.bodyLineLengthLimit', undefined, vscode.ConfigurationTarget.Global);
 	}
 
-	await v.click('button[title="Commit Options"]');
+	await v.click('button[title^="Commit Options"]');
 	await v.waitFor(`!!document.querySelector('.options')`, 'commit options');
 	const signOff = () => api._test.commit.options.signOff;
 	const before = signOff();
@@ -479,7 +652,7 @@ test('commit message view: inspections, options, commit button, amend, message h
 	await waitFor(() => signOff() === !before, 'sign-off changed on the host');
 	await v.clickText('.options label.jg-check', 'Sign-off commit');
 	await waitFor(() => signOff() === before, 'sign-off restored');
-	await v.click('button[title="Commit Options"]');
+	await v.click('button[title^="Commit Options"]');
 
 	await v.type('textarea.message', 'Commit from the view\n\nBody text');
 	await waitFor(() => api._test.commit.message.startsWith('Commit from the view'), 'message synced to the host');
@@ -520,13 +693,12 @@ test('commit message view: inspections, options, commit button, amend, message h
 test('log: graph, labels, details, merge parents, text filter, highlight, collapse linear branches, branches pane', async () => {
 	await vscode.commands.executeCommand('changeline.showLog');
 	const v = await webview('Log');
-	await v.waitFor(`document.querySelectorAll('.commit-row').length >= 10`, 'commits listed');
+	await v.waitFor(`${LOG_ROWS} >= 10`, 'commits listed');
 	assert.ok((await v.count('.commit-row svg.graph circle')) >= 10, 'graph nodes');
-	const labels = await v.eval<string[]>(`[...document.querySelectorAll('.ref-label')].map((e) => e.textContent.trim())`);
-	for (const l of ['main', 'feature', 'theirs-br']) {
-		assert.ok(labels.some((x) => x.includes(l)), `label ${l} in ${labels.join(', ')}`);
-	}
-	const rows = () => v.count('.commit-row');
+	await v.eval(`(document.querySelector('.table-body').scrollTop = 0, window.__labels = new Set())`);
+	await v.waitFor(`(() => { const b = document.querySelector('.table-body'); document.querySelectorAll('.ref-label').forEach((e) => window.__labels.add(e.textContent.trim())); b.scrollTop = b.scrollTop + b.clientHeight >= b.scrollHeight ? 0 : b.scrollTop + b.clientHeight / 2; return ['main', 'feature', 'theirs-br'].every((l) => [...window.__labels].some((x) => x.includes(l))); })()`, 'labels main, feature and theirs-br', 15000, `[...window.__labels]`);
+	await whileScrolling(v, `[...document.querySelectorAll('.commit-row .subject .text')].some((e) => e.textContent.includes("Merge branch 'theirs-br'"))`, 'merge commit rendered');
+	const rows = () => v.eval<number>(LOG_ROWS);
 
 	await v.clickText('.commit-row .subject .text', "Merge branch 'theirs-br'");
 	await v.waitFor(`!!document.querySelector('.details-pane select.parent-select')`, 'parent selection for the merge commit');
@@ -551,7 +723,7 @@ test('log: graph, labels, details, merge parents, text filter, highlight, collap
 	assert.ok(index && index.size >= all, 'the log index covers the history');
 	await v.type('.search input[type="search"]', 'side');
 	await v.key('Enter', {}, '.search input[type="search"]');
-	await v.waitFor(`document.querySelectorAll('.commit-row').length === 4`, 'filtered by text', 10000, `[...document.querySelectorAll('.commit-row .subject .text')].map((e) => e.textContent)`);
+	await v.waitFor(`${LOG_ROWS} === 4`, 'filtered by text', 10000, `[...document.querySelectorAll('.commit-row .subject .text')].map((e) => e.textContent)`);
 	assert.deepEqual(await v.eval(`[...document.querySelectorAll('.commit-row .subject .text')].map((e) => e.textContent)`), ["Merge branch 'theirs-br'", 'side ours', 'side theirs', 'side base']);
 	await v.waitFor(`document.querySelectorAll('.commit-row svg.graph circle').length === 4 && document.querySelectorAll('.commit-row svg.graph path').length > 0`, 'the graph of the matching commits stays while filtering (log index)');
 	void vscode.commands.executeCommand('changeline.searchCommits', repo());
@@ -559,27 +731,34 @@ test('log: graph, labels, details, merge parents, text filter, highlight, collap
 	await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
 	await v.type('.search input[type="search"]', '');
 	await v.key('Enter', {}, '.search input[type="search"]');
-	await v.waitFor(`document.querySelectorAll('.commit-row').length === ${all}`, 'filter cleared');
+	await v.waitFor(`${LOG_ROWS} === ${all}`, 'filter cleared', 15000, `${LOG_ROWS}`);
+	await v.click('.search .search-history');
+	await v.waitFor(`[...document.querySelectorAll('.jg-menu .item')].some((e) => e.textContent.trim() === 'side')`, 'the text search is listed in Recent Searches');
+	await v.clickText('.jg-menu .item', 'side');
+	await v.waitFor(`${LOG_ROWS} === 4 && document.querySelector('.search input[type="search"]').value === 'side'`, 'a recent search is applied again');
+	await v.type('.search input[type="search"]', '');
+	await v.key('Enter', {}, '.search input[type="search"]');
+	await v.waitFor(`${LOG_ROWS} === ${all}`, 'filter cleared again', 15000, `${LOG_ROWS}`);
 
 	await v.click('button[title="View Options"]');
 	await v.clickText('.jg-menu .item', 'Current Branch');
-	await v.waitFor(`document.querySelectorAll('.commit-row.dim').length > 0`, 'commits outside the current branch dimmed');
+	await whileScrolling(v, `document.querySelectorAll('.commit-row.dim').length > 0`, 'commits outside the current branch dimmed');
 	await v.click('button[title="View Options"]');
 	await v.clickText('.jg-menu .item', 'Current Branch');
 	await v.waitFor(`document.querySelectorAll('.commit-row.dim').length === 0`, 'highlight off');
 	await v.click('button[title="View Options"]');
 	await v.clickText('.jg-menu .item', 'Collapse Linear Branches');
-	await v.waitFor(`document.querySelectorAll('.collapsed-marker').length === 1 && document.querySelectorAll('.commit-row').length === ${all - 2}`, 'linear run collapsed');
+	await v.waitFor(`${LOG_ROWS} === ${all - 2}`, 'linear run collapsed');
+	await whileScrolling(v, `document.querySelectorAll('.collapsed-marker').length === 1`, 'marker of the collapsed run');
 	await v.click('.collapsed-marker');
-	await v.waitFor(`document.querySelectorAll('.commit-row').length === ${all}`, 'run expanded');
+	await v.waitFor(`${LOG_ROWS} === ${all}`, 'run expanded');
 	await v.click('button[title="View Options"]');
 	await v.clickText('.jg-menu .item', 'Expand Linear Branches');
 
-	const merges = () => v.eval<number>(`[...document.querySelectorAll('.commit-row .text')].filter((e) => e.textContent.startsWith('Merge branch')).length`);
-	assert.ok((await merges()) > 0);
+	await whileScrolling(v, `[...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent.startsWith('Merge branch'))`, 'merge commits listed');
 	await v.click('button[title="View Options"]');
 	await v.clickText('.jg-menu .item', 'Merge Commits');
-	await v.waitFor(`[...document.querySelectorAll('.commit-row.dim .text')].some((e) => e.textContent.startsWith('Merge branch'))`, 'merge commits highlighted (dimmed)');
+	await whileScrolling(v, `[...document.querySelectorAll('.commit-row.dim .text')].some((e) => e.textContent.startsWith('Merge branch'))`, 'merge commits highlighted (dimmed)');
 	await v.click('button[title="View Options"]');
 	await v.clickText('.jg-menu .item', 'Merge Commits');
 	await v.click('button[title="View Options"]');
@@ -587,7 +766,8 @@ test('log: graph, labels, details, merge parents, text filter, highlight, collap
 	await v.waitFor(`![...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent.startsWith('Merge branch'))`, 'merge commits hidden');
 	await v.click('button[title="View Options"]');
 	await v.clickText('.jg-menu .item', 'No Merges');
-	await v.waitFor(`document.querySelectorAll('.commit-row').length === ${all}`, 'merge commits back');
+	await v.waitFor(`${LOG_ROWS} === ${all}`, 'merge commits back');
+	await v.eval(`document.querySelector('.table-body').scrollTop = 0`);
 	await v.click('button[title="View Options"]');
 	await v.clickText('.jg-menu .item', 'References on the Left');
 	await v.waitFor(`!!document.querySelector('.labels.left')`, 'references on the left');
@@ -606,7 +786,7 @@ test('log: graph, labels, details, merge parents, text filter, highlight, collap
 	await v.clickText('.jg-menu .item', 'Compact References View');
 	await v.click('button[title="View Options"]');
 	await v.clickText('.jg-menu .item', 'Sort Topologically');
-	await v.waitFor(`document.querySelectorAll('.commit-row').length === ${all}`, 'reloaded in topological order');
+	await v.waitFor(`${LOG_ROWS} === ${all}`, 'reloaded in topological order');
 	await v.click('button[title="View Options"]');
 	await v.waitFor(`[...document.querySelectorAll('.jg-menu .item')].some((e) => e.textContent.trim().startsWith('✓') && e.textContent.includes('Sort Topologically'))`, 'topological order checked');
 	await v.clickText('.jg-menu .item', 'Sort by Commit Date');
@@ -756,6 +936,16 @@ test('compare directories: states, filters and synchronize; three-side diff of a
 			stub.showWarningMessage = warn;
 			await api._test.services().context.globalState.update('changeline.dirDiff.warnWhenDelete', undefined);
 		}
+		await w.clickText('.entry', 'diff.txt');
+		await w.waitFor(`!!document.querySelector('.preview [data-action="revert"]')`, 'the differences pane offers to take changes over');
+		await w.click('.preview [data-action="revert"]');
+		await waitFor(() => fs.readFileSync(path.join(b, 'diff.txt'), 'utf8') === 'left\n', 'the change of the left file taken into the right one');
+		await w.key('z', { ctrl: true });
+		await waitFor(() => fs.readFileSync(path.join(b, 'diff.txt'), 'utf8') === 'right\n', 'Ctrl+Z undoes it');
+		await w.eval(`(() => { const i = document.querySelectorAll('.heads .path-input')[1]; i.value = ${JSON.stringify(a)}; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+		await w.waitFor(`document.querySelectorAll('.heads .head-path')[1].title === ${JSON.stringify(a)} && document.querySelectorAll('.entry').length === 0`, 'a folder typed into the path field is compared');
+		await w.eval(`(() => { const i = document.querySelectorAll('.heads .path-input')[1]; i.value = ${JSON.stringify(b)}; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+		await w.waitFor(`document.querySelectorAll('.heads .head-path')[1].title === ${JSON.stringify(b)}`, 'back to the right folder');
 		await w.click('button[title="Swap Sides"]');
 		await w.waitFor(`document.querySelector('.heads .head-path').title === ${JSON.stringify(b)}`, 'sides swapped');
 		await closeAll();
@@ -838,6 +1028,18 @@ test('log: all repositories in one log with a root column', async () => {
 		await v.clickText('.jg-menu .item', 'Root Names');
 		await v.clickText('.commit-row .text', 'nested repo commit');
 		await waitFor(() => api._test.logView.current?.repo?.root && fs.realpathSync(api._test.logView.current.repo.root) === fs.realpathSync(nested), 'actions work on the repository of the selected commit');
+		const w = vscode.window as any;
+		const pick = w.showQuickPick;
+		w.showQuickPick = async (items: any) => (await items).filter((i: any) => fs.realpathSync(i.root) === fs.realpathSync(nested));
+		try {
+			await v.click('button.filter-main[title="Filter by Roots"]');
+			await v.waitFor(`[...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent === 'nested repo commit') && ![...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent === 'initial commit')`, 'only the commits of the chosen root', 15000, `JSON.stringify({ rows: [...document.querySelectorAll('.commit-row .text')].map((e) => e.textContent).slice(0, 5), filters: [...document.querySelectorAll('.filter-main')].map((b) => b.title) })`);
+		} finally {
+			w.showQuickPick = pick;
+		}
+		await v.click('button.filter-main[title="Roots: nested-repo"] + .filter-clear');
+		await v.waitFor(`(document.querySelector('.table-body').scrollTop = document.querySelector('.table-body').scrollHeight, true) && [...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent === 'initial commit')`, 'all roots again', 15000);
+		await v.eval(`document.querySelector('.table-body').scrollTop = 0`);
 		await v.select('select.repo-select', repo().root);
 		await v.waitFor(`![...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent === 'nested repo commit')`, 'back to one repository');
 	} finally {
@@ -876,6 +1078,14 @@ test('dialogs: New Branch validates the name and creates the branch without chec
 	await repo().refresh();
 	assert.equal(repo().state.branch, 'main', 'not checked out');
 });
+
+/** Number of rows in the virtual commit list of the log (rendered or not). */
+const LOG_ROWS = `Math.round(parseFloat(document.querySelector('.table-body > div[style]')?.style.height ?? '0') / 22)`;
+
+/** Waits until `expression` holds, scrolling through the virtual commit list of the log so that all rows get rendered. */
+async function whileScrolling(v: Webview, expression: string, what: string): Promise<void> {
+	await v.waitFor(`(() => { if (${expression}) return true; const b = document.querySelector('.table-body'); b.scrollTop = b.scrollTop + b.clientHeight >= b.scrollHeight ? 0 : b.scrollTop + b.clientHeight / 2; return false; })()`, what, 15000);
+}
 
 /** Waits until the dialog overlay with `selector` is shown in the webview; on timeout the error names why the overlay fell back. */
 async function overlayShown(v: Webview, selector: string, overlay: DialogOverlay, what: string): Promise<void> {
@@ -967,6 +1177,73 @@ test('dialogs from the Commit tool window open as overlay in the commit message 
 		if (!(await expanded())) {
 			await toggleLocalChanges();
 		}
+	}
+});
+
+test('Commit Changes dialog with the non-modal commit interface off: files, message, Commit closes it', async () => {
+	await commitFile('dialog-commit.txt', 'a\n', 'dialog commit base');
+	await commitFile('dialog-skip.txt', 'b\n', 'dialog skip base');
+	fs.writeFileSync(path.join(ws, 'dialog-commit.txt'), 'a changed\n');
+	fs.writeFileSync(path.join(ws, 'dialog-skip.txt'), 'b changed\n');
+	await changed('dialog-commit.txt');
+	await changed('dialog-skip.txt');
+	const cl = api._test.services().changelists;
+	const included = api._test.changesView.allFiles().filter((f) => cl.isIncluded(f.abs)).map((f) => f.abs);
+	cl.includeOnly([]);
+	const cfg = vscode.workspace.getConfiguration('changeline');
+	await cfg.update('commit.nonModal', false, vscode.ConfigurationTarget.Global);
+	try {
+		void vscode.commands.executeCommand('changeline.commit');
+		const d = await webview('Commit Changes');
+		await d.waitFor(`['dialog-commit.txt', 'dialog-skip.txt'].every((p) => [...document.querySelectorAll('.dialog-file')].some((e) => e.textContent.includes(p)))`, 'the changed files with checkboxes');
+		await d.eval(`(() => { const row = [...document.querySelectorAll('.dialog-file')].find((e) => e.textContent.includes('dialog-commit.txt')); const box = row.querySelector('input[type=checkbox]'); if (!box.checked) box.click(); })()`);
+		await d.eval(`(() => { const row = [...document.querySelectorAll('.dialog-file')].find((e) => e.textContent.includes('dialog-skip.txt')); const box = row.querySelector('input[type=checkbox]'); if (box.checked) box.click(); })()`);
+		await d.waitFor(`(() => { const box = (p) => [...document.querySelectorAll('.dialog-file')].find((e) => e.textContent.includes(p)).querySelector('input[type=checkbox]').checked; return box('dialog-commit.txt') && !box('dialog-skip.txt'); })()`, 'only one file checked');
+		await d.type('textarea.message', 'Committed from the dialog');
+		await d.waitFor(`!document.querySelector('.footer .jg-btn.primary').disabled`, 'Commit enabled');
+		await d.clickText('.footer .jg-btn.primary', 'Commit');
+		await waitFor(async () => (await repo().log({ limit: 1 }))[0]?.subject === 'Committed from the dialog', 'committed');
+		await waitFor(() => !vscode.window.tabGroups.all.some((g) => g.tabs.some((t) => t.label === 'Commit Changes')), 'the dialog closes after the commit');
+		assert.equal((await repo().getContent('HEAD', 'dialog-skip.txt')).toString(), 'b\n', 'the unchecked file is not committed');
+	} finally {
+		await cfg.update('commit.nonModal', undefined, vscode.ConfigurationTarget.Global);
+		await closeAll();
+		await repo().restore(['dialog-skip.txt']);
+		cl.includeOnly(included.filter((abs) => !abs.endsWith('dialog-commit.txt')));
+	}
+});
+
+test('Shelve Changes dialog: summary of the checked files, collapsible directories', async () => {
+	fs.mkdirSync(path.join(ws, 'shelve-ui'), { recursive: true });
+	await commitFile('shelve-ui/one.txt', '1\n', 'shelve ui one');
+	await commitFile('shelve-ui/two.txt', '2\n', 'shelve ui two');
+	fs.writeFileSync(path.join(ws, 'shelve-ui/one.txt'), '1 changed\n');
+	fs.writeFileSync(path.join(ws, 'shelve-ui/two.txt'), '2 changed\n');
+	const one = await changed('shelve-ui/one.txt');
+	const two = await changed('shelve-ui/two.txt');
+	const summary = `document.querySelector('.checklist-summary')?.textContent`;
+	try {
+		void vscode.commands.executeCommand('changeline.changes.shelve', one, [one, two]);
+		const d = await webview('Shelve Changes');
+		await d.waitFor(`${summary} === '2 of 2 files selected: 2 modified'`, 'summary of the checked files', 10000, summary);
+		await d.clickText('.checklist .jg-row label', 'shelve-ui/two.txt');
+		await d.waitFor(`${summary} === '1 of 2 files selected: 1 modified'`, 'the summary follows the checkboxes', 10000, summary);
+		await d.clickText('.buttons .jg-btn', 'Group by Directory');
+		let g = d;
+		await waitFor(async () => {
+			g = await webview('Shelve Changes');
+			return g.eval<boolean>(`!!document.querySelector('.checklist-group')`).catch(() => false);
+		}, 'files grouped by directory');
+		await g.waitFor(`document.querySelectorAll('.checklist .in-group').length === 2`, 'directory expanded');
+		await g.click('.checklist-tools button[title="Collapse All"]');
+		await g.waitFor(`document.querySelectorAll('.checklist .in-group').length === 0 && document.querySelectorAll('.checklist-group').length === 1`, 'Collapse All');
+		await g.click('.checklist-group .twistie');
+		await g.waitFor(`document.querySelectorAll('.checklist .in-group').length === 2`, 'the directory expanded again');
+		await g.waitFor(`${summary} === '1 of 2 files selected: 1 modified'`, 'the checked files stay', 10000, summary);
+		await g.clickText('.buttons .jg-btn', 'Cancel');
+	} finally {
+		await closeAll();
+		await repo().restore(['shelve-ui/one.txt', 'shelve-ui/two.txt']);
 	}
 });
 
@@ -1333,6 +1610,7 @@ test('pull requests panel (GitLab API mock): list, state and text filters, detai
 
 		await v.clickText('.pr-item', 'Add rate limiting');
 		await v.waitFor(`!!document.querySelector('.pr-details .overview strong')`, 'markdown description');
+		await v.waitFor(`document.querySelector('a.pr-number')?.textContent.trim() === '!12'`, 'the number links to the request in the browser');
 		assert.equal(await v.text('.pr-details .overview strong'), 'five failures');
 		await v.waitFor(`document.querySelector('.reviewers')?.textContent.includes('anna') && document.querySelector('.reviewers').textContent.includes('approved')`, 'reviewer approved');
 		await v.waitFor(`document.querySelector('.timeline')?.textContent.includes('Could the limit be configurable?')`, 'comment in the timeline');

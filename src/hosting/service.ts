@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import type { Repository } from '../git/repository';
 import { services } from '../services';
 import { config } from '../util';
-import { detectHosting, HostingTarget } from './detect';
+import { detectHosting, githubApiUrl, HostingTarget } from './detect';
 import { GitHubProvider } from './github';
 import { GitLabProvider } from './gitlab';
 import type { Fetcher, HostingProvider } from './types';
@@ -33,6 +33,15 @@ export function accounts(): Account[] {
 	return services().context.globalState.get<Account[]>(ACCOUNTS_KEY, []);
 }
 
+/** Extra GitHub and GitLab hosts: the settings plus the servers of the accounts (a Log In makes a server known). */
+export function knownHosts(): { github: string[]; gitlab: string[] } {
+	const list = accounts();
+	return {
+		github: [...config<string[]>('github.enterpriseHosts', []), ...list.filter((a) => a.kind === 'github').map((a) => a.host)],
+		gitlab: [...config<string[]>('gitlab.hosts', []), ...list.filter((a) => a.kind === 'gitlab').map((a) => a.host)],
+	};
+}
+
 const accountKey = (a: Account) => `${tokenKey(a)}.${a.login}`;
 const defaultKey = (kind: string, host: string) => `changeline.defaultAccount.${kind}.${host}`;
 
@@ -49,7 +58,21 @@ export async function setDefaultAccount(a: Account): Promise<void> {
 }
 
 /** Token of the default account of a server, or of the token stored for it before accounts existed. */
-export async function accountToken(kind: string, host: string): Promise<string | undefined> {
+/**
+ * Token of the account for a server. With several accounts and none set as default for the project, `interactive`
+ * asks which one to use and remembers the choice as the default (JetBrains asks unless an account is the default).
+ */
+export async function accountToken(kind: string, host: string, interactive = false): Promise<string | undefined> {
+	const list = accounts().filter((x) => x.kind === kind && x.host === host);
+	if (interactive && list.length > 1 && !services().context.workspaceState.get<string>(defaultKey(kind, host))) {
+		const pick = await vscode.window.showQuickPick(
+			list.map((x) => ({ label: `${kind === 'gitlab' ? '$(gitlab)' : '$(github)'} ${x.login}`, description: host, account: x })),
+			{ title: vscode.l10n.t('Choose the account for {0}', host), placeHolder: vscode.l10n.t('The choice becomes the default account of this project') },
+		);
+		if (pick) {
+			await setDefaultAccount(pick.account);
+		}
+	}
 	const a = defaultAccount(kind, host);
 	const secrets = services().context.secrets;
 	return (a && (await secrets.get(accountKey(a)))) || (await secrets.get(tokenKey({ kind, host }))) || undefined;
@@ -57,7 +80,7 @@ export async function accountToken(kind: string, host: string): Promise<string |
 
 /** Checks a token against the server and stores it as an account; returns the account. */
 export async function addAccount(kind: 'github' | 'gitlab', host: string, token: string): Promise<Account> {
-	const api = kind === 'gitlab' ? `https://${host}/api/v4/user` : host === 'github.com' ? 'https://api.github.com/user' : `https://${host}/api/v3/user`;
+	const api = kind === 'gitlab' ? `https://${host}/api/v4/user` : `${githubApiUrl(host)}/user`;
 	const res = await hostFetch(api, { headers: kind === 'gitlab' ? { 'PRIVATE-TOKEN': token } : { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' } });
 	if (!res.ok) {
 		throw new Error(vscode.l10n.t('The token was not accepted by {0} ({1}).', host, String(res.status)));
@@ -107,7 +130,7 @@ async function promptToken(target: HostingTarget): Promise<string> {
 
 function tokenGetter(target: HostingTarget, interactive: boolean): () => Promise<string> {
 	return async () => {
-		const fromAccount = await accountToken(target.kind, target.host);
+		const fromAccount = await accountToken(target.kind, target.host, interactive);
 		if (fromAccount) {
 			return fromAccount;
 		}
@@ -185,7 +208,8 @@ export async function hostingFor(repo: Repository, interactive = true): Promise<
 	if (cache.has(repo.root)) {
 		return cache.get(repo.root) ?? undefined;
 	}
-	const target = detectHosting(await repo.getRemotes(), config<string[]>('github.enterpriseHosts', []), config<string[]>('gitlab.hosts', []));
+	const hosts = knownHosts();
+	const target = detectHosting(await repo.getRemotes(), hosts.github, hosts.gitlab);
 	if (!target) {
 		cache.set(repo.root, null);
 		return undefined;

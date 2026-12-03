@@ -39,6 +39,10 @@ function App() {
 	const editSave = useRef<{ timer?: number; text?: string }>({});
 	const reattaching = useRef(false);
 	const [hint, setHint] = useState<string | null>(null);
+	const [editingComment, setEditingComment] = useState<{ id: string; text: string } | null>(null);
+	const [reactMenu, setReactMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+	const [mentions, setMentions] = useState<string[] | null>(null);
+	const [annMenu, setAnnMenu] = useState<{ x: number; y: number; hash: string; side: 'left' | 'right' } | null>(null);
 	const [paneMenu, setPaneMenu] = useState<{ x: number; y: number; side: 'left' | 'right'; chunk?: string; selection?: string } | null>(null);
 	const armed = useRef<{ delta: number; at: number } | undefined>(undefined);
 
@@ -85,6 +89,8 @@ function App() {
 		return s.sideBySide ? renderSides(model, blocks, view, s, current, ann) : renderUnified(model, blocks, view, s, current, ann);
 	}, [model, blocks, view, s?.sideBySide, current, s?.annotate, s?.alignChanges, annotations]);
 
+	const chunkActionRef = useRef<(a: string) => void>(() => undefined);
+	useEffect(() => on<string>('chunkAction', (a) => chunkActionRef.current(a)), []);
 	const [problems, setProblems] = useState<Problem[] | undefined>(undefined);
 	useEffect(() => setProblems(raw?.problems), [raw]);
 	useEffect(() => on<Problem[] | undefined>('problems', setProblems), []);
@@ -154,7 +160,7 @@ function App() {
 
 	const attachEditor = (master: HTMLElement) => {
 		const content = (master.querySelector('.content') as HTMLElement | null) ?? master;
-		const firstCode = content.querySelector('.line .code') as HTMLElement | null;
+		const firstCode = content.querySelector('.line .code, .u-line:not(.del) .code') as HTMLElement | null;
 		if (!firstCode || edit === null) {
 			return;
 		}
@@ -260,7 +266,7 @@ function App() {
 			box.indeterminate = true;
 		}
 		linksRef.current?.refresh();
-	}, [html]);
+	}, [html, edit === null]);
 
 	const problemIndex = useRef(-1);
 	useEffect(() => {
@@ -293,7 +299,7 @@ function App() {
 		if (!master) {
 			return;
 		}
-		const rows = [...master.querySelectorAll<HTMLElement>('.diag-error, .diag-warning')];
+		const rows = [...master.querySelectorAll<HTMLElement>(s?.errorsOnly ? '.diag-error' : '.diag-error, .diag-warning')];
 		if (!rows.length) {
 			return;
 		}
@@ -347,6 +353,26 @@ function App() {
 		void call('saveSettings', patch);
 	};
 
+	/** GitLab attachments pasted or dropped into the comment: uploaded and linked as Markdown. */
+	const uploadInto = (files?: FileList | null) => {
+		if (!files?.length || !data?.review?.canUpload) {
+			return;
+		}
+		for (const file of [...files]) {
+			void file.arrayBuffer().then(async (buf) => {
+				const bytes = new Uint8Array(buf);
+				let binary = '';
+				for (let i = 0; i < bytes.length; i += 0x8000) {
+					binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+				}
+				const md = await call<string | undefined>('uploadFile', { name: file.name, data: btoa(binary) });
+				if (md) {
+					setComposer((c) => (c ? { ...c, text: `${c.text}${c.text && !c.text.endsWith('\n') ? '\n' : ''}${md}` } : c));
+				}
+			});
+		}
+	};
+
 	const act = async (method: string, params: unknown) => {
 		setBusy(true);
 		try {
@@ -368,6 +394,14 @@ function App() {
 			next.pane.scrollTop += next.top - next.pane.clientHeight / 3;
 			next.el.classList.add('flash');
 			setTimeout(() => next.el.classList.remove('flash'), 800);
+		}
+	};
+
+	chunkActionRef.current = (a: string) => {
+		const key = model?.keys[current];
+		const left = a === 'acceptLeft' || a === 'appendLeft';
+		if (key && data && (left ? data.capabilities.acceptLeft : data.capabilities.revert) && !swapped) {
+			void act(left ? 'acceptLeftChunk' : 'revertChunk', { key, whitespace: s?.whitespace, split: s?.highlight === 'split', append: a === 'append' || a === 'appendLeft' });
 		}
 	};
 
@@ -441,6 +475,12 @@ function App() {
 
 	useKeys(
 		(e) => {
+			const inText = (e.target as HTMLElement).tagName === 'TEXTAREA' || (e.target as HTMLElement).tagName === 'INPUT';
+			if (!inText && edit === null && (e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'z' || (e.key.toLowerCase() === 'y' && e.ctrlKey))) {
+				e.preventDefault();
+				void act(e.shiftKey || e.key.toLowerCase() === 'y' ? 'redo' : 'undo', {});
+				return;
+			}
 			if (e.key === 'F7') {
 				e.preventDefault();
 				if (allInOne) {
@@ -478,7 +518,41 @@ function App() {
 
 	const onBodyClick = (e: MouseEvent) => {
 		const entry = e.target as HTMLElement;
+		const annotation = entry.closest('.ann[data-hash]') as HTMLElement | null;
+		if (annotation) {
+			void call('showInLog', { hash: annotation.dataset.hash });
+			return;
+		}
 		if (data?.review) {
+			const mention = entry.closest('[data-mention]') as HTMLElement | null;
+			if (mention) {
+				void call('openProfile', { login: mention.dataset.mention });
+				return;
+			}
+			const editBtn = entry.closest('[data-edit-comment]') as HTMLElement | null;
+			if (editBtn) {
+				const c = data.review.comments.find((x) => x.id === editBtn.dataset.editComment);
+				if (c) {
+					setComposer(null);
+					setEditingComment({ id: c.id, text: c.body });
+				}
+				return;
+			}
+			const deleteBtn = entry.closest('[data-delete-comment]') as HTMLElement | null;
+			if (deleteBtn) {
+				void act('deleteComment', { id: deleteBtn.dataset.deleteComment });
+				return;
+			}
+			const reaction = entry.closest('[data-reaction]') as HTMLElement | null;
+			if (reaction) {
+				void act('reactComment', { id: reaction.dataset.react, reaction: reaction.dataset.reaction });
+				return;
+			}
+			const reactBtn = entry.closest('[data-react-menu]') as HTMLElement | null;
+			if (reactBtn) {
+				setReactMenu({ x: e.clientX, y: e.clientY, id: reactBtn.dataset.reactMenu! });
+				return;
+			}
 			const resolve = entry.closest('[data-resolve]') as HTMLElement | null;
 			if (resolve) {
 				void act('resolveThread', { thread: resolve.dataset.resolve, resolved: resolve.dataset.resolved === '1' });
@@ -539,8 +613,8 @@ function App() {
 		if (chunk) {
 			setCurrent(Number(chunk.dataset.chunk));
 		}
-		const code = entry.closest('.pane.r .line .code') as HTMLElement | null;
-		if (code && edit === null && raw?.editable && !swapped && s?.sideBySide && !window.getSelection()?.toString()) {
+		const code = entry.closest('.pane.r .line .code, .diff-body.unified .u-line:not(.del) .code') as HTMLElement | null;
+		if (code && edit === null && raw?.editable && !swapped && !window.getSelection()?.toString()) {
 			const ln = code.parentElement?.querySelector('[data-line]') as HTMLElement | null;
 			const line = Number(ln?.dataset.line ?? 0) - 1;
 			if (line >= 0) {
@@ -719,7 +793,9 @@ function App() {
 						)}
 					</div>
 					<div class="jg-muted commit-meta">
-						<Icon name="account" /> {data.commit.author} &lt;{data.commit.authorEmail}&gt; · {fullDate(data.commit.authorDate)} · <span class="commit-hash">{data.commit.hash}</span>
+						<Icon name="account" /> {data.commit.author} &lt;{data.commit.authorEmail}&gt; · {fullDate(data.commit.authorDate)} · <a class="commit-hash jg-link" title={`${data.commit.subject}\n${data.commit.author} · ${fullDate(data.commit.authorDate)}\n${t('Click to show the commit in the Git log')}`} onClick={() => void call('showInLog', { hash: data.commit!.hash })}>
+							{data.commit.hash}
+						</a>
 					</div>
 				</div>
 			)}
@@ -727,11 +803,11 @@ function App() {
 				{s.sideBySide ? (
 					<>
 						<div class="title l" title={data.leftTitle}>
-							<Icon name="git-commit" /> {data.leftMissing ? `${data.leftTitle} (file did not exist)` : data.leftTitle}
+							<Icon name="git-commit" /> {data.leftMissing ? t('{0} (file did not exist)', data.leftTitle) : data.leftTitle}
 						</div>
 						<div class="title gutter-title" />
 						<div class="title r" title={file?.path}>
-							<Icon name={data.mode === 'local' || data.mode === 'unstaged' || data.mode === 'compare' ? 'edit' : 'git-commit'} /> {data.rightMissing ? `${data.rightTitle} (deleted)` : data.rightTitle}
+							<Icon name={data.mode === 'local' || data.mode === 'unstaged' || data.mode === 'compare' ? 'edit' : 'git-commit'} /> {data.rightMissing ? t('{0} (deleted)', data.rightTitle) : data.rightTitle}
 							<span class="jg-muted path"> {data.path}</span>
 						</div>
 					</>
@@ -741,7 +817,23 @@ function App() {
 					</div>
 				)}
 			</div>
-			{data.binary || data.tooLarge ? (
+			{data.archive ? (
+				<div class="archive-diff jg-scroll">
+					<div class="jg-muted archive-head">
+						{t('Archive contents')} · {plural(data.archive.filter((e) => e.state !== 'equal').length, '{0} entry differs', '{0} entries differ')}
+					</div>
+					{data.archive
+						.filter((e) => e.state !== 'equal')
+						.map((e) => (
+							<div class={`jg-row archive-entry ${e.state}`}>
+								<Icon name={e.state === 'left' ? 'arrow-left' : e.state === 'right' ? 'arrow-right' : 'diff-modified'} />
+								<span class="name">{e.name}</span>
+								<span class="jg-muted">{e.leftSize ?? '–'}</span>
+								<span class="jg-muted">{e.rightSize ?? '–'}</span>
+							</div>
+						))}
+				</div>
+			) : data.binary || data.tooLarge ? (
 				<div class="jg-empty">
 					<p>{data.binary ? t('Binary files differ') : t('File is too large for the diff viewer.')}</p>
 					<button class="jg-btn" onClick={() => call('openNative')}>
@@ -762,13 +854,18 @@ function App() {
 						return;
 					}
 					e.preventDefault();
+					const annotation = el.closest('.ann[data-hash]') as HTMLElement | null;
+					if (annotation) {
+						setAnnMenu({ x: e.clientX, y: e.clientY, hash: annotation.dataset.hash!, side: el.closest('.pane.l') ? 'left' : 'right' });
+						return;
+					}
 					const chunkEl = el.closest('[data-chunk]') as HTMLElement | null;
 					const key = chunkEl && model ? model.keys[Number(chunkEl.dataset.chunk)] : undefined;
 					setPaneMenu({ x: e.clientX, y: e.clientY, side: el.closest('.pane.l') ? 'left' : 'right', chunk: key, selection: window.getSelection()?.toString() || undefined });
 				}}
 			>
 				{s.sideBySide ? (
-					<div class={`diff-body side jg-code${s.highlight === 'none' ? ' hl-none' : ''}${busy ? ' busy' : ''}${data.review ? ' review' : ''}${s.softWrap ? ' wrap' : ''}${s.lineNumbers === false ? ' no-ln' : ''}${s.showWhitespace ? ' show-ws' : ''}${s.annotate ? ' annotate' : ''}${s.indentGuides ? ' indent-guides' : ''}`} style={{ '--lnw': lnWidth } as any}>
+					<div class={`diff-body side jg-code${s.highlight === 'none' ? ' hl-none' : ''}${busy ? ' busy' : ''}${data.review ? ' review' : ''}${data.review?.compact ? ' compact-threads' : ''}${s.softWrap ? ' wrap' : ''}${s.lineNumbers === false ? ' no-ln' : ''}${s.showWhitespace ? ' show-ws' : ''}${s.annotate ? ' annotate' : ''}${s.indentGuides ? ' indent-guides' : ''}`} style={{ '--lnw': lnWidth } as any}>
 						<div ref={leftRef} class="pane l" tabIndex={0} />
 						<div class="divider">
 							<svg ref={svgRef} class="bands" />
@@ -777,7 +874,7 @@ function App() {
 						<div ref={bodyRef} class="pane r" tabIndex={0} />
 					</div>
 				) : (
-					<div ref={bodyRef} class={`diff-body unified pane jg-code${s.highlight === 'none' ? ' hl-none' : ''}${busy ? ' busy' : ''}${data.review ? ' review' : ''}${s.softWrap ? ' wrap' : ''}${s.lineNumbers === false ? ' no-ln' : ''}${s.showWhitespace ? ' show-ws' : ''}${s.annotate ? ' annotate' : ''}${s.indentGuides ? ' indent-guides' : ''}`} style={{ '--lnw': lnWidth } as any} tabIndex={0} />
+					<div ref={bodyRef} class={`diff-body unified pane jg-code${edit !== null ? ' editing' : ''}${s.highlight === 'none' ? ' hl-none' : ''}${busy ? ' busy' : ''}${data.review ? ' review' : ''}${data.review?.compact ? ' compact-threads' : ''}${s.softWrap ? ' wrap' : ''}${s.lineNumbers === false ? ' no-ln' : ''}${s.showWhitespace ? ' show-ws' : ''}${s.annotate ? ' annotate' : ''}${s.indentGuides ? ' indent-guides' : ''}`} style={{ '--lnw': lnWidth } as any} tabIndex={0} />
 				)}
 				<OverviewRuler
 					target={bodyRef}
@@ -787,6 +884,7 @@ function App() {
 						setCurrent(i);
 						scrollToChunk(i);
 					}}
+					lens=".line, .u-line"
 				/>
 			</div>
 			{data.review && (
@@ -813,7 +911,20 @@ function App() {
 										setTimeout(() => el.focus(), 0);
 									}
 								}}
-								onInput={(e) => setComposer({ ...composer, text: (e.target as HTMLTextAreaElement).value })}
+								onInput={(e) => {
+									const text = (e.target as HTMLTextAreaElement).value;
+									setComposer({ ...composer, text });
+									if (/(^|\s)@[\w.-]*$/.test(text) && mentions === null) {
+										void call<string[]>('mentions').then(setMentions, () => setMentions([]));
+									}
+								}}
+								onPaste={(e) => uploadInto(e.clipboardData?.files)}
+								onDrop={(e) => {
+									if (e.dataTransfer?.files.length && data.review?.canUpload) {
+										e.preventDefault();
+										uploadInto(e.dataTransfer.files);
+									}
+								}}
 								onKeyDown={(e) => {
 									if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && composer.text.trim()) {
 										e.preventDefault();
@@ -823,6 +934,19 @@ function App() {
 									}
 								}}
 							/>
+							{(() => {
+								const word = /(?:^|\s)@([\w.-]*)$/.exec(composer.text)?.[1];
+								const list = word !== undefined && mentions ? mentions.filter((u) => u.toLowerCase().startsWith(word.toLowerCase())).slice(0, 8) : [];
+								return list.length ? (
+									<div class="mention-list jg-menu">
+										{list.map((u) => (
+											<div class="item" onMouseDown={(ev) => (ev.preventDefault(), setComposer({ ...composer, text: composer.text.replace(/@[\w.-]*$/, `@${u} `) }))}>
+												<Icon name="account" /> {u}
+											</div>
+										))}
+									</div>
+								) : null;
+							})()}
 							<div class="composer-buttons">
 								{composer.side === 'RIGHT' && !composer.inReplyTo && model && (
 									<button
@@ -858,6 +982,31 @@ function App() {
 								</button>
 							</div>
 						</div>
+					) : editingComment ? (
+						<div class="composer">
+							<div class="composer-title">{t('Edit comment')} · {data.review.title}</div>
+							<textarea
+								rows={4}
+								value={editingComment.text}
+								onInput={(e) => setEditingComment({ ...editingComment, text: (e.target as HTMLTextAreaElement).value })}
+								onKeyDown={(e) => {
+									if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && editingComment.text.trim()) {
+										e.preventDefault();
+										void act('editComment', { id: editingComment.id, body: editingComment.text }).then(() => setEditingComment(null));
+									} else if (e.key === 'Escape') {
+										setEditingComment(null);
+									}
+								}}
+							/>
+							<div class="composer-buttons">
+								<button class="jg-btn" onClick={() => setEditingComment(null)}>
+									{t('Cancel')}
+								</button>
+								<button class="jg-btn primary" disabled={busy || !editingComment.text.trim()} onClick={() => act('editComment', { id: editingComment.id, body: editingComment.text }).then(() => setEditingComment(null))}>
+									{t('Save')}
+								</button>
+							</div>
+						</div>
 					) : (
 						<span class="jg-muted">
 							<Icon name="comment-discussion" /> {data.review.title} · {plural(data.review.comments.length, '{0} comment in this file', '{0} comments in this file')}
@@ -867,6 +1016,28 @@ function App() {
 				</div>
 			)}
 			{hint && <div class="nav-hint">{hint}</div>}
+			{reactMenu && (
+				<PopupMenu
+					x={reactMenu.x}
+					y={reactMenu.y}
+					onClose={() => setReactMenu(null)}
+					items={Object.entries({ '+1': '👍', '-1': '👎', laugh: '😄', hooray: '🎉', confused: '😕', heart: '❤️', rocket: '🚀', eyes: '👀' }).map(([key, emoji]) => ({ label: emoji, onClick: () => void act('reactComment', { id: reactMenu.id, reaction: key }) }))}
+				/>
+			)}
+			{annMenu && (
+				<PopupMenu
+					x={annMenu.x}
+					y={annMenu.y}
+					onClose={() => setAnnMenu(null)}
+					items={[
+						{ label: t('Show in Git Log'), icon: 'history', onClick: () => void call('showInLog', { hash: annMenu.hash }) },
+						{ label: t('Show Diff'), icon: 'diff', onClick: () => void call('commitDiff', { hash: annMenu.hash, side: swapped ? (annMenu.side === 'left' ? 'right' : 'left') : annMenu.side }) },
+						{ label: t('Annotate Revision'), icon: 'person', onClick: () => void call('annotateRevision', { hash: annMenu.hash, side: swapped ? (annMenu.side === 'left' ? 'right' : 'left') : annMenu.side }) },
+						'sep' as const,
+						{ label: t('Copy Revision'), icon: 'copy', onClick: () => void call('copyRevision', { hash: annMenu.hash }) },
+					]}
+				/>
+			)}
 			{paneMenu && (
 				<PopupMenu
 					x={paneMenu.x}
@@ -906,6 +1077,7 @@ function App() {
 						{ label: `${s.annotate ? '✓ ' : '   '}${t('Annotate with Git Blame')}`, onClick: () => update({ annotate: !s.annotate }) },
 						{ label: `${s.goToNextFile !== false ? '✓ ' : '   '}${t('Go to the next file after reaching last change')}`, onClick: () => update({ goToNextFile: s.goToNextFile === false }) },
 						{ label: `${s.indentGuides ? '✓ ' : '   '}${t('Show Indent Guides')}`, onClick: () => update({ indentGuides: !s.indentGuides }) },
+						{ label: `${s.errorsOnly ? '✓ ' : '   '}${t('Go to high-priority problems only')}`, onClick: () => update({ errorsOnly: !s.errorsOnly }) },
 						'sep',
 						{ label: `   ${t('Open in New Window')}`, onClick: () => void call('newWindow') },
 					]}

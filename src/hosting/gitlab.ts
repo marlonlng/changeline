@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { CreatePrParams, Fetcher, HostingError, HostingProvider, LineCommentParams, PrDetails, PrFile, PrReviewer, PrState, PrTimelineItem, PrUpdate, PrUser, PullRequest, request, ReviewVerdict, unlessForbidden } from './types';
+import { CreatePrParams, Fetcher, HostingError, HostingProvider, LineCommentParams, PrDetails, PrFile, PrQuery, PrReviewer, PrState, PrTimelineItem, PrUpdate, PrUser, PullRequest, request, ReviewVerdict, unlessForbidden } from './types';
 
 
 function user(u: any): PrUser {
@@ -132,14 +132,46 @@ export class GitLabProvider implements HostingProvider {
 	}
 
 	/** GitLab "Create Snippet": a personal snippet or one of the project, with one or more files. */
-	async createSnippet(params: { title: string; description: string; visibility: 'private' | 'internal' | 'public'; files: { name: string; content: string }[]; inProject: boolean }): Promise<string> {
+	/** A personal snippet, or one in a project: `inProject` true for the project of this provider, or the path of another project. */
+	async createSnippet(params: { title: string; description: string; visibility: 'private' | 'internal' | 'public'; files: { name: string; content: string }[]; inProject: boolean | string }): Promise<string> {
 		const body = { title: params.title, description: params.description, visibility: params.visibility, files: params.files.map((f) => ({ file_path: f.name, content: f.content })) };
-		const created = await this.call<{ web_url: string }>(params.inProject ? `${this.base}/snippets` : '/snippets', 'POST', body);
+		const path = typeof params.inProject === 'string' ? `/projects/${encodeURIComponent(params.inProject)}/snippets` : params.inProject ? `${this.base}/snippets` : '/snippets';
+		const created = await this.call<{ web_url: string }>(path, 'POST', body);
 		return created.web_url;
+	}
+
+	/** Projects the user is a member of, for the project of a snippet. */
+	async memberProjects(): Promise<string[]> {
+		return (await this.call<any[]>('/projects?membership=true&per_page=100&order_by=last_activity_at&simple=true')).map((p) => String(p.path_with_namespace));
 	}
 
 	async protectedBranches(): Promise<string[]> {
 		return (await this.call<any[]>(`${this.base}/protected_branches?per_page=100`)).map((b) => String(b.name));
+	}
+
+	/** GitLab's merge request parameters for the filters, sort and text. */
+	async search(state: PrState | 'all', q: PrQuery, page = 1): Promise<PullRequest[]> {
+		const apiState = state === 'open' ? 'opened' : state;
+		const [orderBy, sort] = (
+			{ updated: ['updated_at', 'desc'], leastUpdated: ['updated_at', 'asc'], newest: ['created_at', 'desc'], oldest: ['created_at', 'asc'], comments: ['updated_at', 'desc'], leastComments: ['updated_at', 'desc'] } as const
+		)[q.sort ?? 'updated'];
+		const params = new URLSearchParams({ state: apiState, per_page: '100', order_by: orderBy, sort, page: String(page) });
+		if (q.author) {
+			params.set('author_username', q.author);
+		}
+		if (q.label) {
+			params.set('labels', q.label);
+		}
+		if (q.assignee) {
+			params.set('assignee_username', q.assignee);
+		}
+		if (q.reviewer) {
+			params.set('reviewer_username', q.reviewer);
+		}
+		if (q.text) {
+			params.set('search', q.text);
+		}
+		return (await this.call<any[]>(`${this.base}/merge_requests?${params}`)).map(mr);
 	}
 
 	async list(state: PrState | 'all', page = 1): Promise<PullRequest[]> {

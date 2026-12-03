@@ -42,10 +42,28 @@ export class PrEditorComments implements vscode.Disposable {
 		return this.review;
 	}
 
+	/** Which review comments the editor shows (Review Mode options): all, only unresolved ones, or none. */
+	commentFilter: 'all' | 'unresolved' | 'none' = 'all';
+
+	setCommentFilter(filter: 'all' | 'unresolved' | 'none'): void {
+		this.commentFilter = filter;
+		if (this.review) {
+			this.show(this.review);
+		}
+	}
+
+	/** Number of threads shown, for tests. */
+	get threadCount(): number {
+		return this.threads.length;
+	}
+
 	show(review: PrEditorReview): void {
 		this.review = review;
 		const controller = this.ensureController();
 		this.clearThreads();
+		if (this.commentFilter === 'none') {
+			return;
+		}
 		const byThread = new Map<string, PrTimelineItem[]>();
 		for (const item of review.details.timeline) {
 			if (item.kind === 'reviewComment' && item.path && item.line && (item.side ?? 'RIGHT') === 'RIGHT') {
@@ -55,6 +73,9 @@ export class PrEditorComments implements vscode.Disposable {
 		}
 		for (const [id, items] of byThread) {
 			const first = items[0];
+			if (this.commentFilter === 'unresolved' && first.resolved) {
+				continue;
+			}
 			const thread = controller.createCommentThread(this.uri(first.path!), this.lineRange(first.line!), []);
 			thread.comments = items.map((c) => ({
 				...this.comment(c.author?.login ?? '', c.body ?? '', c.createdAt),
@@ -202,6 +223,12 @@ export class PrEditorComments implements vscode.Disposable {
 	}
 
 	private comment(author: string, body: string, createdAt?: string): vscode.Comment {
-		return { author: { name: author }, body: new vscode.MarkdownString(body), mode: vscode.CommentMode.Preview, timestamp: createdAt ? new Date(createdAt) : undefined };
+		let origin = '';
+		try {
+			origin = this.review ? new URL(this.review.details.url).origin : '';
+		} catch {
+		}
+		const linked = origin ? body.replace(/(^|[\s(])@([A-Za-z0-9][\w.-]*[A-Za-z0-9_]|[A-Za-z0-9])(?=[\s.,:;!?)]|$)/g, (_m, pre: string, login: string) => `${pre}[@${login}](${origin}/${login})`) : body;
+		return { author: { name: author }, body: new vscode.MarkdownString(linked), mode: vscode.CommentMode.Preview, timestamp: createdAt ? new Date(createdAt) : undefined };
 	}
 }

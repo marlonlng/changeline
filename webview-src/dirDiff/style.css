@@ -107,3 +107,19 @@
 	padding: 4px 8px;
 	border-top: 1px solid var(--jg-border);
 }
+
+.heads .path-input {
+	flex: 1;
+	min-width: 0;
+	font: inherit;
+	background: transparent;
+	color: inherit;
+	border: 1px solid transparent;
+	padding: 0 2px;
+}
+
+.heads .path-input:hover,
+.heads .path-input:focus {
+	border-color: var(--vscode-input-border, var(--jg-border));
+	background: var(--vscode-input-background);
+}

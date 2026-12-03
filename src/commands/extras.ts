@@ -87,8 +87,10 @@ export function registerExtraCommands(ctx: CommandContext): void {
 		if (!repo) {
 			return;
 		}
-		const title = vscode.l10n.t('Log: {0}', arg?.branches?.length ? arg.branches.join(', ') : repo.name);
-		openLogPanel({ kind: 'log', repoRoot: repo.root, title, filters: arg?.branches ? { branches: arg.branches } : undefined }, title);
+		const { LogController } = await import('../views/logController');
+		const filters = arg?.branches ? { branches: arg.branches } : arg?.repo ? undefined : LogController.get()?.currentFilters;
+		const title = vscode.l10n.t('Log: {0}', filters?.branches?.length ? filters.branches.join(', ') : repo.name);
+		openLogPanel({ kind: 'log', repoRoot: repo.root, title, filters: filters && Object.keys(filters).length ? { ...filters } : undefined }, title);
 	});
 	ctx.register('changeline.testGit', async () => {
 		const git = services().git;

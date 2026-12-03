@@ -81,8 +81,11 @@ export interface DialogField {
 	description?: string;
 	value?: string | boolean | string[];
 	placeholder?: string;
-	/** Choices; in a checklist, options with a `group` are shown under a header with a checkbox for the group. */
-	options?: { value: string; label: string; description?: string; group?: string }[];
+	/**
+	 * Choices; in a checklist, options with a `group` are shown under a collapsible header with a checkbox for the
+	 * group, and options with a file `status` get a summary of the checked files below the list.
+	 */
+	options?: { value: string; label: string; description?: string; group?: string; status?: string }[];
 	pattern?: string;
 	patternMessage?: string;
 	required?: boolean;
@@ -98,7 +101,8 @@ export interface DialogSpec {
 	fields: DialogField[];
 	okLabel?: string;
 	cancelLabel?: string;
-	extraButtons?: { id: string; label: string }[];
+	/** Further buttons; `key` is a shortcut such as Ctrl+F5 that presses the button. */
+	extraButtons?: { id: string; label: string; key?: string }[];
 	liveValidation?: boolean;
 	width?: number;
 }

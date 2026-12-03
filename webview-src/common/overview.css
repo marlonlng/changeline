@@ -44,3 +44,15 @@
 .jg-overview.dragging .thumb {
 	background: var(--vscode-scrollbarSlider-activeBackground);
 }
+
+.jg-overview .jg-lens {
+	position: fixed;
+	z-index: 50;
+	width: 450px;
+	max-height: 160px;
+	overflow: hidden;
+	pointer-events: none;
+	background: var(--vscode-editor-background);
+	border: 1px solid var(--vscode-editorHoverWidget-border, var(--jg-border));
+	box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+}

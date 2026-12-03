@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import * as path from 'path';
 import type { ChangelistConflicts } from '../changelistConflicts';
 import { services } from '../services';
 import type { ChangeStatus } from '../shared/types';
@@ -41,6 +42,8 @@ export class StatusDecorationProvider implements vscode.FileDecorationProvider, 
 	readonly onDidChangeFileDecorations = this.onDidChangeEmitter.event;
 	private explorerStatus = new Map<string, { status: ChangeStatus; path: string }>();
 	private inactive = new Map<string, { path: string; list: string }>();
+	/** Folders with changed files: true when a changed file is directly inside, false when only further below. */
+	private dirs = new Map<string, { path: string; immediate: boolean }>();
 	private subscriptions: vscode.Disposable[] = [];
 	private recent = new Map<string, string>();
 	private recentRun = 0;
@@ -134,6 +137,28 @@ export class StatusDecorationProvider implements vscode.FileDecorationProvider, 
 			}
 		}
 		this.explorerStatus = next;
+		const previousDirs = this.dirs;
+		const dirs = new Map<string, { path: string; immediate: boolean }>();
+		if (config('decorations.highlightDirectories', false)) {
+			const roots = services().repos.repositories.map((r) => pathKey(r.root));
+			for (const { path: p } of next.values()) {
+				let dir = path.dirname(p);
+				let immediate = true;
+				while (dir !== path.dirname(dir)) {
+					const key = pathKey(dir);
+					const known = dirs.get(key);
+					if (!known || (immediate && !known.immediate)) {
+						dirs.set(key, { path: dir, immediate: immediate || !!known?.immediate });
+					}
+					if (roots.includes(key)) {
+						break;
+					}
+					dir = path.dirname(dir);
+					immediate = false;
+				}
+			}
+		}
+		this.dirs = dirs;
 		if (all) {
 			this.onDidChangeEmitter.fire(undefined);
 			return;
@@ -146,6 +171,16 @@ export class StatusDecorationProvider implements vscode.FileDecorationProvider, 
 		}
 		for (const [k, v] of previous) {
 			if (!next.has(k)) {
+				changed.push(vscode.Uri.file(v.path));
+			}
+		}
+		for (const [k, v] of dirs) {
+			if (previousDirs.get(k)?.immediate !== v.immediate) {
+				changed.push(vscode.Uri.file(v.path));
+			}
+		}
+		for (const [k, v] of previousDirs) {
+			if (!dirs.has(k)) {
 				changed.push(vscode.Uri.file(v.path));
 			}
 		}
@@ -187,12 +222,18 @@ export class StatusDecorationProvider implements vscode.FileDecorationProvider, 
 				};
 			}
 		}
+		const dir = !status && uri.scheme === 'file' ? this.dirs.get(pathKey(uri.fsPath)) : undefined;
+		if (dir) {
+			return dir.immediate
+				? { color: new vscode.ThemeColor('changeline.immediateChangedChildrenForeground'), tooltip: vscode.l10n.t('Has changed files'), propagate: false }
+				: { color: new vscode.ThemeColor('changeline.changedDescendantsForeground'), tooltip: vscode.l10n.t('Has changed files in subfolders'), propagate: false };
+		}
 		if (!status) {
 			return uri.scheme === 'file' && this.recent.has(pathKey(uri.fsPath))
 				? { color: new vscode.ThemeColor('changeline.recentlyChangedForeground'), tooltip: vscode.l10n.t('Changed in the last {0} days', config('decorations.recentDays', 0)), propagate: false }
 				: undefined;
 		}
-		return { badge: badgeOf(status), color: statusColor(status), tooltip: statusLabel(status), propagate: uri.scheme === 'file' && config('decorations.highlightDirectories', false) };
+		return { badge: badgeOf(status), color: statusColor(status), tooltip: statusLabel(status), propagate: false };
 	}
 
 	dispose(): void {

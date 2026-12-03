@@ -32,6 +32,7 @@ import { config, onAuthenticationFailure } from './util';
 import type { DialogOverlay } from './webviews/dialogOverlay';
 import { setDialogResponder } from './webviews/dialogPanel';
 import { DiffPanel } from './webviews/diffPanel';
+import { openDiff } from './diff';
 import { ChangesView } from './views/changesView';
 import { CommitMessageView } from './views/commitMessageView';
 import { StatusDecorationProvider } from './views/decorations';
@@ -48,7 +49,7 @@ import { StashView } from './views/stashView';
 
 export interface ChangelineApi {
 	readonly repositories: () => { root: string; branch?: string }[];
-	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView; revisionTree: RevisionTreeView; worktreesView: WorktreesView; statusBar: StatusBar; stagedMarkers: StagedMarkers; codeAuthor: CodeAuthorLens; decorations: StatusDecorationProvider; changelistContext: ChangelistContext };
+	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView; revisionTree: RevisionTreeView; worktreesView: WorktreesView; statusBar: StatusBar; stagedMarkers: StagedMarkers; codeAuthor: CodeAuthorLens; decorations: StatusDecorationProvider; changelistContext: ChangelistContext; handleToolUri: typeof handleToolUri; openDiff: typeof openDiff };
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<ChangelineApi | undefined> {
@@ -174,6 +175,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	const stagedMarkers = new StagedMarkers();
 	context.subscriptions.push(
 		commit.onDidCommit(() => {
+			changesView.setCommitControls(false);
 			if (config('commit.closeToolWindow', false) && changesView.treeView.visible) {
 				void vscode.commands.executeCommand('workbench.action.closeSidebar');
 			}
@@ -250,7 +252,44 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	ctx.register('changeline.pr.startReview', (reply: vscode.CommentReply) => pullRequests.editorComments.submit(reply, 'review'));
 	ctx.register('changeline.pr.resolveThread', (thread: vscode.CommentThread) => pullRequests.editorComments.resolve(thread, true));
 	ctx.register('changeline.pr.toggleReviewMode', () => pullRequests.reviewMode.toggle());
+	ctx.register('changeline.pr.reviewModeOptions', async () => {
+		const c = pullRequests.editorComments;
+		const mark = (on: boolean) => (on ? '$(check) ' : '$(blank) ');
+		const items: (vscode.QuickPickItem & { run: () => void })[] = [
+			{ label: `${mark(pullRequests.reviewMode.active)}${vscode.l10n.t('Review Mode')}`, description: vscode.l10n.t('changes against the base of the request in the gutter'), run: () => pullRequests.reviewMode.toggle() },
+			{ label: vscode.l10n.t('Comments'), kind: vscode.QuickPickItemKind.Separator, run: () => undefined },
+			{ label: `${mark(c.commentFilter === 'all')}${vscode.l10n.t('Show All Comments')}`, run: () => c.setCommentFilter('all') },
+			{ label: `${mark(c.commentFilter === 'unresolved')}${vscode.l10n.t('Show Unresolved Comments')}`, run: () => c.setCommentFilter('unresolved') },
+			{ label: `${mark(c.commentFilter === 'none')}${vscode.l10n.t('Hide Comments')}`, run: () => c.setCommentFilter('none') },
+		];
+		const pick = await vscode.window.showQuickPick(items, { title: vscode.l10n.t('Review Mode') });
+		pick?.run();
+	});
+	context.subscriptions.push(
+		vscode.languages.registerCompletionItemProvider(
+			{ scheme: 'comment' },
+			{
+				provideCompletionItems: async (doc, pos) => {
+					const word = /@([\w.-]*)$/.exec(doc.lineAt(pos.line).text.slice(0, pos.character));
+					if (!word || !pullRequests.editorComments.active) {
+						return undefined;
+					}
+					const range = new vscode.Range(pos.line, pos.character - word[1].length, pos.line, pos.character);
+					return (await pullRequests.mentionCandidates()).map((u) => Object.assign(new vscode.CompletionItem(u, vscode.CompletionItemKind.User), { range }));
+				},
+			},
+			'@',
+		),
+	);
 	ctx.register('changeline.stagedMarkers.unstage', (uri: string, line: number) => stagedMarkers.unstage(uri, line));
+	context.subscriptions.push(
+		vscode.window.registerUriHandler({
+			handleUri: (uri) => handleToolUri(uri),
+		}),
+	);
+	for (const [id, action] of [['apply', 'apply'], ['append', 'append'], ['acceptLeft', 'acceptLeft'], ['appendLeft', 'appendLeft']] as const) {
+		ctx.register(`changeline.diff.${id}`, () => DiffPanel.open?.runAction(action));
+	}
 	ctx.register('changeline.stagedMarkers.showDiff', async (uri: string) => {
 		const u = vscode.Uri.parse(uri);
 		const repo = services().repos.getRepository(u);
@@ -282,7 +321,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 		const { detectHosting } = await import('./hosting/detect');
 		const { forgetHosting, setToken } = await import('./hosting/service');
 		const repo = await resolveRepo();
-		const target = repo && detectHosting(await repo.getRemotes(), config<string[]>('github.enterpriseHosts', []), config<string[]>('gitlab.hosts', []));
+		const target = repo && detectHosting(await repo.getRemotes(), hosting.knownHosts().github, hosting.knownHosts().gitlab);
 		if (target) {
 			await setToken(target, undefined);
 			forgetHosting();
@@ -320,7 +359,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 
 	return {
 		repositories: () => services().repos.repositories.map((r) => ({ root: r.root, branch: r.state.branch })),
-		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView, revisionTree, worktreesView, statusBar, stagedMarkers, codeAuthor, decorations, changelistContext },
+		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView, revisionTree, worktreesView, statusBar, stagedMarkers, codeAuthor, decorations, changelistContext, handleToolUri, openDiff },
 	};
 }
 
@@ -336,4 +375,47 @@ function shelfLocation(fallback: string): string {
 	}
 	const base = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 	return path.isAbsolute(configured) || !base ? configured : path.join(base, configured);
+}
+
+/**
+ * JetBrains' command-line diff and merge (`idea diff` / `idea merge`) for Git's difftool and mergetool:
+ * `code --open-url "vscode://marlonlange.changeline/diff?left=…&right=…"` compares two files,
+ * `…/merge?base=…&local=…&remote=…&output=…` opens the three-way merge window and writes the result to `output`.
+ */
+export async function handleToolUri(uri: vscode.Uri): Promise<void> {
+	const fs = await import('fs');
+	const params = new URLSearchParams(uri.query);
+	const file = (name: string) => {
+		const p = params.get(name);
+		return p && fs.existsSync(p) ? p : undefined;
+	};
+	if (uri.path === '/diff') {
+		const left = file('left');
+		const right = file('right');
+		if (left && right) {
+			await vscode.commands.executeCommand('changeline.compareFiles', vscode.Uri.file(left), [vscode.Uri.file(left), vscode.Uri.file(right)]);
+		}
+		return;
+	}
+	if (uri.path === '/merge') {
+		const local = file('local');
+		const remote = file('remote');
+		const output = params.get('output');
+		if (!local || !remote || !output) {
+			return;
+		}
+		const base = file('base');
+		const read = (p?: string) => (p ? fs.readFileSync(p, 'utf8') : '');
+		const { MergePanel } = await import('./webviews/mergePanel');
+		await MergePanel.show({
+			title: vscode.l10n.t('Merge: {0}', (await import('path')).basename(output)),
+			path: output,
+			base: read(base),
+			left: read(local),
+			right: read(remote),
+			leftTitle: vscode.l10n.t('Local'),
+			rightTitle: vscode.l10n.t('Remote'),
+			apply: async (result) => fs.promises.writeFile(output, result, 'utf8'),
+		});
+	}
 }

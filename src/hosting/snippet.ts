@@ -17,6 +17,10 @@ export async function createSnippet(uri?: vscode.Uri, uris?: readonly vscode.Uri
 	if (!files.length) {
 		return;
 	}
+	if (files.length > 10) {
+		void vscode.window.showWarningMessage(vscode.l10n.t('A GitLab snippet holds at most 10 files; {0} are selected.', files.length));
+		return;
+	}
 	const repo = (uri && services().repos.getRepository(uri)) ?? services().repos.current();
 	const hosting = repo ? await hostingFor(repo, false).catch(() => undefined) : undefined;
 	const projectProvider = hosting?.target.kind === 'gitlab' ? (hosting.provider as GitLabProvider) : undefined;
@@ -29,6 +33,9 @@ export async function createSnippet(uri?: vscode.Uri, uris?: readonly vscode.Uri
 		const target: HostingTarget = { kind: 'gitlab', host: server, path: '', remote: '', webUrl: `https://${server}`, apiUrl: `https://${server}/api/v4` };
 		provider = new GitLabProvider(target.apiUrl, target.webUrl, '', () => hostingToken(target), fetcher);
 	}
+	const projects = await provider.memberProjects().catch(() => [] as string[]);
+	const current = projectProvider ? hosting!.target.path : undefined;
+	const projectOptions = [...new Set([...(current ? [current] : []), ...projects])];
 	const result = await showDialog({
 		title: vscode.l10n.t('Create Snippet'),
 		description: plural(files.length, '{0} file', '{0} files'),
@@ -46,7 +53,7 @@ export async function createSnippet(uri?: vscode.Uri, uris?: readonly vscode.Uri
 					{ value: 'public', label: vscode.l10n.t('Public') },
 				],
 			},
-			...(projectProvider ? [{ id: 'project', type: 'checkbox' as const, label: vscode.l10n.t('Create in the project {0}', hosting!.target.path), value: true }] : []),
+			{ id: 'project', type: 'select', label: vscode.l10n.t('Project:'), value: current ?? '', options: [{ value: '', label: vscode.l10n.t('None (personal snippet)') }, ...projectOptions.map((p) => ({ value: p, label: p }))] },
 			{
 				id: 'paths',
 				type: 'select',
@@ -76,7 +83,7 @@ export async function createSnippet(uri?: vscode.Uri, uris?: readonly vscode.Uri
 			description: String(v.description ?? ''),
 			visibility: v.visibility as 'private' | 'internal' | 'public',
 			files: files.map((f, i) => ({ name: names[i], content: f.content })),
-			inProject: !!projectProvider && v.project === true,
+			inProject: String(v.project ?? '') || false,
 		});
 		if (v.copy !== false) {
 			await vscode.env.clipboard.writeText(url);

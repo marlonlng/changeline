@@ -1,4 +1,4 @@
-import { CreatePrParams, Fetcher, HostingError, HostingProvider, LineCommentParams, PrDetails, PrFile, PrReviewer, PrState, PrTimelineItem, PrUpdate, PrUser, PullRequest, request, ReviewVerdict } from './types';
+import { CreatePrParams, Fetcher, HostingError, HostingProvider, LineCommentParams, PrDetails, PrFile, PrQuery, PrReviewer, PrState, PrTimelineItem, PrUpdate, PrUser, PullRequest, request, ReviewVerdict } from './types';
 
 
 function user(u: any): PrUser {
@@ -154,6 +154,50 @@ export class GitHubProvider implements HostingProvider {
 
 	async protectedBranches(): Promise<string[]> {
 		return (await this.call<any[]>(`${this.base}/branches?protected=true&per_page=100`)).map((b) => String(b.name));
+	}
+
+	/** GitHub's search for the filters, sort and text: `is:pr` with author, label, assignee, review-requested and sort qualifiers. */
+	async search(state: PrState | 'all', q: PrQuery, page = 1): Promise<PullRequest[]> {
+		const quote = (v: string) => (/\s/.test(v) ? `"${v}"` : v);
+		const sort = { updated: 'updated-desc', leastUpdated: 'updated-asc', newest: 'created-desc', oldest: 'created-asc', comments: 'comments-desc', leastComments: 'comments-asc' }[q.sort ?? 'updated'];
+		const terms = [
+			`repo:${this.owner}/${this.repo}`,
+			'is:pr',
+			state === 'open' ? 'is:open' : state === 'merged' ? 'is:merged' : state === 'closed' ? 'is:closed is:unmerged' : '',
+			q.author ? `author:${quote(q.author)}` : '',
+			q.label ? `label:${quote(q.label)}` : '',
+			q.assignee ? `assignee:${quote(q.assignee)}` : '',
+			q.reviewer ? `review-requested:${quote(q.reviewer)}` : '',
+			`sort:${sort}`,
+			q.text ?? '',
+		].filter(Boolean);
+		const data = await this.graphql<any>(
+			`query($q: String!, $first: Int!, $after: String) { search(query: $q, type: ISSUE, first: $first, after: $after) { nodes { ... on PullRequest { number title state isDraft merged createdAt updatedAt url headRefName headRefOid baseRefName reviewDecision author { login } headRepository { url nameWithOwner } baseRepository { nameWithOwner } labels(first: 20) { nodes { name } } comments { totalCount } assignees(first: 20) { nodes { login } } reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } } } } } } } }`,
+			{ q: terms.join(' '), first: 50, after: page > 1 ? btoa(`cursor:${(page - 1) * 50}`) : null },
+		);
+		return (data.search?.nodes ?? [])
+			.filter((n: any) => n && typeof n.number === 'number')
+			.map(
+				(n: any): PullRequest => ({
+					number: n.number,
+					title: n.title,
+					state: n.merged ? 'merged' : n.state === 'OPEN' ? 'open' : 'closed',
+					draft: !!n.isDraft,
+					author: { login: n.author?.login ?? '' },
+					createdAt: n.createdAt,
+					updatedAt: n.updatedAt,
+					url: n.url,
+					headRef: n.headRefName,
+					headSha: n.headRefOid,
+					headRepoUrl: n.headRepository && n.baseRepository && n.headRepository.nameWithOwner !== n.baseRepository.nameWithOwner ? `${n.headRepository.url}.git` : undefined,
+					baseRef: n.baseRefName,
+					labels: (n.labels?.nodes ?? []).map((l: any) => l.name),
+					commentsCount: n.comments?.totalCount,
+					assigneeLogins: (n.assignees?.nodes ?? []).map((u: any) => u.login),
+					requestedReviewers: (n.reviewRequests?.nodes ?? []).map((r: any) => r.requestedReviewer?.login).filter(Boolean),
+					reviewDecision: n.reviewDecision === 'APPROVED' ? 'approved' : n.reviewDecision === 'CHANGES_REQUESTED' ? 'changes_requested' : n.reviewDecision === 'REVIEW_REQUIRED' ? 'review_required' : undefined,
+				}),
+			);
 	}
 
 	async list(state: PrState | 'all', page = 1): Promise<PullRequest[]> {

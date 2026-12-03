@@ -507,6 +507,12 @@ export async function checkoutRemoteBranch(repo: Repository, ref: RefInfo): Prom
 		return;
 	}
 	const behind = await repo.isAncestor(existing.hash, ref.hash);
+	if (behind) {
+		if (await checkoutRef(repo, ref.shortName, { newBranch: local, track: true, forceNewBranch: true })) {
+			vscode.window.setStatusBarMessage(vscode.l10n.t('$(check) {0} reset to {1}: it had no commits of its own', local, ref.shortName), 5000);
+		}
+		return;
+	}
 	const choice = await vscode.window.showWarningMessage(
 		behind ? vscode.l10n.t('Local branch \'{0}\' already exists and is behind \'{1}\'.', local, ref.shortName) : vscode.l10n.t('Local branch \'{0}\' already exists and has diverged from \'{1}\'.', local, ref.shortName),
 		{ modal: true },

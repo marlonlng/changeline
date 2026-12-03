@@ -103,6 +103,24 @@ All settings live under `changeline.*` (open the Settings UI and search for "Cha
 - `changeline.autoFetch.interval` – background fetch in minutes
 - `changeline.annotate.*` – what annotations show and how they are colored
 
+## Diff and merge from the command line
+
+Like `idea diff` and `idea merge`, Changeline can be Git's difftool and mergetool through a `vscode://` link:
+
+```bash
+git config --global difftool.changeline.cmd 'code --open-url "vscode://marlonlange.changeline/diff?left=$LOCAL&right=$REMOTE"'
+```
+
+```bash
+git config --global mergetool.changeline.cmd 'code --open-url "vscode://marlonlange.changeline/merge?base=$BASE&local=$LOCAL&remote=$REMOTE&output=$MERGED"'
+```
+
+```bash
+git config --global mergetool.changeline.trustExitCode false
+```
+
+`code --open-url` returns right away, so Git asks after the merge whether it was successful; answer once the merge window is applied.
+
 ## How partial commits work
 
 Changelist mode never touches your real index when committing. Changeline builds the commit in a temporary index (`GIT_INDEX_FILE`) from HEAD plus the included files; for files with excluded chunks it writes a blob containing only the included chunks. Afterwards the index entries of the committed paths are synchronized with the new HEAD, so the rest of your staged work stays as it was.

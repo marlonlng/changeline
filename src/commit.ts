@@ -311,7 +311,7 @@ export class CommitController implements vscode.Disposable {
 			if (!(await this.checkFiles([...filesByRepo.values()].flat()))) {
 				return false;
 			}
-			const after = req.options.checksAfterCommit && (req.options.runTests || req.options.analyzeCode);
+			const after = req.options.checksAfterCommit && !req.push && (req.options.runTests || req.options.analyzeCode);
 			if (!(await this.runChecks([...filesByRepo.values()].flat(), after ? { ...req.options, runTests: false, analyzeCode: false } : req.options))) {
 				return false;
 			}

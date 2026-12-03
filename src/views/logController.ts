@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { commitFileTarget, openDiff, revisionTarget } from '../diff';
 import type { LogQuery, Repository } from '../git/repository';
 import { services } from '../services';
+import type { LineChange } from '../shared/lineChanges';
 import type { CommitInfo, FileChange } from '../shared/types';
 import { isBinary } from '../shared/diff';
 import { mergeByDate } from '../shared/logMerge';
@@ -18,6 +19,8 @@ export interface LogFilters {
 	until?: string;
 	dateLabel?: string;
 	paths?: string[];
+	/** Repositories shown when the log shows all repositories (JetBrains' roots in the Paths filter). */
+	roots?: string[];
 	text?: string;
 	regex?: boolean;
 	matchCase?: boolean;
@@ -34,6 +37,7 @@ export interface LogScope {
 }
 
 const FAVORITES_KEY = 'changeline.favoriteBranches';
+const RECENT_SEARCHES_KEY = 'changeline.log.recentSearches';
 
 export function favoriteBranches(repo: Repository): string[] {
 	const all = services().context.workspaceState.get<Record<string, string[]>>(FAVORITES_KEY, {});
@@ -73,6 +77,8 @@ export class LogController implements vscode.Disposable {
 	private readonly checkCache = new Map<string, { state: string; url?: string; at: number }>();
 	private selectionCommits: CommitInfo[] = [];
 	repoRoot?: string;
+	/** The filters of the last load, for a new log tab opened with + (JetBrains copies the current filters). */
+	currentFilters?: LogFilters;
 	private focusRoot?: string;
 	private resolveReady!: () => void;
 	readonly ready = new Promise<void>((r) => (this.resolveReady = r));
@@ -204,6 +210,27 @@ export class LogController implements vscode.Disposable {
 	 * The filtered log from the log index (text, user and date filters, with or without branches): the same commits as
 	 * git log, with the graph of the matching commits. Undefined when the index is not ready or cannot answer.
 	 */
+	/**
+	 * History for Selection: the change of the selected lines in a commit (the hunk of `git log -L` for that commit), so
+	 * the diff opens at it like JetBrains shows how the selection changed.
+	 */
+	private async selectionChange(repo: Repository, hash: string): Promise<LineChange | undefined> {
+		const range = this.scope.lineRange;
+		if (!range || !this.scope.path) {
+			return undefined;
+		}
+		const out = await repo.run(['log', '-1', '--format=', `-L${range.start},${range.end}:${this.scope.path}`, hash]).catch(() => undefined);
+		const m = out && /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/m.exec(out.stdout);
+		if (!m) {
+			return undefined;
+		}
+		const oldStart = Number(m[1]);
+		const oldCount = m[2] === undefined ? 1 : Number(m[2]);
+		const newStart = Number(m[3]);
+		const newCount = m[4] === undefined ? 1 : Number(m[4]);
+		return { originalStartLineNumber: oldStart, originalEndLineNumber: oldStart + Math.max(0, oldCount - 1), modifiedStartLineNumber: newStart, modifiedEndLineNumber: newCount ? newStart + newCount - 1 : 0 };
+	}
+
 	private async fromIndex(repo: Repository, q: LogQuery, filters: LogFilters): Promise<{ commits: CommitInfo[]; hasMore: boolean; filteredGraph: true } | undefined> {
 		if (!(q.text || q.authors?.length || q.since || q.until) || q.paths?.length || q.follow || q.lineRange || q.firstParent || q.order === 'topo' || this.scope.kind === 'history') {
 			return undefined;
@@ -298,8 +325,19 @@ export class LogController implements vscode.Disposable {
 					},
 					issueRules: await issueRules(repo),
 					signatures: config('log.showSignatures', true),
-					checks: config('log.showChecks', true) && !!repo && !!(await import('../hosting/detect')).detectHosting(await repo.getRemotes(), config<string[]>('github.enterpriseHosts', []), config<string[]>('gitlab.hosts', [])),
+					recentSearches: services().context.globalState.get<string[]>(RECENT_SEARCHES_KEY, []),
+					checks: config('log.showChecks', true) && !!repo && !!(await import('../hosting/detect')).detectHosting(await repo.getRemotes(), (await import('../hosting/service')).knownHosts().github, (await import('../hosting/service')).knownHosts().gitlab),
 				};
+			},
+			rememberSearch: async (p: { text: string }) => {
+				const state = services().context.globalState;
+				const list = [p.text, ...state.get<string[]>(RECENT_SEARCHES_KEY, []).filter((x) => x !== p.text && !p.text.startsWith(x))].slice(0, 10);
+				await state.update(RECENT_SEARCHES_KEY, list);
+				return list;
+			},
+			clearSearches: async () => {
+				await services().context.globalState.update(RECENT_SEARCHES_KEY, []);
+				return [];
 			},
 			refs: async () => {
 				const repo = this.repo;
@@ -314,8 +352,9 @@ export class LogController implements vscode.Disposable {
 				return repo ? this.refsPayload(repo) : { refs: [] };
 			},
 			load: async (p: { filters: LogFilters; skip: number; limit: number; order?: 'date' | 'topo'; firstParent?: boolean; noMerges?: boolean; skipByRoot?: Record<string, number> }) => {
+				this.currentFilters = p.filters;
 				if (this.allRepos) {
-					const repos = services().repos.repositories;
+					const repos = services().repos.repositories.filter((r) => !p.filters.roots?.length || p.filters.roots.includes(r.root));
 					const lists = await Promise.all(
 						repos.map(async (r) => (await r.log(this.query(p.filters, p.skipByRoot?.[r.root] ?? 0, p.limit, p.order, p)).catch(() => [])).map((c) => ({ ...c, root: r.root }))),
 					);
@@ -455,6 +494,16 @@ export class LogController implements vscode.Disposable {
 			pickUsers: async (p: { current?: string[]; authors: string[] }) => this.pickUsers(p.current ?? [], p.authors),
 			pickDate: async () => this.pickDate(),
 			pickPaths: async (p: { current?: string[] }) => this.pickPaths(p.current ?? []),
+			pickRoots: async (p: { current?: string[] }) => {
+				const picks = await vscode.window.showQuickPick(
+					services().repos.repositories.map((r) => ({ label: r.name, description: r.root, picked: !p.current?.length || p.current.includes(r.root), root: r.root })),
+					{ canPickMany: true, title: vscode.l10n.t('Roots'), placeHolder: vscode.l10n.t('Repositories shown in the log') },
+				);
+				if (!picks?.length) {
+					return undefined;
+				}
+				return picks.length === services().repos.repositories.length ? [] : picks.map((x) => x.root);
+			},
 			openDiff: async (p: { hashes: string[]; path: string; files: FileChange[]; parentIndex?: number; root?: string }) => {
 				const repo = this.repoFor(p.root);
 				if (!repo) {
@@ -479,7 +528,7 @@ export class LogController implements vscode.Disposable {
 				return out.stdout.split('\n').filter((l) => l.startsWith('+ ')).map((l) => l.slice(2).trim());
 			},
 			openUrl: (p: { url: string }) => {
-				if (/^https?:\/\//i.test(p.url)) {
+				if (/^https?:\/\//i.test(p.url) || /^mailto:[^\s/]+@[^\s/]+$/i.test(p.url)) {
 					void vscode.env.openExternal(vscode.Uri.parse(p.url));
 				}
 			},
@@ -499,16 +548,17 @@ export class LogController implements vscode.Disposable {
 				const text = (b: Buffer | undefined) => (b && !binary ? b.toString('utf8') : null);
 				return { path: p.path, left: text(left), right: text(right), leftTitle: base ? shortHash(base) : vscode.l10n.t('Empty'), rightTitle: shortHash(newest.hash), binary };
 			},
-			openCommitDiffForPath: async (p: { hash: string }) => {
+			openCommitDiffForPath: async (p: { hash: string; path?: string }) => {
 				const repo = this.repo;
-				if (!repo || !this.scope.path) {
+				const path = p.path ?? this.scope.path;
+				if (!repo || !path) {
 					return;
 				}
 				const commit = await repo.getCommit(p.hash);
 				const files = await repo.getCommitFiles(commit.hash, commit.parents);
-				const file = files.find((f) => f.path === this.scope.path || f.origPath === this.scope.path) ?? files[0];
+				const file = files.find((f) => f.path === path || f.origPath === path) ?? files.find((f) => f.path === this.scope.path || f.origPath === this.scope.path) ?? files[0];
 				if (file) {
-					await openDiff({ targets: [commitFileTarget(repo, commit, file)], index: 0 });
+					await openDiff({ targets: [commitFileTarget(repo, commit, file)], index: 0, focus: this.scope.lineRange ? await this.selectionChange(repo, commit.hash) : undefined });
 				}
 			},
 			openFile: async (p: { hash?: string; path: string }) => {

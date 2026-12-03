@@ -3,7 +3,7 @@ import { render } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { overlayFits, OVERLAY_PADDING } from '../../src/shared/dialogs';
 import type { DialogField, DialogSpec, DialogValues } from '../../src/shared/types';
-import { Checkbox, Icon } from './components';
+import { Checkbox, Icon, IconButton } from './components';
 import { t } from './l10n';
 import { call, on, send } from './rpc';
 
@@ -41,6 +41,7 @@ export function DialogForm({ spec, active, validate, submit: send }: DialogFormP
 	const [values, setValues] = useState<DialogValues>(defaults(spec));
 	const [errors, setErrors] = useState<Record<string, string>>({});
 	const [busy, setBusy] = useState(false);
+	const [collapsed, setCollapsed] = useState<Record<string, string[]>>({});
 	const root = useRef<HTMLDivElement | null>(null);
 	const firstInput = useRef<HTMLElement | null>(null);
 
@@ -104,7 +105,11 @@ export function DialogForm({ spec, active, validate, submit: send }: DialogFormP
 	};
 
 	const onKeyDown = (e: KeyboardEvent) => {
-		if (e.key === 'Escape') {
+		const shortcut = (spec.extraButtons ?? []).find((b) => b.key && matchesKey(b.key, e));
+		if (shortcut) {
+			e.preventDefault();
+			void submit(shortcut.id);
+		} else if (e.key === 'Escape') {
 			e.preventDefault();
 			void submit('cancel');
 		} else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || !(e.target instanceof HTMLTextAreaElement))) {
@@ -175,6 +180,10 @@ export function DialogForm({ spec, active, validate, submit: send }: DialogFormP
 						case 'checklist': {
 							const sel = new Set(values[f.id] as string[]);
 							const all = (f.options ?? []).map((o) => o.value);
+							const groups = [...new Set((f.options ?? []).filter((o) => o.group !== undefined).map((o) => o.group!))];
+							const closed = new Set(collapsed[f.id] ?? []);
+							const toggleGroup = (g: string) => setCollapsed({ ...collapsed, [f.id]: closed.has(g) ? [...closed].filter((x) => x !== g) : [...closed, g] });
+							const summary = checklistSummary(f, sel);
 							return (
 								<div class="field">
 									{f.label && (
@@ -185,6 +194,12 @@ export function DialogForm({ spec, active, validate, submit: send }: DialogFormP
 												onChange={(v) => set(f.id, v ? all : [])}
 												label={f.label}
 											/>
+											{groups.length > 0 && (
+												<span class="checklist-tools">
+													<IconButton icon="expand-all" title={t('Expand All')} onClick={() => setCollapsed({ ...collapsed, [f.id]: [] })} />
+													<IconButton icon="collapse-all" title={t('Collapse All')} onClick={() => setCollapsed({ ...collapsed, [f.id]: groups })} />
+												</span>
+											)}
 										</div>
 									)}
 									<div class="checklist">
@@ -192,6 +207,7 @@ export function DialogForm({ spec, active, validate, submit: send }: DialogFormP
 											<>
 												{o.group !== undefined && o.group !== list[i - 1]?.group && (
 													<div class="jg-row checklist-group">
+														<IconButton icon={closed.has(o.group) ? 'chevron-right' : 'chevron-down'} className="twistie" title={closed.has(o.group) ? t('Expand') : t('Collapse')} onClick={() => toggleGroup(o.group!)} />
 														<Checkbox
 															checked={list.filter((x) => x.group === o.group).every((x) => sel.has(x.value))}
 															indeterminate={list.some((x) => x.group === o.group && sel.has(x.value)) && !list.filter((x) => x.group === o.group).every((x) => sel.has(x.value))}
@@ -214,6 +230,7 @@ export function DialogForm({ spec, active, validate, submit: send }: DialogFormP
 														/>
 													</div>
 												)}
+											{!(o.group !== undefined && closed.has(o.group)) && (
 											<div class={`jg-row${o.group !== undefined ? ' in-group' : ''}`}>
 												<Checkbox
 													checked={sel.has(o.value)}
@@ -233,9 +250,11 @@ export function DialogForm({ spec, active, validate, submit: send }: DialogFormP
 													}
 												/>
 											</div>
+											)}
 											</>
 										))}
 									</div>
+									{summary && <div class="checklist-summary jg-muted">{summary}</div>}
 									{err && <div class="error">{err}</div>}
 								</div>
 							);
@@ -301,6 +320,52 @@ export function DialogForm({ spec, active, validate, submit: send }: DialogFormP
 			</div>
 		</div>
 	);
+}
+
+const STATUS_ORDER = ['M', 'A', 'D', 'R', 'C', '?', 'U'];
+
+function statusWords(kind: string, n: number): string {
+	switch (kind) {
+		case 'A':
+			return t('{0} added', n);
+		case 'D':
+			return t('{0} deleted', n);
+		case 'R':
+			return t('{0} renamed', n);
+		case 'C':
+			return t('{0} copied', n);
+		case '?':
+			return t('{0} unversioned', n);
+		case 'U':
+			return t('{0} conflicted', n);
+		default:
+			return t('{0} modified', n);
+	}
+}
+
+/** JetBrains' summary below a changes tree: how many files are checked, by kind of change. */
+function checklistSummary(f: DialogField, sel: Set<string>): string | undefined {
+	const options = f.options ?? [];
+	if (!options.some((o) => o.status)) {
+		return undefined;
+	}
+	const counts = new Map<string, number>();
+	for (const o of options) {
+		if (sel.has(o.value) && o.status) {
+			const kind = STATUS_ORDER.includes(o.status) ? o.status : 'M';
+			counts.set(kind, (counts.get(kind) ?? 0) + 1);
+		}
+	}
+	const parts = STATUS_ORDER.filter((k) => counts.has(k)).map((k) => statusWords(k, counts.get(k)!));
+	return t('{0} of {1} files selected', sel.size, options.length) + (parts.length ? `: ${parts.join(', ')}` : '');
+}
+
+/** Whether a key event matches a shortcut such as Ctrl+F5 (Ctrl also matches Cmd). */
+function matchesKey(shortcut: string, e: KeyboardEvent): boolean {
+	const parts = shortcut.split('+');
+	const key = parts.pop()!;
+	const mods = new Set(parts.map((x) => x.toLowerCase()));
+	return e.key.toLowerCase() === key.toLowerCase() && (e.ctrlKey || e.metaKey) === mods.has('ctrl') && e.altKey === mods.has('alt') && e.shiftKey === mods.has('shift');
 }
 
 function visible(f: DialogField, v: DialogValues): boolean {

@@ -7,6 +7,15 @@ export interface PrUser {
 	avatarUrl?: string;
 }
 
+export interface PrQuery {
+	text?: string;
+	author?: string;
+	label?: string;
+	assignee?: string;
+	reviewer?: string;
+	sort?: 'updated' | 'leastUpdated' | 'newest' | 'oldest' | 'comments' | 'leastComments';
+}
+
 export interface PullRequest {
 	number: number;
 	title: string;
@@ -135,6 +144,8 @@ export interface HostingProvider {
 	/** CI status of a commit (GitHub checks and statuses, GitLab pipelines), shown in the commit details of the log. */
 	commitChecks(sha: string): Promise<{ state: 'success' | 'failure' | 'pending' | 'none'; total?: number; url?: string }>;
 	list(state: PrState | 'all', page?: number): Promise<PullRequest[]>;
+	/** The list filtered and sorted by the server (JetBrains' search and filters of the pull request list). */
+	search?(state: PrState | 'all', query: PrQuery, page?: number): Promise<PullRequest[]>;
 	details(n: number): Promise<PrDetails>;
 	create(params: CreatePrParams): Promise<PullRequest>;
 	merge(n: number, method: 'merge' | 'squash' | 'rebase', commitTitle?: string): Promise<void>;
