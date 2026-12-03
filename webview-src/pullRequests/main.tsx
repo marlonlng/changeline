@@ -390,6 +390,7 @@ function App() {
 		{ label: t('Clear Filters'), icon: 'clear-all', onClick: () => setListFilter({}) },
 	];
 	const prefix = init.hosting.kind === 'gitlab' ? '!' : '#';
+	const reviewing = !!details && !!me && details.author.login !== me && (details.pending > 0 || details.reviewers.some((r) => r.user.login === me && r.state === 'pending'));
 	const reviewComments = (path: string) => (details?.timeline ?? []).filter((entry) => entry.kind === 'reviewComment' && entry.path === path).length;
 
 	return (
@@ -566,7 +567,29 @@ function App() {
 									<button class="jg-btn" onClick={() => call('open', { url: details.url })}>
 										<Icon name="link-external" /> {t('Open in Browser')}
 									</button>
-									{details.state === 'open' && details.canMerge !== false && (
+									{details.state === 'open' && reviewing && (
+										<>
+											<button class="jg-btn primary review-approve" disabled={busy} onClick={() => act(details.pending > 0 ? 'submitReview' : 'review', { number: details.number, verdict: 'approve', body: '', deleteWorktree })}>
+												<Icon name="pass" /> {t('Approve')}
+											</button>
+											<button class="jg-btn review-request-changes" disabled={busy} onClick={() => { setTab('overview'); setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer > textarea')?.focus(), 50); }}>
+												<Icon name="error" /> {t('Request Changes...')}
+											</button>
+											{details.canMerge !== false && (
+												<button
+													class="jg-btn review-more"
+													disabled={busy}
+													onClick={(e) => {
+														const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+														setMenu({ x: r.left, y: r.bottom + 2 });
+													}}
+												>
+													{t('More')} <Icon name="chevron-down" />
+												</button>
+											)}
+										</>
+									)}
+									{details.state === 'open' && !reviewing && details.canMerge !== false && (
 										<span class="jg-split-btn">
 											<button class="jg-btn primary" disabled={busy || details.draft} title={details.mergeable === false ? t('Not mergeable (conflicts?)') : undefined} onClick={() => act('merge', { number: details.number, method: 'merge' })}>
 												<Icon name="git-merge" /> {t('Merge')}
@@ -1031,6 +1054,7 @@ function App() {
 					y={menu.y}
 					onClose={() => setMenu(null)}
 					items={[
+						...(reviewing ? [{ heading: t('Merge Review') }] : []),
 						{ label: t('Create a Merge Commit'), icon: 'git-merge', onClick: () => act('merge', { number: details.number, method: 'merge' }) },
 						{ label: t('Squash and Merge'), icon: 'fold', onClick: () => act('merge', { number: details.number, method: 'squash' }) },
 						{ label: t('Rebase and Merge'), icon: 'git-pull-request', onClick: () => act('merge', { number: details.number, method: 'rebase' }) },

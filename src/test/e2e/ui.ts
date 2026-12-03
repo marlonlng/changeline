@@ -2526,7 +2526,7 @@ test('request details (GitLab API mock): Merge and Close need the rights, Restor
 		iid, title: `Request ${iid}`, state, author: { username: 'lea' }, created_at: '2026-11-19T09:00:00Z', updated_at: '2026-11-21T09:00:00Z', web_url: `http://x/${iid}`,
 		source_branch: branch, target_branch: 'main', sha: 'abc', labels: [], description: 'Details', diff_refs: { base_sha: 'b', start_sha: 'b', head_sha: 'abc' }, reviewers: [], merge_status: 'can_be_merged', ...extra,
 	});
-	const all = [mr(21, 'opened', 'feature/21', { user: { can_merge: false } }), mr(22, 'merged', 'old-branch', { user: { can_merge: true } })];
+	const all = [mr(21, 'opened', 'feature/21', { user: { can_merge: false } }), mr(22, 'merged', 'old-branch', { user: { can_merge: true } }), mr(23, 'opened', 'feature/23', { user: { can_merge: true }, reviewers: [{ username: 'marlon' }] })];
 	const posted: { path: string; body: any }[] = [];
 	const server = http.createServer((req, res) => {
 		let raw = '';
@@ -2598,6 +2598,15 @@ test('request details (GitLab API mock): Merge and Close need the rights, Restor
 		await v.eval(`document.querySelector('.composer .mentions .jg-row').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))`);
 		await v.waitFor(`document.querySelector('.composer textarea')?.value === 'Ping @anna '`, 'the login inserted');
 		await v.type('.composer textarea', '');
+
+		await v.clickText('.pr-item', 'Request 23');
+		await v.waitFor(`document.querySelector('.pr-header .title')?.textContent === 'Request 23' && !!document.querySelector('.pr-header .review-approve') && !!document.querySelector('.pr-header .review-request-changes')`, 'a requested reviewer gets the review actions first');
+		assert.equal(await v.count('.pr-header .jg-split-btn'), 0, 'merging moves under More while reviewing');
+		await v.click('.pr-header .review-more');
+		await v.waitFor(`[...document.querySelectorAll('.jg-menu .heading, .jg-menu .item')].map((e) => e.textContent.trim()).join('|').startsWith('Merge Review|Create a Merge Commit|Squash and Merge')`, 'More › Merge Review with the merge methods', 10000, `[...document.querySelectorAll('.jg-menu *')].map((e) => e.className + ':' + e.textContent.trim()).join('|')`);
+		await v.key('Escape');
+		await v.click('.pr-header .review-approve');
+		await waitFor(() => posted.find((x) => x.path === '/merge_requests/23/approve'), 'Approve from the review actions');
 
 		await v.select('.jg-toolbar select', 'merged');
 		await v.waitFor(`[...document.querySelectorAll('.pr-item')].some((e) => e.textContent.includes('Request 22'))`, 'merged requests');
