@@ -5647,6 +5647,34 @@ test('parity: Add asks to force-add ignored files (Cancel skips only them), from
 	}
 });
 
+test('parity: Ctrl+D in the Explorer compares the selected file with a chosen one', async () => {
+	const repo = mainRepo();
+	const a = repo.absolutePath('ctrl-d-a.txt');
+	const b = repo.absolutePath('ctrl-d-b.txt');
+	fs.writeFileSync(a, 'one\n');
+	fs.writeFileSync(b, 'two\n');
+	const w = vscode.window as any;
+	const open = w.showOpenDialog;
+	w.showOpenDialog = async () => [vscode.Uri.file(b)];
+	try {
+		const bindings = vscode.extensions.getExtension(EXTENSION_ID)!.packageJSON.contributes.keybindings as { command: string; key: string; when: string; args?: { explorerSelection?: boolean } }[];
+		assert.ok(bindings.some((k) => k.command === 'changeline.compareFiles' && k.key === 'ctrl+d' && /filesExplorerFocus/.test(k.when) && k.args?.explorerSelection), 'Ctrl+D in the Explorer');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await vscode.window.showTextDocument(vscode.Uri.file(a));
+		await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(a));
+		await vscode.commands.executeCommand('workbench.files.action.focusFilesExplorer');
+		await vscode.commands.executeCommand('changeline.compareFiles', { explorerSelection: true });
+		const panel = await waitFor(() => api._test.diffPanel(), 'diff of the file selected in the Explorer and the chosen one');
+		assert.ok(panel, 'diff opened');
+	} finally {
+		w.showOpenDialog = open;
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		fs.rmSync(a, { force: true });
+		fs.rmSync(b, { force: true });
+		await repo.refresh();
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

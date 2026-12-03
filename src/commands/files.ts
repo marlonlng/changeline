@@ -157,7 +157,12 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 		await vscode.commands.executeCommand('changeline.compareFiles', arg, [arg]);
 	});
 	ctx.register('changeline.compareFiles', async (arg?: unknown, args?: unknown[]) => {
-		const uris = (Array.isArray(args) && args.length ? args : [arg]).map(uriOf).filter((u): u is vscode.Uri => !!u && u.scheme === 'file');
+		const fromExplorer = !!arg && typeof arg === 'object' && (arg as { explorerSelection?: unknown }).explorerSelection === true;
+		const uris = (fromExplorer ? await explorerSelection() : (Array.isArray(args) && args.length ? args : [arg]).map(uriOf)).filter((u): u is vscode.Uri => !!u && u.scheme === 'file');
+		if (fromExplorer && uris.length === 2 && uris.every((u) => fs.statSync(u.fsPath).isDirectory())) {
+			await vscode.commands.executeCommand('changeline.compareDirectories', uris[0], uris);
+			return;
+		}
 		if (uris.length === 1) {
 			const picked = await vscode.window.showOpenDialog({ title: vscode.l10n.t('Compare {0} With', basename(uris[0].fsPath)), defaultUri: vscode.Uri.file(path.dirname(uris[0].fsPath)), canSelectMany: false });
 			if (picked?.[0]) {

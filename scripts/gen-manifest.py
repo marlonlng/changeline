@@ -648,6 +648,7 @@ keybindings = [
     O(command='changeline.changes.stage', key='ctrl+alt+a', mac='cmd+alt+a', when='focusedView == changeline.changes && changeline.stagingArea'),
     O(command='changeline.addFile', key='ctrl+alt+a', mac='cmd+alt+a', when=f'{JB} && editorTextFocus && resourceScheme == file'),
     O(command='changeline.addFile', key='ctrl+alt+a', mac='cmd+alt+a', when=f'{JB} && filesExplorerFocus && !inputFocus', args=O(explorerSelection=True)),
+    O(command='changeline.compareFiles', key='ctrl+d', mac='cmd+d', when=f'{JB} && filesExplorerFocus && !inputFocus', args=O(explorerSelection=True)),
     O(command='changeline.shelf.unshelve', key='ctrl+shift+u', mac='cmd+shift+u', when='focusedView == changeline.shelf'),
     O(command='changeline.shelf.unshelveSilently', key='ctrl+alt+u', mac='cmd+alt+u', when='focusedView == changeline.shelf'),
     O(command='editor.action.nextCommentThreadAction', key='ctrl+alt+down', mac='cmd+alt+down', when=f'{JB} && editorTextFocus && changeline.reviewModeOn'),
