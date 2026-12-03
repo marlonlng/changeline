@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import type { Repository } from '../git/repository';
 import { services } from '../services';
 import { config } from '../util';
-import { detectHosting, githubApiUrl, HostingTarget } from './detect';
+import { detectHosting, detectHostingTargets, githubApiUrl, HostingTarget } from './detect';
 import { GitHubProvider } from './github';
 import { GitLabProvider } from './gitlab';
 import type { Fetcher, HostingProvider } from './types';
@@ -80,12 +80,17 @@ export async function accountToken(kind: string, host: string, interactive = fal
 
 /**
  * The token for sharing a project: with several accounts on the server the user chooses the account (the default one
- * first), like the account field of JetBrains' Share Project dialog; otherwise the token of the server.
+ * first), like the account field of JetBrains' Share Project dialog; otherwise `fallback`, or the token of the server.
  */
-async function chooseAccountToken(target: HostingTarget): Promise<string | undefined> {
+export async function chooseAccountToken(target: HostingTarget, fallback?: () => Promise<string>): Promise<string | undefined> {
 	const list = accounts().filter((a) => a.kind === target.kind && a.host === target.host);
 	if (list.length < 2) {
-		return hostingToken(target).catch(() => undefined);
+		return (fallback ? fallback() : hostingToken(target)).catch((e) => {
+			if (fallback && !(e instanceof vscode.CancellationError)) {
+				throw e;
+			}
+			return undefined;
+		});
 	}
 	const preferred = defaultAccount(target.kind, target.host);
 	const pick = await vscode.window.showQuickPick(
@@ -239,17 +244,25 @@ export async function hostingFor(repo: Repository, interactive = true): Promise<
 		cache.set(repo.root, null);
 		return undefined;
 	}
-	const token = tokenGetter(target, interactive);
-	let provider: HostingProvider;
-	if (target.kind === 'github') {
-		const [owner, ...rest] = target.path.split('/');
-		provider = new GitHubProvider(target.apiUrl, target.webUrl, owner, rest.join('/'), token, fetcher);
-	} else {
-		provider = new GitLabProvider(target.apiUrl, target.webUrl, target.path, token, fetcher);
-	}
-	const hosting = { provider, target };
+	const hosting = { provider: providerFor(target, interactive), target };
 	cache.set(repo.root, hosting);
 	return hosting;
+}
+
+/** The client for the repository of a remote on GitHub or GitLab. */
+export function providerFor(target: HostingTarget, interactive = true): HostingProvider {
+	const token = tokenGetter(target, interactive);
+	if (target.kind === 'github') {
+		const [owner, ...rest] = target.path.split('/');
+		return new GitHubProvider(target.apiUrl, target.webUrl, owner, rest.join('/'), token, fetcher);
+	}
+	return new GitLabProvider(target.apiUrl, target.webUrl, target.path, token, fetcher);
+}
+
+/** All remotes of a repository on GitHub or GitLab ("upstream" and "origin" first). */
+export async function hostingTargets(repo: Repository): Promise<HostingTarget[]> {
+	const hosts = knownHosts();
+	return detectHostingTargets(await repo.getRemotes(), hosts.github, hosts.gitlab);
 }
 
 export function forgetHosting(repo?: Repository): void {

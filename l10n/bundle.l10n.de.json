@@ -199,7 +199,6 @@
 	"Clipboard": "Zwischenablage",
 	"Sync Fork": "Fork synchronisieren",
 	"URL of the original (upstream) repository; it is added as remote \"upstream\"": "URL des ursprünglichen Repositorys (Upstream); es wird als Remote „upstream“ hinzugefügt",
-	"Fetching upstream...": "Upstream wird gefetcht…",
 	"Cannot find the default branch of {0}.": "Der Standard-Branch von {0} wurde nicht gefunden.",
 	"Synced {0} with {1}": "{0} mit {1} synchronisiert",
 	"{0} is up to date with {1}. Push it to your fork?": "{0} ist auf dem Stand von {1}. In Ihren Fork pushen?",
@@ -1624,5 +1623,14 @@
 	"Show '{0}' in Git Log": "'{0}' im Git Log zeigen",
 	"Branch Actions": "Branch-Aktionen",
 	"Delete the worktree": "Worktree löschen",
-	"Deletes {0} and closes this window after the review is sent": "Löscht {0} und schließt dieses Fenster, nachdem das Review gesendet ist"
+	"Deletes {0} and closes this window after the review is sent": "Löscht {0} und schließt dieses Fenster, nachdem das Review gesendet ist",
+	"The remote \"upstream\" points to {0}, not to {1}, the repository this one is a fork of. Change its URL or remove it, then sync again.": "Das Remote \"upstream\" zeigt auf {0}, nicht auf {1}, das Repository, von dem dieses ein Fork ist. Ändern Sie seine URL oder entfernen Sie es und synchronisieren Sie erneut.",
+	"Log In to GitHub": "Bei GitHub anmelden",
+	"No GitHub account is set up yet": "Es ist noch kein GitHub-Konto eingerichtet",
+	"New GitHub Workflow File": "Neue GitHub-Workflow-Datei",
+	"New GitHub Action File": "Neue GitHub-Action-Datei",
+	"File name": "Dateiname",
+	"Enter a file name": "Geben Sie einen Dateinamen ein",
+	"The name must not contain a path": "Der Name darf keinen Pfad enthalten",
+	"{0} already exists.": "{0} existiert bereits."
 }

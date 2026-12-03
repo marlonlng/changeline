@@ -62,15 +62,22 @@ async function logInWithToken(): Promise<void> {
 	if (!host) {
 		return;
 	}
-	const token = await askToken(choice.service, host);
+	await logInWithTokenFor(choice.service, host);
+}
+
+/** JetBrains' Log In with Token for a server: the token box with Generate, then the account the token belongs to. */
+export async function logInWithTokenFor(service: 'github' | 'gitlab', host: string): Promise<Account | undefined> {
+	const token = await askToken(service, host);
 	if (!token?.trim()) {
-		return;
+		return undefined;
 	}
 	try {
-		const account = await addAccount(choice.service, host, token.trim());
+		const account = await addAccount(service, host, token.trim());
 		void vscode.window.showInformationMessage(vscode.l10n.t('Logged in to {0} as {1}.', host, account.login));
+		return account;
 	} catch (e) {
 		await showError(e, vscode.l10n.t('Log in failed'));
+		return undefined;
 	}
 }
 

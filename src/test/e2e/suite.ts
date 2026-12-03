@@ -3575,6 +3575,259 @@ test('Create Pull Request: another head branch, reviewers and assignees picked f
 	}
 });
 
+/** A hosting server on 127.0.0.1: Git over HTTP (with push) for the bare repositories below `root`, `api` for every other path (undefined answers 404). */
+async function hostingServer(root: string, api: (method: string, url: URL, body: any) => unknown): Promise<{ port: number; close: () => void }> {
+	const http = await import('http');
+	const cp = await import('child_process');
+	const server = http.createServer((req, res) => {
+		const url = new URL(req.url!, 'http://x');
+		const chunks: Buffer[] = [];
+		req.on('data', (d: Buffer) => chunks.push(d));
+		req.on('end', () => {
+			const raw = Buffer.concat(chunks);
+			if (/\.git(\/|$)/.test(url.pathname)) {
+				const env = { ...process.env, GIT_PROJECT_ROOT: root, GIT_HTTP_EXPORT_ALL: '1', REMOTE_USER: 'e2e', REQUEST_METHOD: req.method, PATH_INFO: url.pathname, QUERY_STRING: url.search.slice(1), CONTENT_TYPE: req.headers['content-type'] ?? '', CONTENT_LENGTH: String(raw.length), HTTP_CONTENT_ENCODING: (req.headers['content-encoding'] as string) ?? '', GIT_PROTOCOL: (req.headers['git-protocol'] as string) ?? '' };
+				const child = cp.spawn('git', ['http-backend'], { env });
+				child.stdin.end(raw);
+				const out: Buffer[] = [];
+				child.stdout.on('data', (d: Buffer) => out.push(d));
+				child.on('close', () => {
+					const buf = Buffer.concat(out);
+					const sep = buf.indexOf('\r\n\r\n');
+					const headers: Record<string, string> = {};
+					let status = 200;
+					for (const line of buf.subarray(0, sep).toString().split('\r\n')) {
+						const i = line.indexOf(':');
+						if (line.slice(0, i).toLowerCase() === 'status') {
+							status = parseInt(line.slice(i + 1), 10);
+						} else if (i > 0) {
+							headers[line.slice(0, i)] = line.slice(i + 1).trim();
+						}
+					}
+					res.writeHead(status, headers);
+					res.end(buf.subarray(sep + 4));
+				});
+				return;
+			}
+			let body: any;
+			try {
+				body = raw.length ? JSON.parse(raw.toString()) : undefined;
+			} catch {
+				body = undefined;
+			}
+			const answer = api(req.method!, url, body);
+			res.writeHead(answer === undefined ? 404 : 200, { 'Content-Type': 'application/json' });
+			res.end(JSON.stringify(answer ?? { message: '404 Not Found' }));
+		});
+	});
+	await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+	return { port: (server.address() as { port: number }).port, close: () => server.close() };
+}
+
+test('Sync Fork: refuses another upstream, reuses the remote of the original, rebases onto the default branch of the API (GitHub API mock)', async () => {
+	const cp = await import('child_process');
+	const os = await import('os');
+	const s = api._test.services();
+	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-sync-')));
+	const parent = path.join(root, 'parent.git');
+	const work = path.join(root, 'work');
+	const seed = path.join(root, 'seed');
+	const g = (cwd: string, ...a: string[]) => cp.execFileSync('git', ['-c', 'user.name=E2E', '-c', 'user.email=e2e@example.com', ...a], { cwd, stdio: 'pipe' }).toString().trim();
+	fs.mkdirSync(work);
+	g(root, 'init', '-q', '--bare', parent);
+	g(work, 'init', '-q', '-b', 'feature');
+	fs.writeFileSync(path.join(work, 'a.txt'), 'a\n');
+	g(work, 'add', '.');
+	g(work, 'commit', '-qm', 'base');
+	g(work, 'push', '-q', parent, 'feature:refs/heads/develop', 'feature:refs/heads/main');
+	g(root, 'clone', '-q', '-b', 'develop', parent, seed);
+	fs.writeFileSync(path.join(seed, 'p.txt'), 'p\n');
+	g(seed, 'add', '.');
+	g(seed, 'commit', '-qm', 'parent work');
+	g(seed, 'push', '-q', 'origin', 'develop');
+	fs.writeFileSync(path.join(work, 'w.txt'), 'w\n');
+	g(work, 'add', '.');
+	g(work, 'commit', '-qm', 'fork work');
+	const server = await hostingServer(root, (method, url) =>
+		method === 'GET' && url.pathname === '/api/v3/repos/me/fork' ? { full_name: 'me/fork', parent: { full_name: 'acme/site', clone_url: parent, ssh_url: parent, default_branch: 'develop' } } : undefined,
+	);
+	g(work, 'remote', 'add', 'origin', `http://127.0.0.1:${server.port}/me/fork.git`);
+	g(work, 'remote', 'add', 'upstream', 'https://example.com/other/repo.git');
+	const w = vscode.window as any;
+	const showError = w.showErrorMessage;
+	const errors: string[] = [];
+	w.showErrorMessage = async (m: string) => void errors.push(m);
+	const restore = stubWindow({ info: () => undefined, warning: () => undefined });
+	try {
+		await setting('github.enterpriseHosts', ['127.0.0.1']);
+		await setting('update.method', 'merge');
+		await s.context.secrets.store('changeline.token.github.127.0.0.1', 'gh-token');
+		const repo = (await s.repos.openRepository(work))!;
+		api._test.hosting.forgetHosting();
+		await vscode.commands.executeCommand('changeline.github.syncFork', repo);
+		assert.match(errors[0] ?? '', /The remote "upstream" points to https:\/\/example\.com\/other\/repo\.git, not to acme\/site/, 'an upstream with another URL is an error');
+		assert.equal(g(work, 'log', '-1', '--format=%s'), 'fork work', 'nothing synced');
+		g(work, 'remote', 'remove', 'upstream');
+		g(work, 'remote', 'add', 'original', parent);
+		await vscode.commands.executeCommand('changeline.github.syncFork', repo);
+		assert.deepEqual((await repo.getRemotes()).map((r) => r.name).sort(), ['origin', 'original'], 'the remote that points to the original is reused');
+		assert.equal(g(work, 'log', '-2', '--format=%s'), 'fork work\nparent work', 'rebased onto develop, the default branch the API reports');
+		assert.equal(g(work, 'rev-list', '--merges', 'HEAD'), '', 'rebased although the update method is merge');
+	} finally {
+		restore();
+		w.showErrorMessage = showError;
+		server.close();
+		await setting('github.enterpriseHosts', undefined);
+		await setting('update.method', undefined);
+		await s.context.secrets.delete('changeline.token.github.127.0.0.1');
+		api._test.hosting.forgetHosting();
+		fs.rmSync(root, { recursive: true, force: true });
+		await s.repos.scan();
+	}
+});
+
+test('New GitHub Workflow and Action files in .github/workflows and .github/actions', async () => {
+	const dir = path.join(ws, '.github');
+	fs.mkdirSync(path.join(dir, 'workflows'), { recursive: true });
+	fs.mkdirSync(path.join(dir, 'actions'), { recursive: true });
+	const w = vscode.window as any;
+	const original = { input: w.showInputBox, error: w.showErrorMessage };
+	const errors: string[] = [];
+	let asked: any;
+	w.showInputBox = async (o: any) => ((asked = o), 'ci');
+	w.showErrorMessage = async (m: string) => void errors.push(m);
+	try {
+		const menus = vscode.extensions.getExtension(EXTENSION_ID)!.packageJSON.contributes.menus['explorer/context'] as { command: string; when: string }[];
+		assert.match(menus.find((m) => m.command === 'changeline.github.newWorkflow')?.when ?? '', /resourceFilename == workflows/);
+		assert.match(menus.find((m) => m.command === 'changeline.github.newAction')?.when ?? '', /resourceFilename == actions/);
+		await vscode.commands.executeCommand('changeline.github.newWorkflow', vscode.Uri.file(path.join(dir, 'workflows')));
+		assert.equal(asked.title, 'New GitHub Workflow File');
+		assert.equal(asked.validateInput('a/b'), 'The name must not contain a path');
+		assert.equal(asked.validateInput(''), 'Enter a file name');
+		assert.match(read('.github/workflows/ci.yml'), /^name: ci\n[\s\S]*\njobs:\n/);
+		assert.ok(vscode.window.activeTextEditor?.document.uri.fsPath.endsWith(path.join('workflows', 'ci.yml')), 'opened');
+		await vscode.commands.executeCommand('changeline.github.newWorkflow', vscode.Uri.file(path.join(dir, 'workflows')));
+		assert.deepEqual(errors, ['ci.yml already exists.']);
+		w.showInputBox = async (o: any) => ((asked = o), 'setup.yaml');
+		await vscode.commands.executeCommand('changeline.github.newAction', vscode.Uri.file(path.join(dir, 'actions')));
+		assert.equal(asked.title, 'New GitHub Action File');
+		assert.match(read('.github/actions/setup.yaml'), /^name: 'setup'\n[\s\S]*using: 'composite'/);
+	} finally {
+		w.showInputBox = original.input;
+		w.showErrorMessage = original.error;
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		fs.rmSync(dir, { recursive: true, force: true });
+		await mainRepo().refresh();
+	}
+});
+
+test('GitHub login choice without an account, account choice of Share Project, GitLab project pages and Share on GitLab account (network stubbed)', async () => {
+	const s = api._test.services();
+	const ctx = s.context;
+	const g = globalThis as any;
+	const realFetch = g.fetch;
+	const requests: { url: string; method: string; auth?: string; body?: any }[] = [];
+	g.fetch = async (url: string, init?: { method?: string; body?: string; headers?: Record<string, string> }) => {
+		const u = String(url);
+		const headers = init?.headers ?? {};
+		requests.push({ url: u, method: init?.method ?? 'GET', auth: headers.Authorization ?? headers['PRIVATE-TOKEN'], body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
+		const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
+		if (u === 'https://api.github.com/user') {
+			return json({ login: 'newbie' });
+		}
+		if (u.endsWith('/gists')) {
+			return json({ html_url: 'https://gist.github.com/newbie/1' }, 201);
+		}
+		if (u.includes('/user/orgs')) {
+			return json([]);
+		}
+		const page = /\/api\/v4\/projects\?membership=true.*[?&]page=(\d+)/.exec(u);
+		if (page) {
+			return json(Array.from({ length: page[1] === '1' ? 100 : 3 }, (_, i) => ({ path_with_namespace: `team/p${page[1]}-${i}`, http_url_to_repo: `https://gitlab.com/team/p${page[1]}-${i}.git`, ssh_url_to_repo: `git@gitlab.com:team/p${page[1]}-${i}.git`, visibility: 'private' })));
+		}
+		if (u.includes('/api/v4/namespaces')) {
+			return json([{ id: 1, full_path: 'me', kind: 'user' }]);
+		}
+		return json({ message: 'not stubbed' }, 404);
+	};
+	const w = vscode.window as any;
+	const auth = vscode.authentication as any;
+	const original = { quickPick: w.showQuickPick, inputBox: w.createInputBox, getSession: auth.getSession };
+	const picks: { title?: string; labels: string[] }[] = [];
+	let choose: (labels: string[], title?: string) => string | undefined = () => undefined;
+	w.showQuickPick = async (items: any, opts?: { title?: string }) => {
+		const list = await items;
+		const labels = list.map((i: any) => (typeof i === 'string' ? i : i.label));
+		picks.push({ title: opts?.title, labels });
+		const label = choose(labels, opts?.title);
+		return list.find((i: any) => (typeof i === 'string' ? i : i.label) === label);
+	};
+	w.createInputBox = () => {
+		const on: Record<string, () => void> = {};
+		const box: any = { value: 'gh-new-token', buttons: [], onDidTriggerButton: () => ({ dispose() {} }), onDidAccept: (f: () => void) => ((on.accept = f), { dispose() {} }), onDidHide: (f: () => void) => ((on.hide = f), { dispose() {} }), show: () => setTimeout(() => on.accept()), hide: () => on.hide?.(), dispose: () => undefined };
+		return box;
+	};
+	const sessions: unknown[] = [];
+	auth.getSession = async (_id: string, _scopes: string[], options: unknown) => void sessions.push(options);
+	const restore = stubWindow({ info: () => undefined, warning: () => undefined });
+	const file = path.join(ws, 'gist-login.txt');
+	fs.writeFileSync(file, 'gist\n');
+	try {
+		await ctx.globalState.update('changeline.accounts', undefined);
+		api._test.hosting.forgetHosting();
+		choose = (labels) => labels.find((l) => l.includes('Log In with Token'));
+		api._test.setDialogResponder((spec) => (spec.title === 'Create Gist' ? { button: 'ok', values: { name: 'gist-login.txt', description: '', secret: true, open: false } } : undefined));
+		await vscode.commands.executeCommand('changeline.github.createGist', vscode.Uri.file(file));
+		const login = picks.find((p) => p.title === 'Log In to GitHub');
+		assert.deepEqual(login?.labels, ['$(github) Log In via GitHub...', '$(add) Log In with Token...'], 'the login choice of JetBrains');
+		assert.deepEqual(sessions, [{ silent: true }], 'no browser sign-in without asking');
+		assert.equal(requests.find((r) => r.url.endsWith('/gists'))?.auth, 'Bearer gh-new-token', 'the gist is created with the new token');
+		assert.deepEqual(api._test.hosting.accounts().map((a) => `${a.kind}:${a.host}:${a.login}`), ['github:github.com:newbie'], 'the token became an account');
+
+		await ctx.globalState.update('changeline.accounts', [
+			{ kind: 'github', host: 'github.com', login: 'first' },
+			{ kind: 'github', host: 'github.com', login: 'second' },
+			{ kind: 'gitlab', host: 'gitlab.com', login: 'gl1' },
+			{ kind: 'gitlab', host: 'gitlab.com', login: 'gl2' },
+		]);
+		for (const [login, token] of [['github.github.com.first', 'tok-first'], ['github.github.com.second', 'tok-second'], ['gitlab.gitlab.com.gl1', 'gl1-token'], ['gitlab.gitlab.com.gl2', 'gl2-token']]) {
+			await ctx.secrets.store(`changeline.token.${login}`, token);
+		}
+		api._test.hosting.forgetHosting();
+		choose = (labels, title) => (title === 'Account for github.com' ? labels.find((l) => l.endsWith('second')) : title === 'Account for gitlab.com' ? labels.find((l) => l.endsWith('gl2')) : undefined);
+		api._test.setDialogResponder(() => undefined);
+		await vscode.commands.executeCommand('changeline.github.share');
+		const offered = picks.find((p) => p.title === 'Account for github.com')?.labels ?? [];
+		assert.deepEqual([...offered].sort(), ['$(github) first', '$(github) second'], 'the accounts of the server');
+		assert.equal(offered[0], `$(github) ${api._test.hosting.defaultAccount('github', 'github.com')?.login}`, 'the default account first');
+		assert.equal(requests.filter((r) => r.url.includes('/user/orgs')).at(-1)?.auth, 'Bearer tok-second', 'the chosen account shares the project');
+		await vscode.commands.executeCommand('changeline.gitlab.share');
+		assert.equal(requests.filter((r) => r.url.includes('/api/v4/namespaces')).at(-1)?.auth, 'gl2-token', 'the chosen GitLab account shares the project');
+
+		await ctx.globalState.update('changeline.accounts', undefined);
+		await ctx.secrets.store('changeline.token.gitlab.gitlab.com', 'gl-token');
+		choose = (labels, title) => (title === 'Clone from GitLab' ? labels.find((l) => l.endsWith('team/p2-1')) : labels.find((l) => l === 'HTTPS'));
+		const url = await api._test.hosting.pickGitLabProject();
+		assert.equal(url, 'https://gitlab.com/team/p2-1.git');
+		assert.equal(picks.find((p) => p.title === 'Clone from GitLab')?.labels.length, 103, 'the projects of all pages');
+		assert.deepEqual(requests.filter((r) => r.url.includes('/api/v4/projects?membership=true')).map((r) => new URL(r.url).searchParams.get('page')), ['1', '2']);
+	} finally {
+		restore();
+		g.fetch = realFetch;
+		Object.assign(w, { showQuickPick: original.quickPick, createInputBox: original.inputBox });
+		auth.getSession = original.getSession;
+		api._test.setDialogResponder(undefined);
+		await ctx.globalState.update('changeline.accounts', undefined);
+		for (const key of ['github.github.com.newbie', 'github.github.com.first', 'github.github.com.second', 'gitlab.gitlab.com.gl1', 'gitlab.gitlab.com.gl2', 'gitlab.gitlab.com']) {
+			await ctx.secrets.delete(`changeline.token.${key}`);
+		}
+		api._test.hosting.forgetHosting();
+		fs.rmSync(file, { force: true });
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await mainRepo().refresh();
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

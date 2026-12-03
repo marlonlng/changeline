@@ -385,6 +385,18 @@
 				"icon": "$(repo-forked)"
 			},
 			{
+				"command": "changeline.github.newWorkflow",
+				"title": "%command.github.newWorkflow%",
+				"category": "Changeline",
+				"icon": "$(github-action)"
+			},
+			{
+				"command": "changeline.github.newAction",
+				"title": "%command.github.newAction%",
+				"category": "Changeline",
+				"icon": "$(github-action)"
+			},
+			{
 				"command": "changeline.compareWithClipboard",
 				"title": "%command.compareWithClipboard%",
 				"category": "Changeline",
@@ -3345,6 +3357,16 @@
 					"command": "changeline.compareDirectories",
 					"when": "explorerResourceIsFolder",
 					"group": "3_compare@11"
+				},
+				{
+					"command": "changeline.github.newWorkflow",
+					"when": "explorerResourceIsFolder && resourceFilename == workflows && resourceDirname =~ /\\.github$/",
+					"group": "navigation@9"
+				},
+				{
+					"command": "changeline.github.newAction",
+					"when": "explorerResourceIsFolder && resourceFilename == actions && resourceDirname =~ /\\.github$/",
+					"group": "navigation@9"
 				},
 				{
 					"command": "changeline.applyPatch",

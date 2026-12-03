@@ -32,42 +32,65 @@ async function compareWithClipboard(arg?: unknown): Promise<void> {
 	});
 }
 
-/** GitHub "Sync Fork": fetch upstream and rebase the current branch onto its default branch. */
+/**
+ * GitHub "Sync Fork" like JetBrains: finds the repository this one is a fork of, reuses a remote that already points
+ * to it (or adds "upstream", refusing an "upstream" with another URL), fetches it and rebases the current branch onto
+ * the default branch the API reports for it.
+ */
 async function syncFork(repo: Repository): Promise<void> {
 	const remotes = await repo.getRemotes();
-	let upstream = remotes.find((r) => r.name === 'upstream')?.name;
-	let parentBranch: string | undefined;
-	if (!upstream) {
-		const { hostingFor } = await import('../hosting/service');
-		const hosting = await hostingFor(repo).catch(() => undefined);
-		const parent = hosting?.target.kind === 'github' ? await (hosting.provider as import('../hosting/github').GitHubProvider).forkParent().catch(() => undefined) : undefined;
+	const { hostingTargets, providerFor } = await import('../hosting/service');
+	const { sameRepositoryUrl } = await import('../hosting/detect');
+	const targets = (await hostingTargets(repo).catch(() => [])).filter((t) => t.kind === 'github').sort((a, b) => Number(b.remote === 'origin') - Number(a.remote === 'origin'));
+	let parent: Awaited<ReturnType<import('../hosting/github').GitHubProvider['forkParent']>>;
+	for (const t of targets) {
+		parent = await (providerFor(t) as import('../hosting/github').GitHubProvider).forkParent().catch(() => undefined);
 		if (parent) {
-			await repo.addRemote('upstream', config('github.cloneUsingSsh', false) ? parent.sshUrl : parent.cloneUrl);
+			break;
+		}
+	}
+	let upstream: string | undefined;
+	let base: string | undefined;
+	if (parent) {
+		const p = parent;
+		upstream = remotes.find((r) => [r.fetchUrl, r.pushUrl].some((u) => !!u && (sameRepositoryUrl(u, p.cloneUrl) || sameRepositoryUrl(u, p.sshUrl))))?.name;
+		if (!upstream) {
+			const taken = remotes.find((r) => r.name === 'upstream');
+			if (taken) {
+				void vscode.window.showErrorMessage(vscode.l10n.t('The remote "upstream" points to {0}, not to {1}, the repository this one is a fork of. Change its URL or remove it, then sync again.', taken.fetchUrl ?? taken.pushUrl ?? '', p.fullName));
+				return;
+			}
+			await repo.addRemote('upstream', config('github.cloneUsingSsh', false) ? p.sshUrl : p.cloneUrl);
 			upstream = 'upstream';
-			parentBranch = parent.defaultBranch;
-			void vscode.window.showInformationMessage(vscode.l10n.t('Added the remote "upstream" for {0}, the repository this one is a fork of.', parent.fullName));
+			void vscode.window.showInformationMessage(vscode.l10n.t('Added the remote "upstream" for {0}, the repository this one is a fork of.', p.fullName));
+		}
+		base = `${upstream}/${p.defaultBranch}`;
+	} else {
+		upstream = remotes.find((r) => r.name === 'upstream')?.name;
+		if (!upstream) {
+			const url = await vscode.window.showInputBox({ title: vscode.l10n.t('Sync Fork'), prompt: vscode.l10n.t('URL of the original (upstream) repository; it is added as remote "upstream"'), ignoreFocusOut: true });
+			if (!url) {
+				return;
+			}
+			await repo.addRemote('upstream', url.trim());
+			upstream = 'upstream';
 		}
 	}
-	if (!upstream) {
-		const url = await vscode.window.showInputBox({ title: vscode.l10n.t('Sync Fork'), prompt: vscode.l10n.t('URL of the original (upstream) repository; it is added as remote "upstream"'), ignoreFocusOut: true });
-		if (!url) {
-			return;
-		}
-		await repo.addRemote('upstream', url.trim());
-		upstream = 'upstream';
-	}
-	await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Fetching upstream...') }, () => repo.fetch(upstream));
-	const head = (await repo.run(['symbolic-ref', '--quiet', '--short', `refs/remotes/${upstream}/HEAD`], { acceptExitCodes: [1, 128] })).stdout.trim();
+	const remote = upstream;
+	await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Fetching {0}...', remote) }, () => repo.fetch(remote));
 	const refs = await repo.getRefs();
-	const base = (parentBranch && `${upstream}/${parentBranch}`) || head || ['main', 'master'].map((b) => `${upstream}/${b}`).find((b) => refs.some((r) => r.shortName === b));
 	if (!base) {
-		void vscode.window.showWarningMessage(vscode.l10n.t('Cannot find the default branch of {0}.', upstream));
+		const head = (await repo.run(['symbolic-ref', '--quiet', '--short', `refs/remotes/${remote}/HEAD`], { acceptExitCodes: [1, 128] })).stdout.trim();
+		base = head || ['main', 'master'].map((b) => `${remote}/${b}`).find((b) => refs.some((r) => r.shortName === b));
+	}
+	if (!base || !refs.some((r) => r.type === 'remote' && r.shortName === base)) {
+		void vscode.window.showWarningMessage(vscode.l10n.t('Cannot find the default branch of {0}.', remote));
 		return;
 	}
-	const useRebase = config<string>('update.method', 'ask') !== 'merge';
-	const outcome = await withSmartStash(repo, useRebase ? vscode.l10n.t('Rebase') : vscode.l10n.t('Merge'), () => (useRebase ? repo.rebase(base) : repo.merge(base)));
-	if (await handleOutcome(repo, outcome, vscode.l10n.t('Synced {0} with {1}', repo.state.branch ?? 'HEAD', base))) {
-		const choice = await vscode.window.showInformationMessage(vscode.l10n.t('{0} is up to date with {1}. Push it to your fork?', repo.state.branch ?? 'HEAD', base), vscode.l10n.t('Push...'));
+	const onto = base;
+	const outcome = await withSmartStash(repo, vscode.l10n.t('Rebase'), () => repo.rebase(onto));
+	if (await handleOutcome(repo, outcome, vscode.l10n.t('Synced {0} with {1}', repo.state.branch ?? 'HEAD', onto))) {
+		const choice = await vscode.window.showInformationMessage(vscode.l10n.t('{0} is up to date with {1}. Push it to your fork?', repo.state.branch ?? 'HEAD', onto), vscode.l10n.t('Push...'));
 		if (choice) {
 			await vscode.commands.executeCommand('changeline.push', repo);
 		}

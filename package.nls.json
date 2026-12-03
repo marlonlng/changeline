@@ -41,6 +41,8 @@
 	"command.gitlab.createSnippet": "Create Snippet...",
 	"command.accounts": "Manage GitHub and GitLab Accounts...",
 	"command.github.syncFork": "Sync Fork",
+	"command.github.newWorkflow": "New GitHub Workflow...",
+	"command.github.newAction": "New GitHub Action...",
 	"command.compareWithClipboard": "Compare with Clipboard",
 	"command.showLogInNewTab": "Show Git Log in New Tab",
 	"command.testGit": "Test Git Executable",

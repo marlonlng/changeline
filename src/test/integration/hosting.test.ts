@@ -450,3 +450,49 @@ test('GitHub and GitLab: list filtered and sorted by the server', async () => {
 	const url = new URL(calls.at(-1)!.path, 'http://x');
 	assert.deepEqual(Object.fromEntries(url.searchParams), { state: 'merged', per_page: '100', order_by: 'created_at', sort: 'asc', page: '1', author_username: 'anna', labels: 'bug', assignee_username: 'jonas', reviewer_username: 'lea', search: 'fix' });
 });
+
+test('GitLab: project paging, reviewer states, merge request from a fork', async () => {
+	const gl = new GitLabProvider(base, 'https://gitlab.com/group/project', 'group/project', async () => 'gltok', fetcher);
+	routes['GET /projects'] = () => {
+		const page = Number(new URL(calls.at(-1)!.path, 'http://x').searchParams.get('page'));
+		return Array.from({ length: page === 1 ? 100 : 5 }, (_, i) => ({ path_with_namespace: `g/p${page}-${i}` }));
+	};
+	const projects = await gl.memberProjects();
+	assert.equal(projects.length, 105, 'all pages of 100 projects');
+	assert.deepEqual([projects[0], projects[100]], ['g/p1-0', 'g/p2-0']);
+	assert.deepEqual(calls.filter((c) => c.path.startsWith('/projects?')).slice(-2).map((c) => new URL(c.path, 'http://x').searchParams.get('page')), ['1', '2']);
+
+	const mrJson = { iid: 8, title: 'MR 8', state: 'opened', author: { username: 'anna' }, created_at: '2026-01-01T10:00:00Z', updated_at: '2026-01-01T10:00:00Z', web_url: 'https://gitlab.com/group/project/-/merge_requests/8', source_branch: 'f', target_branch: 'main', sha: 'h8', labels: [], diff_refs: { base_sha: 'b8' }, reviewers: [{ username: 'lea' }, { username: 'max' }, { username: 'ute' }, { username: 'tom' }], user: { can_merge: false } };
+	routes['GET /projects/group%2Fproject/merge_requests/8'] = () => mrJson;
+	routes['GET /projects/group%2Fproject/merge_requests/8/commits'] = () => [];
+	routes['GET /projects/group%2Fproject/merge_requests/8/changes'] = () => ({ changes: [] });
+	routes['GET /projects/group%2Fproject/merge_requests/8/notes'] = () => [];
+	routes['GET /projects/group%2Fproject/merge_requests/8/approvals'] = () => ({ approved_by: [{ user: { username: 'ute' } }] });
+	routes['GET /projects/group%2Fproject/merge_requests/8/discussions'] = () => [];
+	routes['GET /projects/group%2Fproject/merge_requests/8/reviewers'] = () => [
+		{ user: { username: 'lea' }, state: 'requested_changes' },
+		{ user: { username: 'max' }, state: 'reviewed' },
+		{ user: { username: 'ute' }, state: 'unreviewed' },
+		{ user: { username: 'tom' }, state: 'unreviewed' },
+	];
+	const d = await gl.details(8);
+	assert.deepEqual(d.reviewers.map((r) => `${r.user.login}:${r.state}`), ['lea:changes_requested', 'max:commented', 'ute:approved', 'tom:pending']);
+
+	routes['GET /projects/group%2Fproject'] = () => ({ id: 77, path_with_namespace: 'group/project' });
+	routes['POST /projects/me%2Fproject/merge_requests'] = (b) => ({ ...mrJson, iid: 9, title: b.title });
+	const created = await gl.create({ title: 'From fork', body: '', head: 'f', headProject: 'me/project', base: 'main', draft: false, reviewers: [] });
+	assert.equal(created.number, 9);
+	assert.equal(calls.at(-1)!.path, '/projects/me%2Fproject/merge_requests', 'posted to the project of the head branch');
+	assert.deepEqual([calls.at(-1)!.body.target_project_id, calls.at(-1)!.body.source_branch, calls.at(-1)!.body.target_branch], [77, 'f', 'main']);
+});
+
+test('remote URLs of one repository compare equal; every hosting remote is a base repository', async () => {
+	const { detectHostingTargets, normalizeRepositoryUrl, sameRepositoryUrl } = await import('../../hosting/detect');
+	assert.equal(normalizeRepositoryUrl('git@github.com:Acme/Site.git'), 'github.com/acme/site');
+	assert.ok(sameRepositoryUrl('git@github.com:acme/site.git', 'https://github.com/acme/site'));
+	assert.ok(sameRepositoryUrl('ssh://git@github.com:22/acme/site.git', 'https://user@github.com/acme/site.git/'));
+	assert.ok(!sameRepositoryUrl('https://github.com/acme/site', 'https://github.com/me/site'));
+	assert.ok(sameRepositoryUrl('/tmp/x/parent.git', '/tmp/x/parent'));
+	const targets = detectHostingTargets([{ name: 'origin', fetchUrl: 'git@github.com:me/site.git' }, { name: 'mirror', fetchUrl: 'https://bitbucket.org/a/b.git' }, { name: 'upstream', fetchUrl: 'https://github.com/acme/site.git' }]);
+	assert.deepEqual(targets.map((t) => `${t.remote}:${t.path}`), ['upstream:acme/site', 'origin:me/site']);
+});

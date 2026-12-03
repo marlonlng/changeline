@@ -316,6 +316,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	ctx.register('changeline.pr.cancelEditComment', (comment: PrEditorComment) => pullRequests.editorComments.cancelEdit(comment));
 	ctx.register('changeline.pr.deleteComment', (comment: PrEditorComment) => pullRequests.editorComments.delete(comment));
 	ctx.register('changeline.pr.unresolveThread', (thread: vscode.CommentThread) => pullRequests.editorComments.resolve(thread, false));
+	ctx.register('changeline.github.newWorkflow', async (uri?: vscode.Uri) => {
+		const { newGitHubYamlFile } = await import('./hosting/githubFiles');
+		await newGitHubYamlFile('workflow', uri instanceof vscode.Uri ? uri : undefined);
+	});
+	ctx.register('changeline.github.newAction', async (uri?: vscode.Uri) => {
+		const { newGitHubYamlFile } = await import('./hosting/githubFiles');
+		await newGitHubYamlFile('action', uri instanceof vscode.Uri ? uri : undefined);
+	});
 	ctx.register('changeline.hosting.signOut', async () => {
 		const { resolveRepo } = await import('./commands/common');
 		const { detectHosting } = await import('./hosting/detect');

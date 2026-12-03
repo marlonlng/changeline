@@ -52,6 +52,8 @@ cmd('changeline.github.createGist', 'Create Gist...', 'github')
 cmd('changeline.gitlab.createSnippet', 'Create Snippet...', 'gitlab')
 cmd('changeline.accounts', 'Manage GitHub and GitLab Accounts...', 'account')
 cmd('changeline.github.syncFork', 'Sync Fork', 'repo-forked')
+cmd('changeline.github.newWorkflow', 'New GitHub Workflow...', 'github-action')
+cmd('changeline.github.newAction', 'New GitHub Action...', 'github-action')
 cmd('changeline.compareWithClipboard', 'Compare with Clipboard', 'clippy')
 cmd('changeline.showLogInNewTab', 'Show Git Log in New Tab', 'add')
 cmd('changeline.testGit', 'Test Git Executable')
@@ -526,6 +528,8 @@ menus['explorer/context'] = [
     O(command='changeline.compareWith', when='!listMultiSelection && !explorerResourceIsFolder', group='3_compare@9'),
     O(command='changeline.compareWithEditor', when='!listMultiSelection && !explorerResourceIsFolder && activeEditor', group='3_compare@10'),
     O(command='changeline.compareDirectories', when='explorerResourceIsFolder', group='3_compare@11'),
+    O(command='changeline.github.newWorkflow', when='explorerResourceIsFolder && resourceFilename == workflows && resourceDirname =~ /\\.github$/', group='navigation@9'),
+    O(command='changeline.github.newAction', when='explorerResourceIsFolder && resourceFilename == actions && resourceDirname =~ /\\.github$/', group='navigation@9'),
     O(command='changeline.applyPatch', when='changeline.hasRepository && !explorerResourceIsFolder && resourceExtname =~ /^\\.(patch|diff)$/', group='7_modification@10'),
 ]
 menus['editor/title/context'] = [O(submenu='changeline.editorGit', when='changeline.hasRepository && resourceScheme == file', group='z_changeline@1')]

@@ -6,7 +6,7 @@ import { config, plural, showError } from '../util';
 import { showDialog } from '../webviews/dialogPanel';
 import { githubApiUrl, HostingTarget } from './detect';
 import { createGist, createGitHubRepository, listUserRepositories } from './github';
-import { accountToken, hostingToken, knownHosts } from './service';
+import { accounts, accountToken, chooseAccountToken, hostingToken, knownHosts } from './service';
 import { filesToShare, sharedNames } from './sharedFiles';
 import type { Fetcher } from './types';
 import { hostFetch, hostFetcher } from './http';
@@ -19,22 +19,60 @@ interface GitHubServer {
 	token: (scopes: string[]) => Promise<string>;
 }
 
-/** github.com, or with `changeline.github.enterpriseHosts` the server the user picks (JetBrains: the GitHub account to use). */
-async function pickServer(title: string): Promise<GitHubServer | undefined> {
+/**
+ * github.com, or with `changeline.github.enterpriseHosts` the server the user picks (JetBrains: the GitHub account to
+ * use). With `chooseAccount` and several accounts on the server the user picks the account (Share Project's account field).
+ */
+async function pickServer(title: string, chooseAccount = false): Promise<GitHubServer | undefined> {
 	const hosts = [...new Set(['github.com', ...knownHosts().github])];
 	const host = hosts.length === 1 ? hosts[0] : (await vscode.window.showQuickPick(hosts, { title, placeHolder: vscode.l10n.t('GitHub server') }));
 	if (!host) {
 		return undefined;
 	}
-	if (host === 'github.com') {
-		return {
-			host,
-			api: 'https://api.github.com',
-			token: async (scopes) => (await accountToken('github', host, true)) ?? (await vscode.authentication.getSession('github', scopes, { createIfNone: true })).accessToken,
-		};
-	}
 	const target: HostingTarget = { kind: 'github', host, path: '', remote: '', webUrl: `https://${host}`, apiUrl: githubApiUrl(host) };
-	return { host, api: target.apiUrl, token: () => hostingToken(target) };
+	const token = host === 'github.com' ? (scopes: string[]) => gitHubComToken(scopes) : () => hostingToken(target);
+	if (chooseAccount && accounts().filter((a) => a.kind === 'github' && a.host === host).length > 1) {
+		const chosen = await chooseAccountToken(target);
+		return chosen ? { host, api: target.apiUrl, token: async () => chosen } : undefined;
+	}
+	return { host, api: target.apiUrl, token };
+}
+
+/**
+ * The token for github.com: of the account for the server, else of VS Code's GitHub session; with neither, the login
+ * choice of JetBrains' Log In to GitHub dialog: Log In via GitHub (browser) or Log In with Token (with Generate).
+ */
+async function gitHubComToken(scopes: string[]): Promise<string> {
+	const fromAccount = await accountToken('github', 'github.com', true);
+	if (fromAccount) {
+		return fromAccount;
+	}
+	const session = await vscode.authentication.getSession('github', scopes, { silent: true });
+	if (session) {
+		return session.accessToken;
+	}
+	const viaGitHub = vscode.l10n.t('$(github) Log In via GitHub...');
+	const withToken = vscode.l10n.t('$(add) Log In with Token...');
+	const pick = await vscode.window.showQuickPick([viaGitHub, withToken], { title: vscode.l10n.t('Log In to GitHub'), placeHolder: vscode.l10n.t('No GitHub account is set up yet') });
+	const { logInViaGitHub, logInWithTokenFor } = await import('./accounts');
+	const account = pick === viaGitHub ? await logInViaGitHub() : pick === withToken ? await logInWithTokenFor('github', 'github.com') : undefined;
+	const token = account && (await accountToken('github', 'github.com'));
+	if (!token) {
+		throw new vscode.CancellationError();
+	}
+	return token;
+}
+
+/** The token of a server for a flow, undefined when the user cancelled the login. */
+async function tokenOrCancel(server: GitHubServer, scopes: string[]): Promise<string | undefined> {
+	try {
+		return await server.token(scopes);
+	} catch (e) {
+		if (e instanceof vscode.CancellationError) {
+			return undefined;
+		}
+		throw e;
+	}
 }
 
 /** JetBrains "Share Project on GitHub". */
@@ -51,14 +89,16 @@ export async function shareOnGitHub(repo: Repository | undefined): Promise<void>
 			return;
 		}
 	}
-	const server = await pickServer(vscode.l10n.t('Share Project on GitHub'));
+	const server = await pickServer(vscode.l10n.t('Share Project on GitHub'), true);
 	if (!server) {
 		return;
 	}
+	const token = await tokenOrCancel(server, ['repo', 'read:org']).catch(async (e) => void (await showError(e, vscode.l10n.t('Sharing on GitHub failed'))));
+	if (!token) {
+		return;
+	}
 	const remotes = await repo.getRemotes();
-	const orgs = await server
-		.token(['repo', 'read:org'])
-		.then((tok) => hostFetch(`${server.api}/user/orgs?per_page=100`, { headers: { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json' } }))
+	const orgs = await hostFetch(`${server.api}/user/orgs?per_page=100`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' } })
 		.then(async (res) => (res.ok ? ((await res.json()) as { login: string }[]).map((o) => o.login) : []))
 		.catch(() => [] as string[]);
 	const result = await showDialog({
@@ -83,7 +123,7 @@ export async function shareOnGitHub(repo: Repository | undefined): Promise<void>
 	}
 	try {
 		const created = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Sharing project on GitHub...') }, async () => {
-			const r = await createGitHubRepository(server.api, await server.token(['repo']), fetcher, {
+			const r = await createGitHubRepository(server.api, token, fetcher, {
 				name: String(v.name).trim(),
 				description: String(v.description ?? ''),
 				private: v.private === true,
@@ -118,6 +158,10 @@ export async function createGistFromEditor(uri?: vscode.Uri, uris?: readonly vsc
 	if (!server) {
 		return;
 	}
+	const token = await tokenOrCancel(server, ['gist']).catch(async (e) => void (await showError(e, vscode.l10n.t('Creating the gist failed'))));
+	if (!token) {
+		return;
+	}
 	const result = await showDialog({
 		title: vscode.l10n.t('Create Gist'),
 		description: files.length > 1 ? plural(files.length, '{0} file', '{0} files') : undefined,
@@ -135,7 +179,7 @@ export async function createGistFromEditor(uri?: vscode.Uri, uris?: readonly vsc
 	}
 	try {
 		const names = files.length === 1 ? [String(result.values.name).trim()] : sharedNames(files, result.values.relative === true);
-		const url = await createGist(server.api, await server.token(['gist']), fetcher, {
+		const url = await createGist(server.api, token, fetcher, {
 			files: Object.fromEntries(files.map((f, i) => [names[i], f.content])),
 			description: String(result.values.description ?? ''),
 			public: result.values.secret !== true,
@@ -156,7 +200,11 @@ export async function pickGitHubRepository(): Promise<string | undefined> {
 	if (!server) {
 		return undefined;
 	}
-	const repos = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Loading your GitHub repositories...') }, async () => listUserRepositories(server.api, await server.token(['repo', 'read:user']), fetcher));
+	const token = await tokenOrCancel(server, ['repo', 'read:user']);
+	if (!token) {
+		return undefined;
+	}
+	const repos = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Loading your GitHub repositories...') }, () => listUserRepositories(server.api, token, fetcher));
 	const pick = await vscode.window.showQuickPick(
 		repos.map((r) => ({ label: `${r.private ? '$(lock)' : '$(repo)'} ${r.fullName}`, description: r.description, detail: vscode.l10n.t('updated {0}', new Date(r.updatedAt).toLocaleDateString(vscode.env.language)), repo: r })),
 		{ title: vscode.l10n.t('Clone from GitHub'), matchOnDescription: true, placeHolder: vscode.l10n.t('Select a repository') },
