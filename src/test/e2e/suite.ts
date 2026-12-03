@@ -4463,10 +4463,12 @@ test('command line: folders, three files, blank diff, merge without base, exit c
 		fs.writeFileSync(local, 'one\nlocal\n');
 		fs.writeFileSync(remote, 'one\nremote\n');
 		fs.writeFileSync(out, 'one\nbase\n');
+		await setting('externalMerge.tools', [{ name: 'Meld', pattern: '*.txt', command: 'true' }]);
 		const merging = api._test.handleToolUri(link('merge', { local, remote, output: out, done }));
 		const merge = await waitFor(() => api._test.mergePanel(), 'merge window from the command line');
-		const data = (await merge.request('ready')) as { base: string; left: string; right: string };
+		const data = (await merge.request('ready')) as { base: string; left: string; right: string; externalNames: string[] };
 		assert.deepEqual([data.base, data.left, data.right], ['one\nbase\n', 'one\nlocal\n', 'one\nremote\n'], 'without a base the output file is the base');
+		assert.deepEqual(data.externalNames, ['Meld'], 'the name of the merge tool for the tooltip');
 		await merge.request('apply', { result: 'merged\n', unresolved: 0 });
 		await merging;
 		assert.equal(fs.readFileSync(out, 'utf8'), 'merged\n');
@@ -4496,6 +4498,7 @@ test('command line: folders, three files, blank diff, merge without base, exit c
 		}
 	} finally {
 		await setting('externalDiff.command', undefined);
+		await setting('externalMerge.tools', undefined);
 		for (const key of ['diff.tool', 'merge.tool', 'difftool.changeline.cmd', 'mergetool.changeline.cmd', 'mergetool.changeline.trustExitCode']) {
 			await git.exec(ws, ['config', '--global', '--unset', key]).catch(() => undefined);
 		}

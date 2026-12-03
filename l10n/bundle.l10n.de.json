@@ -1706,5 +1706,6 @@
 	"Use Changeline for git difftool and git mergetool? This sets the following in your global Git configuration:": "Changeline für git difftool und git mergetool verwenden? Dies setzt Folgendes in Ihrer globalen Git-Konfiguration:",
 	"git difftool and git mergetool open Changeline now.": "git difftool und git mergetool öffnen jetzt Changeline.",
 	"Resolve All Simple Conflicts": "Alle einfachen Konflikte auflösen",
-	"Resolve the simple conflicts of all files, without opening the merge window": "Die einfachen Konflikte aller Dateien auflösen, ohne das Merge-Fenster zu öffnen"
+	"Resolve the simple conflicts of all files, without opening the merge window": "Die einfachen Konflikte aller Dateien auflösen, ohne das Merge-Fenster zu öffnen",
+	"Merge in External Tool ({0})": "Im externen Tool mergen ({0})"
 }

@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { textUri } from '../content';
-import { externalDiffConfigured, externalMergeConfigured, runExternalMerge, showExternalDiff } from '../externalTools';
+import { externalDiffConfigured, externalMergeConfigured, runExternalMerge, showExternalDiff, toolNames } from '../externalTools';
 import { pickModel, resolveConflictWithAi } from '../generateMessage';
 import { openDiff } from '../diff';
 import type { Repository } from '../git/repository';
@@ -86,6 +86,7 @@ export class MergePanel extends WebviewPanelBase {
 			ready: async () => ({
 				canAi: !!(await pickModel()),
 				externalMerge: this.req.readonly ? externalDiffConfigured(path.basename(this.req.path)) : externalMergeConfigured(path.basename(this.req.path)),
+				externalNames: toolNames(this.req.readonly ? 'externalDiff' : 'externalMerge', path.basename(this.req.path)),
 				settings: mergeSettings(),
 				title: this.req.title,
 				path: this.req.path,

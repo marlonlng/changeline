@@ -23,6 +23,7 @@ interface MergeData {
 	readonly?: { middleTitle: string };
 	canAi?: boolean;
 	externalMerge?: boolean;
+	externalNames?: string[];
 	settings: MergeSettings;
 	title: string;
 	path: string;
@@ -715,7 +716,7 @@ function App() {
 				>
 					<Icon name="diff" /> {t('Compare Contents')} <Icon name="chevron-down" />
 				</button>
-				{data.externalMerge && <IconButton icon="link-external" title={t('Merge in External Tool')} onClick={() => call('external')} />}
+				{data.externalMerge && <IconButton icon="link-external" title={data.externalNames?.length ? t('Merge in External Tool ({0})', data.externalNames.join(', ')) : t('Merge in External Tool')} onClick={() => call('external')} />}
 				{data.canAi && <IconButton icon="sparkle-filled" title={t('Resolve with AI')} disabled={busy || conflictsLeft === 0} onClick={() => void resolveWithAi()} />}
 				<IconButton
 					icon="settings-gear"

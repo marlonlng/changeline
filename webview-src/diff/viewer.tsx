@@ -1270,7 +1270,7 @@ export function DiffViewer({ rpc, embedded }: { rpc: DiffRpc; embedded?: boolean
 						{ label: `${s.lineNumbers !== false ? '✓ ' : '   '}${t('Show Line Numbers')}`, onClick: () => update({ lineNumbers: s.lineNumbers === false }) },
 						{ label: `${s.showWhitespace ? '✓ ' : '   '}${t('Show White Spaces')}`, onClick: () => update({ showWhitespace: !s.showWhitespace }) },
 						{ label: `${s.collapse ? '✓ ' : '   '}${t('Collapse unchanged fragments')}`, onClick: () => update({ collapse: !s.collapse }) },
-						{ label: `${s.annotate ? '✓ ' : '   '}${t('Annotate with Git Blame')}`, onClick: () => update({ annotate: !s.annotate }) },
+						...(data.repoName ? [{ label: `${s.annotate ? '✓ ' : '   '}${t('Annotate with Git Blame')}`, onClick: () => update({ annotate: !s.annotate }) }] : []),
 						{ label: `${s.goToNextFile !== false ? '✓ ' : '   '}${t('Go to the next file after reaching last change')}`, onClick: () => update({ goToNextFile: s.goToNextFile === false }) },
 						{ label: `${s.indentGuides ? '✓ ' : '   '}${t('Show Indent Guides')}`, onClick: () => update({ indentGuides: !s.indentGuides }) },
 						{ label: `${s.errorsOnly ? '✓ ' : '   '}${t('Go to high-priority problems only')}`, onClick: () => update({ errorsOnly: !s.errorsOnly }) },
