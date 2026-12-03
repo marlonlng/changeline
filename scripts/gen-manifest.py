@@ -49,6 +49,7 @@ cmd('changeline.hosting.signOut', 'Forget GitLab / GitHub Enterprise Token')
 cmd('changeline.github.share', 'Share Project on GitHub...', 'github')
 cmd('changeline.gitlab.share', 'Share Project on GitLab...', 'repo')
 cmd('changeline.github.createGist', 'Create Gist...', 'github')
+cmd('changeline.console.createGist', 'Create Gist from Git Console...', 'github')
 cmd('changeline.gitlab.createSnippet', 'Create Snippet...', 'gitlab')
 cmd('changeline.accounts', 'Manage GitHub and GitLab Accounts...', 'account')
 cmd('changeline.github.syncFork', 'Sync Fork', 'repo-forked')
@@ -206,6 +207,8 @@ logbranch_cmds = [
     ('checkout', 'Checkout'),
     ('checkoutUpdate', 'Checkout and Update'),
     ('worktree', 'Checkout in New Worktree...'),
+    ('openWorktree', 'Open Worktree'),
+    ('inAllRepos', 'In All Repositories...'),
     ('newFrom', 'New Branch from Selected...'),
     ('checkoutRebase', 'Checkout and Rebase onto Current'),
     ('compare', 'Compare with Current'),
@@ -345,6 +348,7 @@ menus['view/title'] = [
     O(command='changeline.branches', when='view == changeline.log', group='navigation@4'),
     O(command='changeline.showConsole', when='view == changeline.log', group='navigation@5'),
     O(command='changeline.showLogInNewTab', when='view == changeline.log', group='navigation@0'),
+    O(command='changeline.console.createGist', when='view == changeline.log', group='1_more@1'),
     O(command='changeline.pullRequests.create', when='view == changeline.pullRequests', group='navigation@1'),
     O(command='changeline.pullRequests.refresh', when='view == changeline.pullRequests', group='navigation@2'),
     O(command='changeline.hosting.signOut', when='view == changeline.pullRequests', group='1_more'),
@@ -474,7 +478,9 @@ B = "webviewId == 'changeline.log' && webviewSection == 'branch'"
 menus['webview/context'] += [
     O(command='changeline.logBranch.checkout', when=f"{B} && !isCurrent && !multipleRefs", group='1_checkout@1'),
     O(command='changeline.logBranch.checkoutUpdate', when=f"{B} && !isCurrent && isLocal && hasUpstream && !multipleRefs", group='1_checkout@1b'),
+    O(command='changeline.logBranch.inAllRepos', when=f"{B} && changeline.multipleRepositories && config.changeline.branches.syncControl && ref != 'HEAD' && !multipleRefs", group='0_all@1'),
     O(command='changeline.logBranch.worktree', when=f"{B} && !isCurrent && !isTag && ref != 'HEAD' && !multipleRefs", group='1_checkout@4'),
+    O(command='changeline.logBranch.openWorktree', when=f"{B} && isLocal && inWorktree && !multipleRefs", group='1_checkout@5'),
     O(command='changeline.logBranch.newFrom', when=f"{B} && !multipleRefs", group='1_checkout@2'),
     O(command='changeline.logBranch.checkoutRebase', when=f"{B} && !isCurrent && !isTag && !multipleRefs", group='1_checkout@3'),
     O(command='changeline.logBranch.compare', when=f"{B} && !isCurrent && !multipleRefs", group='2_compare@1'),
@@ -687,6 +693,9 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.log.pageSize', setting('number', 1000, 'Number of commits loaded at once in the log.')),
     ('changeline.log.order', setting('string', 'date', 'Commit order in the log.', enum=['date', 'topo'], enumDescriptions=['By date (--date-order)', 'Topologically (--topo-order)'])),
     ('changeline.log.dateFormat', setting('string', 'relative', 'Initial date format of the log.', enum=['relative', 'absolute'])),
+    ('changeline.log.datePattern', setting('string', '', 'Date pattern of the log and the file history, e.g. `dd.MM.yyyy HH:mm` (tokens yyyy, yy, MM, M, dd, d, HH, mm), like *Settings › Appearance › Date Formats* in JetBrains IDEs. With relative dates only older dates use it. Empty: the date format of the language.')),
+    ('changeline.log.issuePreviewDelay', setting('number', 500, 'Show the issue preview on hover over an issue id in the log after this many milliseconds: the title and state from GitHub or GitLab, else the link (*Show the issue preview on hover over an issue id in*). 0 = off.', minimum=0)),
+    ('changeline.history.limit', setting('number', 0, 'Limit the file history to this many revisions (*Limit history to N rows*). 0 = unlimited.', minimum=0)),
     ('changeline.annotate.showAuthor', setting('boolean', True, 'Show the author in annotations.')),
     ('changeline.annotate.showDate', setting('boolean', True, 'Show the date in annotations.')),
     ('changeline.annotate.showCommitHash', setting('boolean', False, 'Show the commit hash in annotations.')),
@@ -775,6 +784,7 @@ colors = [
     color('changeline.immediateChangedChildrenForeground', 'Folders that directly contain changed files (`changeline.decorations.highlightDirectories`, *Have immediate changed children*).', '#6897BB', '#0032A0'),
     color('changeline.changedDescendantsForeground', 'Folders with changed files further below (`changeline.decorations.highlightDirectories`, *Have changed descendants*).', '#7E9BB5', '#5C6F9E'),
     color('changeline.recentlyChangedForeground', 'Files changed in the last days (`changeline.decorations.recentDays`).', '#D5B778', '#9E880D'),
+    *[color(f'changeline.logRoot{i + 1}', f'Color {i + 1} of the repositories in the log of all repositories (the color stripe of the commits and Go to Hash/Branch/Tag).', c, c) for i, c in enumerate(['#c159c6', '#d9574c', '#39afab', '#a8a23a', '#8b7ad6', '#e07938', '#4fa1d4', '#d1609b', '#7aa34a', '#5fa74a', '#4b8fe2', '#e0a03a'])],
     color('changeline.reviewModeForeground', 'Gutter and overview ruler markers of Review Mode: lines that differ from the base of the pull or merge request.', '#D36EB5', '#B5479B'),
 ]
 

@@ -36,7 +36,7 @@ import { openDiff } from './diff';
 import { ChangesView } from './views/changesView';
 import { CommitMessageView } from './views/commitMessageView';
 import { StatusDecorationProvider } from './views/decorations';
-import { LogViewProvider } from './views/logController';
+import { LogController, LogViewProvider } from './views/logController';
 import { createPullRequest, PullRequestsView } from './views/pullRequestsView';
 import { ScmIntegration } from './views/scmProvider';
 import { BranchWorkspace, ChangelistContext } from './branchWorkspace';
@@ -47,15 +47,21 @@ import { WorktreesView } from './views/worktreesView';
 import { ShelfView } from './views/shelfView';
 import { StashView } from './views/stashView';
 import { requestOffer } from './webviews/pushPanel';
+import { ConsoleBuffer } from './shared/consoleBuffer';
 
 export interface ChangelineApi {
 	readonly repositories: () => { root: string; branch?: string }[];
-	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView; revisionTree: RevisionTreeView; worktreesView: WorktreesView; statusBar: StatusBar; stagedMarkers: StagedMarkers; codeAuthor: CodeAuthorLens; decorations: StatusDecorationProvider; changelistContext: ChangelistContext; handleToolUri: typeof handleToolUri; openDiff: typeof openDiff; requestOffer: typeof requestOffer };
+	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView; revisionTree: RevisionTreeView; worktreesView: WorktreesView; statusBar: StatusBar; stagedMarkers: StagedMarkers; codeAuthor: CodeAuthorLens; decorations: StatusDecorationProvider; changelistContext: ChangelistContext; handleToolUri: typeof handleToolUri; openDiff: typeof openDiff; requestOffer: typeof requestOffer; logControllers: () => LogController[] };
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<ChangelineApi | undefined> {
 	const output = vscode.window.createOutputChannel(vscode.l10n.t('Changeline Console'), { log: true });
 	context.subscriptions.push(output);
+	const consoleBuffer = new ConsoleBuffer();
+	const write = (level: 'info' | 'warn' | 'error', line: string) => {
+		consoleBuffer.append(line);
+		output[level](line);
+	};
 
 	let found: { path: string; version: string };
 	try {
@@ -69,7 +75,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 		}
 		return undefined;
 	}
-	output.info(`Using git ${found.version} at ${found.path}`);
+	write('info', `Using git ${found.version} at ${found.path}`);
 
 	const scriptsDir = path.join(context.globalStorageUri.fsPath, 'scripts');
 	await fs.promises.mkdir(scriptsDir, { recursive: true });
@@ -102,20 +108,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 			askpassEnv = await askpass.env();
 			context.subscriptions.push(askpass);
 		} catch (e) {
-			output.warn(`Credential prompts are disabled: ${(e as Error).message}`);
+			write('warn', `Credential prompts are disabled: ${(e as Error).message}`);
 		}
 	}
 
 	const git = new GitCli(found.path, found.version, (line, kind) => {
 		if (kind === 'command') {
-			output.info(line);
+			write('info', line);
 		} else if (kind === 'error') {
-			output.error(line);
+			write('error', line);
 		} else {
 			output.trace(line);
 			if (config('console.showOutput', true)) {
 				for (const l of line.split(/\r?\n/).filter((x) => x.trim() && !/\d+%/.test(x))) {
-					output.info(`  ${l}`);
+					write('info', `  ${l}`);
 				}
 			}
 		}
@@ -239,6 +245,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 		const { createGistFromEditor } = await import('./hosting/githubAccount');
 		await createGistFromEditor(uri instanceof vscode.Uri ? uri : undefined, Array.isArray(uris) ? uris : undefined);
 	});
+	ctx.register('changeline.console.createGist', async () => {
+		const { createGistFromText } = await import('./hosting/githubAccount');
+		await createGistFromText('git-console.log', consoleBuffer.text());
+	});
 	ctx.register('changeline.gitlab.createSnippet', async (uri?: vscode.Uri, uris?: vscode.Uri[]) => {
 		const { createSnippet } = await import('./hosting/snippet');
 		await createSnippet(uri instanceof vscode.Uri ? uri : undefined, Array.isArray(uris) ? uris : undefined);
@@ -359,11 +369,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	if (!commit.message) {
 		void commit.loadTemplate();
 	}
-	output.info(`Found ${repos.repositories.length} repositor${repos.repositories.length === 1 ? 'y' : 'ies'}: ${repos.repositories.map((r) => r.root).join(', ')}`);
+	write('info', `Found ${repos.repositories.length} repositor${repos.repositories.length === 1 ? 'y' : 'ies'}: ${repos.repositories.map((r) => r.root).join(', ')}`);
 
 	return {
 		repositories: () => services().repos.repositories.map((r) => ({ root: r.root, branch: r.state.branch })),
-		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView, revisionTree, worktreesView, statusBar, stagedMarkers, codeAuthor, decorations, changelistContext, handleToolUri, openDiff, requestOffer },
+		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView, revisionTree, worktreesView, statusBar, stagedMarkers, codeAuthor, decorations, changelistContext, handleToolUri, openDiff, requestOffer, logControllers: () => LogController.all() },
 	};
 }
 

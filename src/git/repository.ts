@@ -481,7 +481,7 @@ export class Repository {
 	}
 
 	/** History of one file including the path it had in each commit. */
-	async fileHistory(relPath: string, opts: { limit?: number; skip?: number; revision?: string } = {}): Promise<(CommitInfo & { files: FileChange[] })[]> {
+	async fileHistory(relPath: string, opts: { limit?: number; skip?: number; revision?: string | string[] } = {}): Promise<(CommitInfo & { files: FileChange[] })[]> {
 		const args = ['log', '--follow', `--format=${P.LOG_FILES_FORMAT}`, '--name-status', '-z', '-M'];
 		if (opts.limit) {
 			args.push(`--max-count=${opts.limit}`);
@@ -489,7 +489,7 @@ export class Repository {
 		if (opts.skip) {
 			args.push(`--skip=${opts.skip}`);
 		}
-		args.push(opts.revision ?? 'HEAD', '--', relPath);
+		args.push(...(Array.isArray(opts.revision) ? opts.revision : [opts.revision ?? 'HEAD']), '--', relPath);
 		try {
 			const out = await this.run(args);
 			return P.parseLogWithFiles(out.stdout);

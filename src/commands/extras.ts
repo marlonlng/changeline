@@ -105,15 +105,23 @@ export function registerExtraCommands(ctx: CommandContext): void {
 			await syncFork(repo);
 		}
 	});
-	ctx.register('changeline.showLogInNewTab', async (arg?: { repo?: string; branches?: string[] }) => {
-		const repo = arg?.repo ? services().repos.getByRoot(arg.repo) : await resolveRepo();
+	ctx.register('changeline.showLogInNewTab', async (arg?: { repo?: string; branches?: string[]; logId?: string }) => {
+		const { ALL_REPOS, LogController } = await import('../views/logController');
+		const source = arg?.repo ? undefined : LogController.get(arg?.logId);
+		if (source?.allRepos) {
+			const filters = source.currentFilters && Object.keys(source.currentFilters).length ? { ...source.currentFilters } : undefined;
+			const title = source.scope.title ?? vscode.l10n.t('Log: {0}', filters?.branches?.length ? filters.branches.join(', ') : vscode.l10n.t('All Repositories'));
+			openLogPanel({ ...source.scope, repoRoot: ALL_REPOS, title, filters }, title);
+			return;
+		}
+		const repo = arg?.repo ? services().repos.getByRoot(arg.repo) : source?.repo ?? (await resolveRepo());
 		if (!repo) {
 			return;
 		}
-		const { LogController } = await import('../views/logController');
-		const filters = arg?.branches ? { branches: arg.branches } : arg?.repo ? undefined : LogController.get()?.currentFilters;
-		const title = vscode.l10n.t('Log: {0}', filters?.branches?.length ? filters.branches.join(', ') : repo.name);
-		openLogPanel({ kind: 'log', repoRoot: repo.root, title, filters: filters && Object.keys(filters).length ? { ...filters } : undefined }, title);
+		const filters = arg?.branches ? { branches: arg.branches } : source?.currentFilters;
+		const title = source?.scope.title ?? vscode.l10n.t('Log: {0}', filters?.branches?.length ? filters.branches.join(', ') : repo.name);
+		const scope = source ? { ...source.scope } : { kind: 'log' as const };
+		openLogPanel({ ...scope, repoRoot: repo.root, title, filters: filters && Object.keys(filters).length ? { ...filters } : undefined }, title);
 	});
 	ctx.register('changeline.testGit', async () => {
 		const git = services().git;

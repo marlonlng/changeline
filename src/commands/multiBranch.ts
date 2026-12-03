@@ -116,6 +116,28 @@ export async function showMultiRepoBranchesPopup(): Promise<void> {
 	}
 }
 
+/** The ref of the same name and type in every repository that has it, when there are at least two. */
+export async function refInRepositories(ref: { shortName: string; type: RefType }): Promise<CommonRef | undefined> {
+	const refs = new Map<Repository, RefInfo>();
+	for (const repo of services().repos.repositories) {
+		const found = (await repo.getRefs().catch(() => [])).find((r) => r.type === ref.type && r.shortName === ref.shortName);
+		if (found) {
+			refs.set(repo, found);
+		}
+	}
+	return refs.size > 1 ? { name: ref.shortName, type: ref.type, refs } : undefined;
+}
+
+/** JetBrains' "In All Repositories" of a branch in the log: the branch actions run in every repository that has the branch. */
+export async function inAllRepositories(ref: { shortName: string; type: RefType }): Promise<void> {
+	const c = await refInRepositories(ref);
+	if (!c) {
+		void vscode.window.showInformationMessage(vscode.l10n.t('\'{0}\' exists in one repository only.', ref.shortName));
+		return;
+	}
+	await commonRefActions([...c.refs.keys()], c);
+}
+
 async function commonRefActions(repos: Repository[], c: CommonRef): Promise<void> {
 	const allCurrent = [...c.refs.values()].every((r) => r.current);
 	const items: (vscode.QuickPickItem & { id?: string })[] = [];

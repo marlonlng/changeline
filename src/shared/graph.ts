@@ -113,11 +113,10 @@ export function layoutGraph(commits: readonly GraphCommit[], options: { longEdge
 }
 
 /**
- * "Collapse Linear Branches": hides the inner commits of linear runs on side
- * branches (one parent, one child, no refs). The newest commit of a run
- * keeps a "+N" marker and is connected directly to the oldest one.
+ * The linear runs on side branches (one parent, one child, no refs, not on the first-parent line of HEAD) that "Collapse
+ * Linear Branches" can hide: each run newest first, at least three commits long.
  */
-export function collapseLinearBranches<C extends GraphCommit>(commits: C[], labels: ReadonlyMap<string, unknown>, head: string | undefined, expanded: ReadonlySet<string>): { visible: C[]; counts: Map<string, number> } {
+export function linearRuns<C extends GraphCommit>(commits: C[], labels: ReadonlyMap<string, unknown>, head: string | undefined): string[][] {
 	const byHash = new Map(commits.map((c) => [c.hash, c]));
 	const children = new Map<string, string[]>();
 	for (const c of commits) {
@@ -135,12 +134,10 @@ export function collapseLinearBranches<C extends GraphCommit>(commits: C[], labe
 		const c = byHash.get(h);
 		return !!c && c.parents.length === 1 && (children.get(h)?.length ?? 0) === 1 && !labels.has(h) && !mainline.has(h);
 	};
-	const hidden = new Set<string>();
-	const rewrite = new Map<string, string>();
-	const counts = new Map<string, number>();
+	const runs: string[][] = [];
 	for (const c of commits) {
 		const child = children.get(c.hash)?.[0];
-		if (!linear(c.hash) || (child && linear(child) && byHash.get(child)!.parents[0] === c.hash) || expanded.has(c.hash)) {
+		if (!linear(c.hash) || (child && linear(child) && byHash.get(child)!.parents[0] === c.hash)) {
 			continue;
 		}
 		const run = [c.hash];
@@ -149,7 +146,25 @@ export function collapseLinearBranches<C extends GraphCommit>(commits: C[], labe
 			run.push(next);
 			next = byHash.get(next)!.parents[0];
 		}
-		if (run.length < 3) {
+		if (run.length >= 3) {
+			runs.push(run);
+		}
+	}
+	return runs;
+}
+
+/**
+ * "Collapse Linear Branches": hides the inner commits of linear runs on side branches (see linearRuns). The newest
+ * commit of a run keeps a "+N" marker and is connected directly to the oldest one. Runs whose newest commit is in
+ * `expanded` stay expanded; with `only`, just the runs whose newest commit is in it collapse (a single branch collapsed
+ * by clicking it).
+ */
+export function collapseLinearBranches<C extends GraphCommit>(commits: C[], labels: ReadonlyMap<string, unknown>, head: string | undefined, expanded: ReadonlySet<string>, only?: ReadonlySet<string>): { visible: C[]; counts: Map<string, number> } {
+	const hidden = new Set<string>();
+	const rewrite = new Map<string, string>();
+	const counts = new Map<string, number>();
+	for (const run of linearRuns(commits, labels, head)) {
+		if (expanded.has(run[0]) || (only && !only.has(run[0]))) {
 			continue;
 		}
 		const last = run[run.length - 1];
@@ -157,9 +172,8 @@ export function collapseLinearBranches<C extends GraphCommit>(commits: C[], labe
 			hidden.add(h);
 			rewrite.set(h, last);
 		}
-		counts.set(c.hash, run.length - 2);
+		counts.set(run[0], run.length - 2);
 	}
 	const visible = commits.filter((c) => !hidden.has(c.hash)).map((c) => (c.parents.some((p) => rewrite.has(p)) ? { ...c, parents: c.parents.map((p) => rewrite.get(p) ?? p) } : c));
 	return { visible, counts };
 }
-

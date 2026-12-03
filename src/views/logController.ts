@@ -1,3 +1,4 @@
+import * as path from 'path';
 import * as vscode from 'vscode';
 import { commitFileTarget, openDiff, revisionTarget } from '../diff';
 import type { LogQuery, Repository } from '../git/repository';
@@ -7,6 +8,8 @@ import type { CommitInfo, FileChange } from '../shared/types';
 import { isBinary } from '../shared/diff';
 import { mergeByDate } from '../shared/logMerge';
 import { parseFilterDate } from '../git/logIndexes';
+import { parseShortlogAuthors } from '../git/parsers';
+import { restrictRange } from '../shared/revisions';
 import { issueRules } from '../issueLinks';
 import { config, escapeRegex, shortHash } from '../util';
 import { DialogOverlay, DialogSurface, withDialogOrigin } from '../webviews/dialogOverlay';
@@ -38,6 +41,10 @@ export interface LogScope {
 
 const FAVORITES_KEY = 'changeline.favoriteBranches';
 const RECENT_SEARCHES_KEY = 'changeline.log.recentSearches';
+const HISTORY_OPTIONS_KEY = 'changeline.history.viewOptions';
+
+/** Branch filter value of JetBrains' "All" in a file history: the commits of all branches instead of HEAD. */
+export const ALL_BRANCHES = '*';
 
 export function favoriteBranches(repo: Repository): string[] {
 	const all = services().context.workspaceState.get<Record<string, string[]>>(FAVORITES_KEY, {});
@@ -87,6 +94,11 @@ export class LogController implements vscode.Disposable {
 		return (id && LogController.registry.get(id)) || LogController.lastFocused;
 	}
 
+	/** All open logs (the Log view and the log editor tabs). */
+	static all(): LogController[] {
+		return [...LogController.registry.values()];
+	}
+
 	static refreshAll(repo?: Repository): void {
 		for (const c of LogController.registry.values()) {
 			if (!repo || c.repoRoot === repo.root || c.repoRoot === ALL_REPOS) {
@@ -95,7 +107,7 @@ export class LogController implements vscode.Disposable {
 		}
 	}
 
-	constructor(private readonly webview: vscode.Webview, readonly scope: LogScope, surface: DialogSurface) {
+	constructor(private readonly webview: vscode.Webview, readonly scope: LogScope, surface: DialogSurface, readonly panel = false) {
 		this.id = `log-${++LogController.counter}`;
 		this.repoRoot = scope.repoRoot ?? (scope.kind === 'log' && services().repos.repositories.length > 1 ? ALL_REPOS : services().repos.current()?.root);
 		LogController.registry.set(this.id, this);
@@ -195,6 +207,9 @@ export class LogController implements vscode.Disposable {
 			.map((l) => l.split('\0'))
 			.filter(([, mail]) => mail && mail.replace(/[<>]/g, '').toLowerCase() === email)
 			.map(([name]) => name);
+		const worktreeBranches = (await repo.listWorktrees().catch(() => []))
+			.filter((w) => w.branch && w.path !== path.normalize(repo.root))
+			.map((w) => w.branch!);
 		return {
 			refs,
 			head: st.head,
@@ -202,6 +217,7 @@ export class LogController implements vscode.Disposable {
 			detached: st.detached,
 			favorites: favoriteBranches(repo),
 			mine,
+			worktreeBranches,
 			clickAction: config<'navigate' | 'filter'>('log.branchClickAction', 'navigate'),
 		};
 	}
@@ -276,7 +292,7 @@ export class LogController implements vscode.Disposable {
 		const q: LogQuery = { skip, limit, order: order ?? config<'date' | 'topo'>('log.order', 'date'), firstParent: graph.firstParent, noMerges: graph.noMerges };
 		if (this.scope.revisions) {
 			q.revisions = this.scope.revisions;
-		} else if (filters.branches && filters.branches.length) {
+		} else if (filters.branches && filters.branches.length && !filters.branches.includes(ALL_BRANCHES)) {
 			q.revisions = filters.branches;
 		}
 		if (this.scope.kind === 'history' && this.scope.path) {
@@ -319,15 +335,30 @@ export class LogController implements vscode.Disposable {
 					...(repo ? await this.refsPayload(repo) : { refs: [] }),
 					settings: {
 						dateFormat: config('log.dateFormat', 'relative'),
+						datePattern: config('log.datePattern', ''),
 						pageSize: config('log.pageSize', 1000),
 						showHash: config('log.showHashColumn', false),
 						order: config<'date' | 'topo'>('log.order', 'date'),
+						issuePreviewDelay: config('log.issuePreviewDelay', 500),
 					},
+					panel: this.panel,
+					historyOptions: this.scope.kind === 'history' ? services().context.globalState.get<Record<string, unknown>>(HISTORY_OPTIONS_KEY, {}) : undefined,
 					issueRules: await issueRules(repo),
 					signatures: config('log.showSignatures', true),
 					recentSearches: services().context.globalState.get<string[]>(RECENT_SEARCHES_KEY, []),
 					checks: config('log.showChecks', true) && !!repo && !!(await import('../hosting/detect')).detectHosting(await repo.getRemotes(), (await import('../hosting/service')).knownHosts().github, (await import('../hosting/service')).knownHosts().gitlab),
 				};
+			},
+			saveHistoryOptions: async (p: { options: Record<string, unknown> }) => {
+				const state = services().context.globalState;
+				await state.update(HISTORY_OPTIONS_KEY, { ...state.get<Record<string, unknown>>(HISTORY_OPTIONS_KEY, {}), ...p.options });
+			},
+			issuePreview: async (p: { url: string }) => {
+				const repo = this.repo;
+				const { hostingFor } = await import('../hosting/service');
+				const hosting = repo && (await hostingFor(repo, false).catch(() => undefined));
+				const info = hosting ? await hosting.provider.issueInfo(p.url).catch(() => undefined) : undefined;
+				return { url: p.url, ...info };
 			},
 			rememberSearch: async (p: { text: string }) => {
 				const state = services().context.globalState;
@@ -365,7 +396,19 @@ export class LogController implements vscode.Disposable {
 				if (!repo) {
 					return { commits: [], hasMore: false };
 				}
-				const q = this.query(p.filters, p.skip, p.limit, p.order, p);
+				const historyLimit = this.scope.kind === 'history' ? Math.max(0, config('history.limit', 0)) : 0;
+				if (historyLimit && p.skip >= historyLimit) {
+					return { commits: [], hasMore: false };
+				}
+				const q = this.query(p.filters, p.skip, historyLimit ? Math.min(p.limit, historyLimit - p.skip) : p.limit, p.order, p);
+				const branches = p.filters.branches?.filter((b) => b !== ALL_BRANCHES) ?? [];
+				if (this.scope.revisions && this.scope.kind === 'log' && branches.length) {
+					const restricted = await restrictRange(this.scope.revisions, branches, (a, b) => repo.run(['merge-base', '--all', a, b], { acceptExitCodes: [1] }).then((r) => r.stdout.split('\n').filter(Boolean), () => []));
+					if (!restricted) {
+						return { commits: [], hasMore: false };
+					}
+					q.revisions = restricted;
+				}
 				const indexed = await this.fromIndex(repo, q, p.filters);
 				if (indexed) {
 					return indexed;
@@ -388,11 +431,15 @@ export class LogController implements vscode.Disposable {
 				}
 				if (q.follow && this.scope.path) {
 					const scopePath = this.scope.path;
-					const history = await repo.fileHistory(scopePath, { skip: p.skip, limit: p.limit }).catch(() => []);
+					const history = await repo.fileHistory(scopePath, { skip: p.skip, limit: q.limit, revision: q.revisions ?? ['--branches', '--remotes', '--tags', 'HEAD'] }).catch(() => []);
 					const paths = new Map(history.map((h) => [h.hash, h.files[0]?.path ?? scopePath]));
 					commits = commits.map((c) => ({ ...c, path: paths.get(c.hash) }));
 				}
-				return { commits, hasMore: commits.length >= p.limit };
+				if (q.paths?.length || q.lineRange) {
+					const head = await this.headCommits(repo, q, commits);
+					commits = commits.map((c) => ({ ...c, inHead: head === true || head.has(c.hash) }));
+				}
+				return { commits, hasMore: historyLimit ? commits.length >= (q.limit ?? 0) && p.skip + commits.length < historyLimit : commits.length >= p.limit };
 			},
 			details: async (p: { hashes: string[]; parentIndex?: number; root?: string }) => {
 				const repo = this.repoFor(p.root);
@@ -593,36 +640,90 @@ export class LogController implements vscode.Disposable {
 		};
 	}
 
-	/** JetBrains' "Go to Hash/Branch/Tag" (⌘F in the log): a branch, tag or typed hash, selected in the log. */
-	private async goToReference(): Promise<void> {
-		const repo = this.repo;
-		if (!repo) {
+	/**
+	 * The commits of a file history or a log filtered by paths that are reachable from HEAD (the parents in the list are
+	 * rewritten, so the webview cannot tell): true when the log only follows HEAD.
+	 */
+	private async headCommits(repo: Repository, q: LogQuery, commits: CommitInfo[]): Promise<Set<string> | true> {
+		if (q.revisions?.length === 1 && q.revisions[0] === 'HEAD') {
+			return true;
+		}
+		const head = repo.state.head;
+		if (!head || !commits.length) {
+			return new Set();
+		}
+		const index = services().logIndexes?.ready(repo);
+		if (index?.has(head)) {
+			return index.reachable([head]);
+		}
+		const since = Math.min(...commits.map((c) => c.commitDate)) - 86400;
+		const out = await repo.run(['rev-list', `--since=${since}`, 'HEAD']).catch(() => undefined);
+		return new Set(out?.stdout.split('\n').filter(Boolean) ?? []);
+	}
+
+	/**
+	 * JetBrains' "Go to Hash/Branch/Tag" (⌘F in the log): a branch, tag or typed hash, selected in the log. In the log of all
+	 * repositories the references of every repository are offered with the repository's name and color; Favorites shows
+	 * the commits of the favorite branches.
+	 */
+	async goToReference(): Promise<void> {
+		const all = services().repos.repositories;
+		const repos = this.allRepos ? all.filter((r) => !this.currentFilters?.roots?.length || this.currentFilters.roots.includes(r.root)) : this.repo ? [this.repo] : [];
+		if (!repos.length) {
 			return;
 		}
-		const refs = await repo.getRefs();
-		const qp = vscode.window.createQuickPick<vscode.QuickPickItem & { ref?: string }>();
+		type Item = vscode.QuickPickItem & { ref?: string; root?: string; favorites?: string[] };
+		const perRepo = await Promise.all(repos.map((r) => r.getRefs().catch(() => [])));
+		const favorites = [...new Set(repos.flatMap((r, i) => favoriteBranches(r).filter((f) => perRepo[i].some((x) => x.shortName === f))))];
+		const icon = (type: string) => (type === 'tag' ? 'tag' : type === 'remote' ? 'cloud' : 'git-branch');
+		const base: Item[] = [
+			...(favorites.length ? [{ label: `$(star-full) ${vscode.l10n.t('Favorites')}`, description: favorites.join(', '), favorites }] : []),
+			...perRepo.flatMap((refs, i) =>
+				refs.map((r) => ({
+					label: `$(${icon(r.type)}) ${r.shortName}`,
+					description: repos.length > 1 ? repos[i].name : undefined,
+					iconPath: repos.length > 1 ? new vscode.ThemeIcon('circle-filled', new vscode.ThemeColor(rootColorId(all.indexOf(repos[i])))) : undefined,
+					ref: r.type === 'tag' ? `refs/tags/${r.shortName}` : r.shortName,
+					root: repos[i].root,
+				})),
+			),
+		];
+		const qp = vscode.window.createQuickPick<Item>();
 		qp.title = vscode.l10n.t('Go to Hash / Branch / Tag');
 		qp.placeholder = vscode.l10n.t('Enter a hash or the name of a branch or tag');
-		const base = refs.map((r) => ({ label: `${r.type === 'tag' ? '$(tag)' : r.type === 'remote' ? '$(cloud)' : '$(git-branch)'} ${r.shortName}`, ref: r.type === 'tag' ? `refs/tags/${r.shortName}` : r.shortName }));
+		qp.matchOnDescription = true;
 		qp.items = base;
 		qp.onDidChangeValue((v) => {
 			qp.items = /^[0-9a-f]{4,40}$/i.test(v.trim()) ? [{ label: `$(git-commit) ${v.trim()}`, ref: v.trim(), alwaysShow: true }, ...base] : base;
 		});
-		const picked = await new Promise<string | undefined>((resolve) => {
+		const picked = await new Promise<Item | undefined>((resolve) => {
 			qp.onDidAccept(() => {
-				resolve(qp.selectedItems[0]?.ref ?? (qp.value.trim() || undefined));
+				resolve(qp.selectedItems[0] ?? (qp.value.trim() ? { label: qp.value.trim(), ref: qp.value.trim() } : undefined));
 				qp.hide();
 			});
 			qp.onDidHide(() => resolve(undefined));
 			qp.show();
 		});
 		qp.dispose();
-		const hash = picked && (await repo.revParse(`${picked}^{commit}`).catch(() => undefined));
-		if (hash) {
-			this.selectCommit(hash);
-		} else if (picked) {
-			void vscode.window.showWarningMessage(vscode.l10n.t('Cannot find {0} in {1}.', picked, repo.name));
+		if (!picked) {
+			return;
 		}
+		if (picked.favorites) {
+			this.setFilters({ ...(this.currentFilters ?? {}), branches: picked.favorites });
+			return;
+		}
+		const ref = picked.ref!;
+		for (const repo of picked.root ? repos.filter((r) => r.root === picked.root) : repos) {
+			const hash = await repo.revParse(`${ref}^{commit}`).catch(() => undefined);
+			if (hash) {
+				if (this.allRepos) {
+					this.focusRoot = repo.root;
+				}
+				this.selectCommit(hash);
+				return;
+			}
+		}
+		void vscode.window.showWarningMessage(vscode.l10n.t('Cannot find {0} in {1}.', ref, repos.map((r) => r.name).join(', ')));
 	}
 
 	private async pickBranches(current: string[]): Promise<string[] | undefined> {
@@ -633,6 +734,7 @@ export class LogController implements vscode.Disposable {
 		const refs = repo.refs;
 		const favorites = favoriteBranches(repo).filter((f) => refs.some((r) => r.shortName === f));
 		const items: (vscode.QuickPickItem & { ref?: string; refs?: string[] })[] = [
+			...(this.scope.kind === 'history' ? [{ label: vscode.l10n.t('All'), description: vscode.l10n.t('All local and remote branches'), ref: ALL_BRANCHES, picked: current.includes(ALL_BRANCHES), iconPath: new vscode.ThemeIcon('git-merge') }] : []),
 			{ label: 'HEAD', description: vscode.l10n.t('Current branch'), ref: 'HEAD', picked: current.includes('HEAD') },
 			...(favorites.length ? [{ label: vscode.l10n.t('Favorite branches'), description: favorites.join(', '), refs: favorites, iconPath: new vscode.ThemeIcon('star-full') }] : []),
 			{ label: vscode.l10n.t('Local'), kind: vscode.QuickPickItemKind.Separator },
@@ -645,7 +747,7 @@ export class LogController implements vscode.Disposable {
 		const qp = vscode.window.createQuickPick<(typeof items)[number]>();
 		qp.canSelectMany = true;
 		qp.matchOnDescription = true;
-		qp.placeholder = vscode.l10n.t('Filter log by branches (none selected = all); type a range like main..feature');
+		qp.placeholder = this.scope.kind === 'history' ? vscode.l10n.t('Filter the history by branches (none selected = HEAD); type a revision') : vscode.l10n.t('Filter log by branches (none selected = all); type a range like main..feature');
 		const typedRanges = current.filter((c) => c.includes('..')).map((c) => ({ label: c, description: vscode.l10n.t('range'), ref: c, picked: true }));
 		qp.items = [...typedRanges, ...items];
 		qp.selectedItems = qp.items.filter((i) => i.picked);
@@ -667,23 +769,62 @@ export class LogController implements vscode.Disposable {
 		if (!picked) {
 			return undefined;
 		}
-		return [...new Set(picked.flatMap((p) => p.refs ?? (p.ref ? [p.ref] : [])))];
+		const refsPicked = [...new Set(picked.flatMap((p) => p.refs ?? (p.ref ? [p.ref] : [])))];
+		return refsPicked.includes(ALL_BRANCHES) ? [ALL_BRANCHES] : refsPicked;
 	}
 
+	/** Every author of the repositories (from the log index when it is up to date, else `git shortlog`), not only those of the loaded commits. */
+	private async allAuthors(loaded: string[]): Promise<string[]> {
+		const repos = this.allRepos ? services().repos.repositories : this.repo ? [this.repo] : [];
+		const names = new Set(loaded);
+		for (const repo of repos) {
+			const index = services().logIndexes?.ready(repo);
+			if (index && [repo.state.head, ...repo.refs.map((r) => r.hash)].every((h) => !h || index.has(h))) {
+				index.authors().forEach((n) => names.add(n));
+				continue;
+			}
+			const out = await repo.run(['shortlog', '-sne', '--all']).catch(() => undefined);
+			parseShortlogAuthors(out?.stdout ?? '').forEach((n) => names.add(n));
+		}
+		return [...names].sort((a, b) => a.localeCompare(b));
+	}
+
+	/** JetBrains' user filter: all authors to choose from, and a typed name that is not in the list is accepted as well. */
 	private async pickUsers(current: string[], authors: string[]): Promise<string[] | undefined> {
 		const repo = this.repo;
 		const me = repo ? (await repo.getUser()).name : undefined;
-		const names = [...new Set(authors)].sort((a, b) => a.localeCompare(b));
+		const names = await this.allAuthors([...authors, ...current]);
 		const items: vscode.QuickPickItem[] = [];
 		if (me) {
-			items.push({ label: me, description: 'me', picked: current.includes(me) });
+			items.push({ label: me, description: vscode.l10n.t('me'), picked: current.includes(me) });
 		}
 		for (const n of names) {
 			if (n !== me) {
 				items.push({ label: n, picked: current.includes(n) });
 			}
 		}
-		const picked = await vscode.window.showQuickPick(items, { canPickMany: true, placeHolder: vscode.l10n.t('Filter log by users (none selected = all)') });
+		const qp = vscode.window.createQuickPick<vscode.QuickPickItem>();
+		qp.canSelectMany = true;
+		qp.title = vscode.l10n.t('User');
+		qp.placeholder = vscode.l10n.t('Filter log by users (none selected = all); type a name that is not listed');
+		qp.items = items;
+		qp.selectedItems = items.filter((i) => i.picked);
+		qp.onDidChangeValue((v) => {
+			const typed = v.trim();
+			const selected = qp.selectedItems;
+			qp.items = typed && !items.some((i) => i.label.toLowerCase() === typed.toLowerCase()) ? [{ label: typed, description: vscode.l10n.t('typed name'), alwaysShow: true }, ...items] : items;
+			qp.selectedItems = qp.items.filter((i) => selected.some((x) => x.label === i.label));
+		});
+		const picked = await new Promise<readonly vscode.QuickPickItem[] | undefined>((resolve) => {
+			qp.onDidAccept(() => {
+				const typed = qp.value.trim();
+				resolve(qp.selectedItems.length || !typed ? qp.selectedItems : [{ label: typed }]);
+				qp.hide();
+			});
+			qp.onDidHide(() => resolve(undefined));
+			qp.show();
+		});
+		qp.dispose();
 		return picked ? picked.map((p) => p.label) : undefined;
 	}
 
@@ -753,6 +894,14 @@ export class LogController implements vscode.Disposable {
 		this.disposables.forEach((d) => d.dispose());
 	}
 }
+
+/** Theme color of a repository in the log of all repositories (root stripe, Go to Hash/Branch/Tag). */
+export function rootColorId(index: number): string {
+	return `changeline.logRoot${(Math.max(0, index) % ROOT_COLORS) + 1}`;
+}
+
+/** Number of contributed repository colors (`changeline.logRoot1` …). */
+export const ROOT_COLORS = 12;
 
 export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
 	static readonly viewId = 'changeline.log';

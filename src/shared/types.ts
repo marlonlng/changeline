@@ -14,6 +14,8 @@ export interface CommitInfo {
 	root?: string;
 	/** Path of the file at this commit in a file history that follows renames. */
 	path?: string;
+	/** Whether the commit is reachable from HEAD, sent where the log cannot tell from the parents (file history, paths filter). */
+	inHead?: boolean;
 	author: string;
 	authorEmail: string;
 	authorDate: number;

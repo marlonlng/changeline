@@ -53,3 +53,17 @@ export function hostingIssueRules(kind: 'github' | 'gitlab', webUrl: string): Is
 				{ pattern: '(?<![\\w/])!(\\d+)\\b', link: `${base}/-/merge_requests/$1` },
 			];
 }
+
+/** The issue, pull request or merge request an issue link of the hosting points to, for the issue preview. */
+export function issueReference(url: string, webUrl: string): { kind: 'issue' | 'pull' | 'mergeRequest'; number: number } | undefined {
+	const base = webUrl.replace(/\/+$/, '').toLowerCase();
+	const lower = url.toLowerCase();
+	if (!lower.startsWith(`${base}/`)) {
+		return undefined;
+	}
+	const m = /^\/(?:-\/)?(issues|pull|merge_requests)\/(\d+)(?:[/?#]|$)/.exec(url.slice(base.length));
+	if (!m) {
+		return undefined;
+	}
+	return { kind: m[1] === 'issues' ? 'issue' : m[1] === 'pull' ? 'pull' : 'mergeRequest', number: Number(m[2]) };
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { FileTree, Icon, IconButton, useSplitter } from '../common/components';
 import { fullDate } from '../common/format';
 import { call, getState, patchState } from '../common/rpc';
@@ -6,6 +6,83 @@ import type { Details } from './types';
 import { IssueRule, linkIssues } from '../../src/shared/issueLinks';
 import type { FileChange } from '../../src/shared/types';
 import { plural, t, tx } from '../common/l10n';
+
+let previewDelay = 0;
+
+/** Milliseconds the mouse rests on an issue link before its preview shows (`changeline.log.issuePreviewDelay`; 0 = off). */
+export function setIssuePreviewDelay(ms: number): void {
+	previewDelay = ms;
+}
+
+interface IssueInfo {
+	url: string;
+	title?: string;
+	state?: string;
+}
+
+function stateLabel(state: string): string {
+	switch (state) {
+		case 'open':
+			return t('Opened');
+		case 'closed':
+			return t('Closed');
+		case 'merged':
+			return t('Merged');
+		default:
+			return state;
+	}
+}
+
+/** An issue reference that opens the tracker; resting on it shows the title and state of the issue (JetBrains' issue preview). */
+function IssueLink({ text, url }: { text: string; url: string }) {
+	const [info, setInfo] = useState<{ x: number; y: number; data: IssueInfo } | undefined>(undefined);
+	const timer = useRef(0);
+	useEffect(() => () => window.clearTimeout(timer.current), []);
+	const leave = () => {
+		window.clearTimeout(timer.current);
+		timer.current = 0;
+		setInfo(undefined);
+	};
+	return (
+		<a
+			class="jg-link issue-link"
+			title={previewDelay > 0 ? undefined : url}
+			onMouseEnter={(e) => {
+				if (previewDelay <= 0) {
+					return;
+				}
+				const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+				window.clearTimeout(timer.current);
+				const at = { x: Math.max(0, Math.min(r.left, window.innerWidth - 300)), y: r.bottom + 4 };
+				timer.current = window.setTimeout(() => {
+					call<IssueInfo>('issuePreview', { url }).then(
+						(data) => timer.current && setInfo({ ...at, data: data ?? { url } }),
+						() => timer.current && setInfo({ ...at, data: { url } }),
+					);
+				}, previewDelay);
+			}}
+			onMouseLeave={leave}
+			onClick={() => {
+				leave();
+				void call('openUrl', { url });
+			}}
+		>
+			{text}
+			{info && (
+				<span class="issue-preview" style={{ left: `${info.x}px`, top: `${info.y}px` }}>
+					{info.data.title ? (
+						<>
+							{info.data.state && <span class={`issue-state ${info.data.state}`}>{stateLabel(info.data.state)}</span>}
+							<span class="issue-title">{info.data.title}</span>
+							<br />
+						</>
+					) : null}
+					<span class="issue-url">{info.data.url}</span>
+				</span>
+			)}
+		</a>
+	);
+}
 
 /** Text with issue references as links to the tracker. */
 export function IssueText({ text, rules, onHash }: { text: string; rules?: IssueRule[]; onHash?: (hash: string) => void }) {
@@ -25,9 +102,7 @@ export function IssueText({ text, rules, onHash }: { text: string; rules?: Issue
 		<>
 			{(rules?.length ? linkIssues(text, rules) : [{ text, url: undefined }]).map((p) =>
 				p.url ? (
-					<a class="jg-link issue-link" title={p.url} onClick={() => call('openUrl', { url: p.url })}>
-						{p.text}
-					</a>
+					<IssueLink text={p.text} url={p.url} />
 				) : (
 					hashes(p.text)
 				),
@@ -36,7 +111,7 @@ export function IssueText({ text, rules, onHash }: { text: string; rules?: Issue
 	);
 }
 
-export function DetailsPane(props: { details?: Details; loading: boolean; logId: string; rootName?: string; highlightPath?: string; parentIndex: number; onParentChange: (index: number) => void; onNavigate: (hash: string) => void; onFileSelect?: (file: FileChange | undefined) => void; issueRules?: IssueRule[]; diffPreview?: boolean; onToggleDiffPreview?: () => void }) {
+export function DetailsPane(props: { details?: Details; loading: boolean; logId: string; rootName?: string; highlightPath?: string; parentIndex: number; onParentChange: (index: number) => void; onNavigate: (hash: string) => void; onFileSelect?: (file: FileChange | undefined) => void; issueRules?: IssueRule[]; showMessage?: boolean; diffPreview?: boolean; onToggleDiffPreview?: () => void }) {
 	const [groupByDir, setGroupByDir] = useState<boolean>(getState<{ detailsGroup: boolean }>().detailsGroup ?? true);
 	const [selected, setSelected] = useState<string[]>([]);
 	const [selectedGroup, setSelectedGroup] = useState(0);
@@ -173,6 +248,14 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 							/>
 						</div>
 					))
+				) : single && single.parents.length > 1 && props.parentIndex === -1 && !d.files.length ? (
+					<div class="merged-clean jg-muted">
+						{t('Merged without conflicts')}
+						<br />
+						<a class="jg-link" onClick={() => props.onParentChange(-2)}>
+							{t('Show Changes to All Parents')}
+						</a>
+					</div>
 				) : (
 					<FileTree
 						files={d.files}
@@ -194,98 +277,100 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 					/>
 				)}
 			</div>
-			<div class="jg-splitter-h" onMouseDown={onSplit as any} />
-			<div class="jg-scroll details-message" style={{ height: `${messageHeight}px` }}>
-				{single ? (
-					<div class="commit-info">
-						<div class="subject">
-							<IssueText text={single.subject} rules={props.issueRules} onHash={(h) => void call('selectHash', { hash: h, root: d.root })} />
-						</div>
-						{single.body.split('\n').slice(1).join('\n').trim() && (
-							<pre class="body">
-								<IssueText text={single.body.split('\n').slice(1).join('\n').trim()} rules={props.issueRules} onHash={(h) => void call('selectHash', { hash: h, root: d.root })} />
-							</pre>
-						)}
-						<div class="meta">
-							<span class="hash" title={t('Click to copy')} onClick={() => call('command', { command: 'changeline.copyText', args: [single.hash] })}>
-								{single.hash.slice(0, 8)}
-							</span>{' '}
-							{tx('{0} {1} on {2}', <span class="author">{single.author}</span>, <a class="jg-link jg-muted" title={t('Send an email to {0}', single.authorEmail)} onClick={() => void call('openUrl', { url: `mailto:${single.authorEmail}` })}>&lt;{single.authorEmail}&gt;</a>, fullDate(single.authorDate))}
-						</div>
-						{props.rootName && <div class="meta jg-muted">{t('Repository: {0}', props.rootName)}</div>}
-						{(single.committer !== single.author || single.commitDate !== single.authorDate) && (
-							<div class="meta jg-muted">
-								{t('committed by {0} on {1}', single.committer, fullDate(single.commitDate))}
+			{props.showMessage !== false && <div class="jg-splitter-h" onMouseDown={onSplit as any} />}
+			{props.showMessage !== false && (
+				<div class="jg-scroll details-message" style={{ height: `${messageHeight}px` }}>
+					{single ? (
+						<div class="commit-info">
+							<div class="subject">
+								<IssueText text={single.subject} rules={props.issueRules} onHash={(h) => void call('selectHash', { hash: h, root: d.root })} />
 							</div>
-						)}
-						{verified?.hash === single.hash && verified.signature && verified.signature.status !== 'N' && (
-							<div class={`meta signature sig-${verified.signature.status}`}>
-								<Icon name={verified.signature.status === 'G' ? 'verified-filled' : verified.signature.status === 'N' ? 'unverified' : 'warning'} />{' '}
-								{verified.signature.status === 'G'
-									? t('Signed by {0}', verified.signature.signer || '?')
-									: verified.signature.status === 'U'
-										? t('Signed by {0} (untrusted key)', verified.signature.signer || '?')
-										: verified.signature.status === 'B'
-											? t('Bad signature')
-											: t('Signature cannot be verified ({0})', verified.signature.status)}
+							{single.body.split('\n').slice(1).join('\n').trim() && (
+								<pre class="body">
+									<IssueText text={single.body.split('\n').slice(1).join('\n').trim()} rules={props.issueRules} onHash={(h) => void call('selectHash', { hash: h, root: d.root })} />
+								</pre>
+							)}
+							<div class="meta">
+								<span class="hash" title={t('Click to copy')} onClick={() => call('command', { command: 'changeline.copyText', args: [single.hash] })}>
+									{single.hash.slice(0, 8)}
+								</span>{' '}
+								{tx('{0} {1} on {2}', <span class="author">{single.author}</span>, <a class="jg-link jg-muted" title={t('Send an email to {0}', single.authorEmail)} onClick={() => void call('openUrl', { url: `mailto:${single.authorEmail}` })}>&lt;{single.authorEmail}&gt;</a>, fullDate(single.authorDate))}
 							</div>
-						)}
-						{verified?.hash === single.hash && verified.checks && verified.checks.state !== 'none' && (
-							<div class={`meta checks checks-${verified.checks.state}`}>
-								<Icon name={verified.checks.state === 'success' ? 'pass-filled' : verified.checks.state === 'failure' ? 'error' : 'clock'} />{' '}
-								{verified.checks.url ? (
-									<a class="jg-link" onClick={() => call('openUrl', { url: verified.checks!.url })}>
-										{checksText(verified.checks)}
-									</a>
+							{props.rootName && <div class="meta jg-muted">{t('Repository: {0}', props.rootName)}</div>}
+							{(single.committer !== single.author || single.commitDate !== single.authorDate) && (
+								<div class="meta jg-muted">
+									{t('committed by {0} on {1}', single.committer, fullDate(single.commitDate))}
+								</div>
+							)}
+							{verified?.hash === single.hash && verified.signature && verified.signature.status !== 'N' && (
+								<div class={`meta signature sig-${verified.signature.status}`}>
+									<Icon name={verified.signature.status === 'G' ? 'verified-filled' : verified.signature.status === 'N' ? 'unverified' : 'warning'} />{' '}
+									{verified.signature.status === 'G'
+										? t('Signed by {0}', verified.signature.signer || '?')
+										: verified.signature.status === 'U'
+											? t('Signed by {0} (untrusted key)', verified.signature.signer || '?')
+											: verified.signature.status === 'B'
+												? t('Bad signature')
+												: t('Signature cannot be verified ({0})', verified.signature.status)}
+								</div>
+							)}
+							{verified?.hash === single.hash && verified.checks && verified.checks.state !== 'none' && (
+								<div class={`meta checks checks-${verified.checks.state}`}>
+									<Icon name={verified.checks.state === 'success' ? 'pass-filled' : verified.checks.state === 'failure' ? 'error' : 'clock'} />{' '}
+									{verified.checks.url ? (
+										<a class="jg-link" onClick={() => call('openUrl', { url: verified.checks!.url })}>
+											{checksText(verified.checks)}
+										</a>
+									) : (
+										checksText(verified.checks)
+									)}
+								</div>
+							)}
+							{single.parents.length > 0 && (
+								<div class="meta jg-muted">
+									{single.parents.length > 1 ? t('Parents:') : t('Parent:')}{' '}
+									{single.parents.map((p) => (
+										<a class="jg-link mono" onClick={() => props.onNavigate(p)}>
+											{p.slice(0, 8)}{' '}
+										</a>
+									))}
+								</div>
+							)}
+							<div class="meta containing">
+								{containing?.hash !== single.hash ? (
+									<span class="jg-muted">{t('Looking for branches…')}</span>
 								) : (
-									checksText(verified.checks)
+									<span class="jg-muted">
+										{containing.branches.length === 1
+											? t('In {0} branch: {1}', 1, containing.branches[0])
+											: t('In {0} branches: {1}', containing.branches.length, (allBranches ? containing.branches : containing.branches.slice(0, 5)).join(', ') || '–')}
+										{!allBranches && containing.branches.length > 5 && (
+											<>
+												{' '}
+												<a class="jg-link" onClick={() => setAllBranches(true)}>
+													{t('Show All')}
+												</a>
+											</>
+										)}
+										{containing.tags.length > 0 && ' · ' + t('Tags: {0}', containing.tags.join(', '))}
+									</span>
 								)}
 							</div>
-						)}
-						{single.parents.length > 0 && (
-							<div class="meta jg-muted">
-								{single.parents.length > 1 ? t('Parents:') : t('Parent:')}{' '}
-								{single.parents.map((p) => (
-									<a class="jg-link mono" onClick={() => props.onNavigate(p)}>
-										{p.slice(0, 8)}{' '}
-									</a>
-								))}
-							</div>
-						)}
-						<div class="meta containing">
-							{containing?.hash !== single.hash ? (
-								<span class="jg-muted">{t('Looking for branches…')}</span>
-							) : (
-								<span class="jg-muted">
-									{containing.branches.length === 1
-										? t('In {0} branch: {1}', 1, containing.branches[0])
-										: t('In {0} branches: {1}', containing.branches.length, (allBranches ? containing.branches : containing.branches.slice(0, 5)).join(', ') || '–')}
-									{!allBranches && containing.branches.length > 5 && (
-										<>
-											{' '}
-											<a class="jg-link" onClick={() => setAllBranches(true)}>
-												{t('Show All')}
-											</a>
-										</>
-									)}
-									{containing.tags.length > 0 && ' · ' + t('Tags: {0}', containing.tags.join(', '))}
-								</span>
-							)}
 						</div>
-					</div>
-				) : (
-					<div class="commit-info">
-						{d.commits.map((c) => (
-							<div class="multi-row">
-								<a class="jg-link mono" onClick={() => props.onNavigate(c.hash)}>
-									{c.hash.slice(0, 8)}
-								</a>{' '}
-								{c.subject} <span class="jg-muted">— {c.author}</span>
-							</div>
-						))}
-					</div>
-				)}
-			</div>
+					) : (
+						<div class="commit-info">
+							{d.commits.map((c) => (
+								<div class="multi-row">
+									<a class="jg-link mono" onClick={() => props.onNavigate(c.hash)}>
+										{c.hash.slice(0, 8)}
+									</a>{' '}
+									{c.subject} <span class="jg-muted">— {c.author}</span>
+								</div>
+							))}
+						</div>
+					)}
+				</div>
+			)}
 		</div>
 	);
 }

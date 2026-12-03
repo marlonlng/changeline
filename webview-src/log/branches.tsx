@@ -178,7 +178,22 @@ export function BranchesPane(props: {
 					}}
 				/>
 			</div>
-			<div class="jg-scroll branch-list jg-focus-within" tabIndex={0}>
+			<div
+				class="jg-scroll branch-list jg-focus-within"
+				tabIndex={0}
+				onKeyDown={(e) => {
+					if (!focused) {
+						return;
+					}
+					if (e.key === ' ' && !e.metaKey && !e.ctrlKey && !e.altKey && focused.type !== 'tag') {
+						e.preventDefault();
+						props.onCommand('changeline.logBranch.favorite', [refArgs(focused)]);
+					} else if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'c' && !window.getSelection()?.toString()) {
+						e.preventDefault();
+						props.onCommand('changeline.copyText', [focused.shortName]);
+					}
+				}}
+			>
 				{nodes.map((n) => {
 					const isRef = n.kind === 'ref' && n.ref;
 					const ref = n.ref;
@@ -196,6 +211,7 @@ export function BranchesPane(props: {
 							isRemote: ref?.type === 'remote',
 							isTag: ref?.type === 'tag',
 							hasUpstream: !!ref?.upstream,
+							inWorktree: ref?.type === 'head' && !!props.refs.worktreeBranches?.includes(ref.shortName),
 							multipleRefs: multiSelected,
 							selectedRefs: multiSelected ? multi.map((m) => ({ ref: m.replace(/^refs\/tags\//, ''), refType: m.startsWith('refs/tags/') ? 'tag' : props.refs.refs.find((r) => r.shortName === m && r.type !== 'tag')?.type ?? 'head' })) : undefined,
 							preventDefaultContextMenuItems: true,

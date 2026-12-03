@@ -33,6 +33,8 @@ export interface RefsPayload {
 	detached?: boolean;
 	favorites?: string[];
 	mine?: string[];
+	/** Local branches checked out in another worktree (Open Worktree). */
+	worktreeBranches?: string[];
 	clickAction?: 'navigate' | 'filter';
 }
 
@@ -42,7 +44,11 @@ export interface InitData extends RefsPayload {
 	repos: { root: string; name: string }[];
 	repoRoot?: string;
 	user: { name?: string; email?: string };
-	settings: { dateFormat: 'relative' | 'absolute'; pageSize: number; showHash: boolean; order: 'date' | 'topo' };
+	settings: { dateFormat: 'relative' | 'absolute'; datePattern?: string; pageSize: number; showHash: boolean; order: 'date' | 'topo'; issuePreviewDelay?: number };
+	/** The log is an editor tab (not the Log view), so it gets its own "Open Another Log Tab" button. */
+	panel?: boolean;
+	/** View options shared by all History tabs. */
+	historyOptions?: Record<string, unknown>;
 	issueRules: { pattern: string; link: string }[];
 	checks?: boolean;
 	signatures?: boolean;

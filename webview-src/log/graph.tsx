@@ -14,13 +14,13 @@ export function graphWidth(row: GraphRow): number {
 	return Math.min(row.width, MAX_LANES) * LANE_WIDTH + 4;
 }
 
-export function GraphCell({ row, isHead, dimmed, onJump }: { row: GraphRow; isHead: boolean; dimmed: boolean; onJump?: (hash: string) => void }) {
+export function GraphCell({ row, isHead, onJump, onNodeClick }: { row: GraphRow; isHead: boolean; onJump?: (hash: string) => void; onNodeClick?: () => boolean }) {
 	const h = ROW_HEIGHT;
 	const ys = [0, h / 2, h];
 	const x = (lane: number) => Math.min(lane, MAX_LANES - 1) * LANE_WIDTH + LANE_WIDTH / 2;
 	const width = graphWidth(row);
 	return (
-		<svg class="graph" width={width} height={h} style={{ opacity: dimmed ? 0.45 : 1 }}>
+		<svg class="graph" width={width} height={h}>
 			{row.lines.map((l, i) => {
 				const x1 = x(l.x1);
 				const x2 = x(l.x2);
@@ -52,6 +52,21 @@ export function GraphCell({ row, isHead, dimmed, onJump }: { row: GraphRow; isHe
 				<circle cx={x(row.node)} cy={h / 2} r={4.5} fill="var(--vscode-editor-background)" stroke={graphColor(row.color)} stroke-width="2" />
 			) : (
 				<circle cx={x(row.node)} cy={h / 2} r={3.5} fill={graphColor(row.color)} />
+			)}
+			{onNodeClick && (
+				<rect
+					class="node-hit"
+					x={x(row.node) - 7}
+					y={h / 2 - 7}
+					width={14}
+					height={14}
+					fill="transparent"
+					onClick={(e) => {
+						if (onNodeClick()) {
+							e.stopPropagation();
+						}
+					}}
+				/>
 			)}
 		</svg>
 	);

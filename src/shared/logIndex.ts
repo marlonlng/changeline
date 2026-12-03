@@ -260,6 +260,15 @@ export class LogIndexData {
 		return result;
 	}
 
+	/** The names of all authors, the most active first (the user filter of the log lists them). */
+	authors(): string[] {
+		const counts = new Map<string, number>();
+		for (const c of this.ordered) {
+			counts.set(c.author, (counts.get(c.author) ?? 0) + 1);
+		}
+		return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
+	}
+
 	/** Commits whose hash starts with the text or whose message or author contains it, for the commit search. */
 	search(text: string, limit: number): IndexedCommit[] {
 		const q = text.trim().toLowerCase();

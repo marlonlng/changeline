@@ -2,12 +2,12 @@ import '../common/base.css';
 import './style.css';
 import { render } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { collapseLinearBranches, GraphRow, layoutGraph } from '../../src/shared/graph';
+import { collapseLinearBranches, GraphRow, layoutGraph, linearRuns } from '../../src/shared/graph';
 import { Icon, IconButton, PopupMenu, useSplitter } from '../common/components';
 import { formatDate, fullDate } from '../common/format';
 import { call, getState, on, patchState } from '../common/rpc';
 import { BranchesPane } from './branches';
-import { DetailsPane, IssueText } from './details';
+import { DetailsPane, IssueText, setIssuePreviewDelay } from './details';
 import { GraphCell, graphColor, ROW_HEIGHT } from './graph';
 import type { CommitInfo, Details, Filters, InitData, RefLabel, RefsPayload } from './types';
 import { plural, t } from '../common/l10n';
@@ -36,6 +36,9 @@ interface ViewOptions {
 	compactRefs: boolean;
 	tagNames: boolean;
 	showDiffPreview: boolean;
+	previewBottom: boolean;
+	showCommitDetails: boolean;
+	mergeSeparately: boolean;
 	dateFormat: 'relative' | 'absolute';
 	colAuthor: number;
 	colDate: number;
@@ -105,6 +108,9 @@ function reachableFrom(head: string | undefined, commits: CommitInfo[]): Set<str
 	return set;
 }
 
+/** View options a History tab shares with the other History tabs (JetBrains keeps them per tool window, not per tab). */
+const HISTORY_OPTIONS: (keyof ViewOptions)[] = ['showDetails', 'showHash', 'commitTimestamp', 'showAuthorCol', 'showDateCol', 'showDiffPreview', 'previewBottom', 'showCommitDetails', 'dateFormat', 'colAuthor', 'colDate', 'colHash'];
+
 function FilterButton(props: { label: string; icon: string; compact: boolean; value?: string; onClick: () => void; onClear: () => void }) {
 	return (
 		<span class={`filter-btn${props.value ? ' active' : ''}`}>
@@ -159,6 +165,9 @@ function App() {
 		compactRefs: saved.compactRefs ?? false,
 		tagNames: saved.tagNames ?? false,
 		showDiffPreview: saved.showDiffPreview ?? false,
+		previewBottom: saved.previewBottom ?? false,
+		showCommitDetails: saved.showCommitDetails ?? true,
+		mergeSeparately: saved.mergeSeparately ?? false,
 		dateFormat: saved.dateFormat ?? 'relative',
 		colAuthor: saved.colAuthor ?? 130,
 		colDate: saved.colDate ?? 130,
@@ -167,6 +176,7 @@ function App() {
 	const [branchWidth, onBranchSplit] = useSplitter('branches', 200, { min: 120, max: 600 });
 	const [detailsWidth, onDetailsSplit] = useSplitter('details', 340, { min: 180, max: 900, invert: true });
 	const [previewWidth, onPreviewSplit] = useSplitter('preview', 560, { min: 240, max: 1600, invert: true });
+	const [previewHeight, onPreviewHSplit] = useSplitter('previewBottom', 260, { vertical: true, invert: true, min: 80, max: 1200 });
 	const [previewFile, setPreviewFile] = useState<FileChange | undefined>(undefined);
 	const [preview, setPreview] = useState<PreviewData | undefined>(undefined);
 	const [previewLoading, setPreviewLoading] = useState(false);
@@ -244,6 +254,10 @@ function App() {
 		const next = { ...opts, ...patch };
 		setOpts(next);
 		patchState(patch);
+		const shared = Object.fromEntries(Object.entries(patch).filter(([k]) => HISTORY_OPTIONS.includes(k as keyof ViewOptions)));
+		if (isHistory && Object.keys(shared).length) {
+			void call('saveHistoryOptions', { options: shared });
+		}
 	};
 
 	const [filteredGraph, setFilteredGraph] = useState(false);
@@ -296,12 +310,24 @@ function App() {
 			setInit(d);
 			setRecentSearches(d.recentSearches ?? []);
 			setRefs(d);
+			setIssuePreviewDelay(d.settings.issuePreviewDelay ?? 0);
 			const f: Filters = d.scope.filters ?? {};
 			setFilters(f);
 			setText(f.text ?? '');
-			if (d.scope.kind === 'history') {
-				setOpts((o) => ({ ...o, showBranches: false }));
-			}
+			setOpts((o) => {
+				const own = getState<ViewOptions>();
+				const next = { ...o, dateFormat: own.dateFormat ?? d.settings.dateFormat ?? 'relative' };
+				if (d.scope.kind !== 'history') {
+					return next;
+				}
+				const shared = { showDiffPreview: true, ...(d.historyOptions ?? {}) } as Partial<ViewOptions>;
+				for (const key of HISTORY_OPTIONS) {
+					if (own[key] === undefined && shared[key] !== undefined) {
+						(next as Record<string, unknown>)[key] = shared[key];
+					}
+				}
+				return { ...next, showBranches: false };
+			});
 			void load(f, false, []);
 		});
 	}, []);
@@ -318,6 +344,8 @@ function App() {
 	selectedRef.current = selected;
 	const commitsRef = useRef(allCommits);
 	commitsRef.current = allCommits;
+	const mergeSeparatelyRef = useRef(opts.mergeSeparately);
+	mergeSeparatelyRef.current = opts.mergeSeparately;
 
 	useEffect(() => {
 		const offs = [
@@ -369,12 +397,33 @@ function App() {
 	const graphEnabled = filteredGraph || (!filters.users?.length && !filters.text && !filters.since && !filters.until);
 	const labels = useMemo(() => buildLabels(refs), [refs]);
 	const [expandedRuns, setExpandedRuns] = useState<Set<string>>(new Set());
-	const collapsed = useMemo(() => (opts.collapseLinear && graphEnabled ? collapseLinearBranches(allCommits, labels, refs.head, expandedRuns) : undefined), [allCommits, labels, refs.head, opts.collapseLinear, graphEnabled, expandedRuns]);
+	const [collapsedRuns, setCollapsedRuns] = useState<Set<string>>(new Set());
+	const runs = useMemo(() => (graphEnabled ? linearRuns(allCommits, labels, refs.head) : []), [allCommits, labels, refs.head, graphEnabled]);
+	const collapsed = useMemo(
+		() => (graphEnabled && (opts.collapseLinear || collapsedRuns.size) ? collapseLinearBranches(allCommits, labels, refs.head, expandedRuns, opts.collapseLinear ? undefined : collapsedRuns) : undefined),
+		[allCommits, labels, refs.head, opts.collapseLinear, graphEnabled, expandedRuns, collapsedRuns],
+	);
+	/** Collapses or expands the linear branch a commit belongs to, like a click on a branch of the JetBrains graph. */
+	const toggleRun = (hash: string): boolean => {
+		const run = runs.find((r) => r.includes(hash));
+		if (!run) {
+			return false;
+		}
+		const top = run[0];
+		const isCollapsed = !!collapsed?.counts.has(top);
+		const without = (set: Set<string>) => new Set([...set].filter((h) => h !== top));
+		if (opts.collapseLinear) {
+			setExpandedRuns(isCollapsed ? new Set([...expandedRuns, top]) : without(expandedRuns));
+		} else {
+			setCollapsedRuns(isCollapsed ? without(collapsedRuns) : new Set([...collapsedRuns, top]));
+		}
+		return true;
+	};
 	const commits = useMemo(() => (collapsed ? collapsed.visible : allCommits), [collapsed, allCommits]);
 	const graph = useMemo<GraphRow[]>(() => (graphEnabled ? layoutGraph(commits, { longEdges: opts.longEdges }) : []), [commits, graphEnabled, opts.longEdges]);
 	const visibleRef = useRef(commits);
 	visibleRef.current = commits;
-	const inHead = useMemo(() => reachableFrom(refs.head, commits), [refs.head, commits]);
+	const inHead = useMemo(() => (commits.some((c) => c.inHead !== undefined) ? new Set(commits.filter((c) => c.inHead).map((c) => c.hash)) : reachableFrom(refs.head, commits)), [refs.head, commits]);
 	const [notPicked, setNotPicked] = useState<Set<string> | undefined>(undefined);
 	const pickedBranch = opts.highlightNotPicked && filters.branches?.length === 1 ? filters.branches[0] : undefined;
 	useEffect(() => {
@@ -398,10 +447,11 @@ function App() {
 			return;
 		}
 		setDetailsLoading(true);
-		setParentIndex(-1);
+		const parent = mergeSeparatelyRef.current ? -2 : -1;
+		setParentIndex(parent);
 		detailsTimer.current = window.setTimeout(async () => {
 			try {
-				const d = await call<Details>('details', { hashes: sel.map((c) => c.hash), root: sel[0].root });
+				const d = await call<Details>('details', { hashes: sel.map((c) => c.hash), root: sel[0].root, parentIndex: parent });
 				setDetails(d);
 			} catch (e) {
 				setDetails(undefined);
@@ -616,8 +666,10 @@ function App() {
 	const bw = Math.min(branchWidth, Math.max(120, totalWidth * 0.24));
 	const dw = Math.min(detailsWidth, Math.max(180, totalWidth * 0.36));
 	const showPreview = opts.showDetails && opts.showDiffPreview;
+	const previewRight = showPreview && !opts.previewBottom;
+	const previewBelow = showPreview && opts.previewBottom;
 	const pw = Math.min(previewWidth, Math.max(240, totalWidth * 0.45));
-	const centerWidth = totalWidth - (showBranches ? bw : 0) - (opts.showDetails ? dw : 0) - (showPreview ? pw : 0);
+	const centerWidth = totalWidth - (showBranches ? bw : 0) - (opts.showDetails ? dw : 0) - (previewRight ? pw : 0);
 	const showAuthor = opts.showAuthorCol && centerWidth > 470;
 	const showDate = opts.showDateCol && centerWidth > 360;
 	const showHashCol = opts.showHash && centerWidth > 600;
@@ -629,7 +681,8 @@ function App() {
 	const rootStrip = allRepos && !showRootCol;
 	const showPathCol = new Set(commits.map((c) => c.path).filter(Boolean)).size > 1;
 	const gridCols = `${showRootCol ? '110px ' : rootStrip ? '4px ' : ''}minmax(0, 1fr)${showSigs ? ' 20px' : ''}${showChecks ? ' 20px' : ''}${showPathCol ? ' minmax(80px, 0.6fr)' : ''}${showAuthor ? ` ${opts.colAuthor}px` : ''}${showDate ? ` ${opts.colDate}px` : ''}${showHashCol ? ` ${opts.colHash}px` : ''}`;
-	const branchLabel = filters.branches?.length ? filters.branches.join(', ') : undefined;
+	const branchLabel = filters.branches?.length ? filters.branches.map((b) => (b === '*' ? t('All') : b)).join(', ') : undefined;
+	const datePattern = init.settings.datePattern?.trim() || undefined;
 
 	const labelsOf = (rowLabels: RefLabel[] | undefined) =>
 		rowLabels && (
@@ -647,6 +700,7 @@ function App() {
 								isRemote: l.ref.type === 'remote',
 								isTag: l.ref.type === 'tag',
 								hasUpstream: !!l.ref.upstream,
+								inWorktree: l.ref.type === 'head' && !!refs.worktreeBranches?.includes(l.ref.shortName),
 								preventDefaultContextMenuItems: true,
 							})
 						: undefined;
@@ -737,7 +791,7 @@ function App() {
 							<IconButton icon="regex" title={t('Regex')} active={!!filters.regex} onClick={() => applyFilters({ regex: !filters.regex })} />
 							<IconButton icon="case-sensitive" title={t('Match Case')} active={!!filters.matchCase} onClick={() => applyFilters({ matchCase: !filters.matchCase })} />
 						</span>
-						{!init.scope.revisions && (
+						{(!init.scope.revisions || !isHistory) && (
 							<FilterButton
 								label={t('Branch')}
 								icon="git-branch"
@@ -811,6 +865,8 @@ function App() {
 						<span class="spacer" />
 						{loading && <span class="codicon codicon-loading codicon-modifier-spin" title={t('Loading')} />}
 						<IconButton icon="refresh" title={t('Refresh (Ctrl+F5)')} onClick={() => void load(filters, false, [])} />
+						{init.panel && <IconButton icon="add" title={t('Open Another Log Tab')} onClick={() => call('command', { command: 'changeline.showLogInNewTab', args: [{ logId: init.id }] })} />}
+						<IconButton icon="go-to-search" title={t('Go to Hash/Branch/Tag (Ctrl+F)')} onClick={() => call('goTo')} />
 						<IconButton
 							icon="git-pull-request-go-to-changes"
 							title="Cherry-Pick"
@@ -861,7 +917,7 @@ function App() {
 								const i = first + k;
 								const row = graph[i];
 								const isSel = selectedSet.has(c.hash);
-								const dim = opts.highlightCurrent && refs.head !== undefined && !inHead.has(c.hash);
+								const onCurrent = opts.highlightCurrent && refs.head !== undefined && inHead.has(c.hash);
 								const mine = opts.highlightMine && !!me && c.author === me;
 								const mergeDim = opts.highlightMerges && c.parents.length > 1;
 								const picked = notPicked ? (notPicked.has(c.hash) ? ' not-picked' : ' picked') : '';
@@ -884,7 +940,7 @@ function App() {
 								return (
 									<div
 										key={c.hash}
-										class={`commit-row${isSel ? ' selected' : ''}${dim || mergeDim ? ' dim' : ''}${mine ? ' mine' : ''}${picked}`}
+										class={`commit-row${isSel ? ' selected' : ''}${mergeDim ? ' dim' : ''}${onCurrent ? ' current-branch' : ''}${mine ? ' mine' : ''}${picked}`}
 										style={{ top: `${i * ROW_HEIGHT}px`, gridTemplateColumns: gridCols }}
 										data-vscode-context={ctx}
 										onMouseDown={(e) => {
@@ -898,9 +954,9 @@ function App() {
 										title={`${c.subject}\n${c.hash}\n${c.author} <${c.authorEmail}>\n${fullDate(c.authorDate)}`}
 									>
 										{showRootCol && <div class="td root">{rootName.get(c.root ?? '') ?? ''}</div>}
-										{rootStrip && <div class="td root-strip" title={rootName.get(c.root ?? '')} style={{ background: graphColor((rootIndex.get(c.root ?? '') ?? 0) + 3) }} />}
+										{rootStrip && <div class="td root-strip" title={`${rootName.get(c.root ?? '') ?? ''}\n${c.root ?? ''}`} style={{ background: `var(--vscode-changeline-logRoot${((rootIndex.get(c.root ?? '') ?? 0) % 12) + 1}, ${graphColor((rootIndex.get(c.root ?? '') ?? 0) + 3)})` }} />}
 										<div class="td subject">
-											{row && <GraphCell row={row} isHead={c.hash === refs.head} dimmed={dim} onJump={(hash) => (select([hash]), scrollToHash(hash))} />}
+											{row && <GraphCell row={row} isHead={c.hash === refs.head} onJump={(hash) => (select([hash]), scrollToHash(hash))} onNodeClick={isHistory ? undefined : () => toggleRun(c.hash)} />}
 											{!row && <span class="no-graph-dot" />}
 											{opts.refsLeft && labelsOf(rowLabels)}
 											<span class="text">{init.issueRules?.length ? <IssueText text={c.subject} rules={init.issueRules} /> : c.subject}</span>
@@ -910,7 +966,7 @@ function App() {
 													title={t('Expand the collapsed linear branch')}
 													onClick={(e) => {
 														e.stopPropagation();
-														setExpandedRuns(new Set([...expandedRuns, c.hash]));
+														toggleRun(c.hash);
 													}}
 												>
 													+{collapsed.counts.get(c.hash)}
@@ -935,13 +991,21 @@ function App() {
 												{c.committer && (c.committer !== c.author || c.committerEmail !== c.authorEmail) ? ' *' : ''}
 											</div>
 										)}
-										{showDate && <div class="td date">{formatDate(opts.commitTimestamp ? c.commitDate : c.authorDate, opts.dateFormat)}</div>}
+										{showDate && <div class="td date">{formatDate(opts.commitTimestamp ? c.commitDate : c.authorDate, opts.dateFormat, datePattern)}</div>}
 										{showHashCol && <div class="td hash">{c.hash.slice(0, 8)}</div>}
 									</div>
 								);
 							})}
 						</div>
 					</div>
+					{previewBelow && (
+						<>
+							<div class="jg-splitter-h" onMouseDown={onPreviewHSplit as any} />
+							<div class="preview-pane bottom" style={{ height: `${previewHeight}px` }}>
+								<DiffPreview data={preview} loading={previewLoading} />
+							</div>
+						</>
+					)}
 				</div>
 				{opts.showDetails && (
 					<>
@@ -971,11 +1035,12 @@ function App() {
 								}}
 								onFileSelect={opts.showDiffPreview ? setPreviewFile : undefined}
 								issueRules={init.issueRules}
+								showMessage={opts.showCommitDetails}
 								diffPreview={opts.showDiffPreview}
 								onToggleDiffPreview={() => setOpt({ showDiffPreview: !opts.showDiffPreview })}
 							/>
 						</div>
-						{showPreview && (
+						{previewRight && (
 							<>
 								<div class="jg-splitter-v" onMouseDown={onPreviewSplit as any} />
 								<div class="preview-pane" style={{ width: `${pw}px` }}>
@@ -1025,6 +1090,12 @@ function App() {
 						{ label: check(opts.showHash, t('Hash Column')), onClick: () => setOpt({ showHash: !opts.showHash }) },
 						...(allRepos ? [{ label: check(opts.rootNames, t('Root Names')), onClick: () => setOpt({ rootNames: !opts.rootNames }) }] : []),
 						{ label: check(opts.dateFormat === 'relative', t('Relative Dates')), onClick: () => setOpt({ dateFormat: opts.dateFormat === 'relative' ? 'absolute' : 'relative' }) },
+						{ label: check(opts.showCommitDetails, t('Commit Details')), onClick: () => setOpt({ showCommitDetails: !opts.showCommitDetails }) },
+						{ label: check(opts.mergeSeparately, t('Changes to Each Merged Commit Separately')), onClick: () => setOpt({ mergeSeparately: !opts.mergeSeparately }) },
+						{ heading: t('Diff Preview') },
+						{ label: check(opts.showDiffPreview, t('Show Diff Preview')), onClick: () => setOpt({ showDiffPreview: !opts.showDiffPreview, showDetails: opts.showDetails || !opts.showDiffPreview }) },
+						{ label: check(!opts.previewBottom, t('Right')), onClick: () => setOpt({ previewBottom: false }) },
+						{ label: check(opts.previewBottom, t('Bottom')), onClick: () => setOpt({ previewBottom: true }) },
 						{ heading: t('Highlight') },
 						{ label: check(opts.highlightMine, t('My Commits')), onClick: () => setOpt({ highlightMine: !opts.highlightMine }) },
 						{ label: check(opts.highlightMerges, t('Merge Commits')), onClick: () => setOpt({ highlightMerges: !opts.highlightMerges }) },
@@ -1054,14 +1125,16 @@ function App() {
 						} },
 						{ label: `   ${t('Collapse Linear Branches')}`, onClick: () => {
 							setExpandedRuns(new Set());
+							setCollapsedRuns(new Set());
 							setOpt({ collapseLinear: true });
 						} },
 						{ label: `   ${t('Expand Linear Branches')}`, onClick: () => {
 							setExpandedRuns(new Set());
+							setCollapsedRuns(new Set());
 							setOpt({ collapseLinear: false });
 						} },
 						'sep',
-						{ label: t('Go to Hash/Branch/Tag...'), onClick: () => call('command', { command: 'changeline.log.goTo', args: [{ logId: init.id }] }) },
+						{ label: t('Go to Hash/Branch/Tag...'), onClick: () => call('goTo') },
 					]}
 				/>
 			)}

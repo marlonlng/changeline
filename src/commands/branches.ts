@@ -291,6 +291,10 @@ export async function branchActions(repo: Repository, ref: RefInfo): Promise<voi
 	const name = ref.shortName;
 	const items: (vscode.QuickPickItem & { id?: string })[] = [];
 	const isCurrent = ref.type === 'head' && ref.current;
+	const multi = await import('./multiBranch');
+	if (multi.syncControlEnabled() && (await multi.refInRepositories(ref))) {
+		items.push({ label: vscode.l10n.t('$(repo) In All Repositories...'), id: 'inAllRepos' }, { label: '', kind: vscode.QuickPickItemKind.Separator });
+	}
 	if (!isCurrent) {
 		items.push({ label: vscode.l10n.t('$(check) Checkout'), id: 'checkout' });
 		if (ref.type === 'head' && ref.upstream) {
@@ -379,6 +383,10 @@ export async function runBranchAction(repo: Repository, ref: RefInfo, id: string
 			return ComparePanel.show({ repo, title: vscode.l10n.t('Compare {0} with {1}', current, ref.shortName), left: 'HEAD', right: name, leftLabel: current, rightLabel: ref.shortName, swappable: true, withCommits: true });
 		case 'diffWorking':
 			return ComparePanel.show({ repo, title: vscode.l10n.t('Diff between {0} and working tree', ref.shortName), left: name, right: undefined, leftLabel: ref.shortName, rightLabel: vscode.l10n.t('Working Tree'), swappable: true });
+		case 'inAllRepos': {
+			const { inAllRepositories } = await import('./multiBranch');
+			return inAllRepositories(ref);
+		}
 		case 'rebaseOnto': {
 			const outcome = await withSmartStash(repo, vscode.l10n.t('Rebase'), () => repo.rebase(name));
 			await handleOutcome(repo, outcome, vscode.l10n.t('Rebased {0} onto {1}', current, ref.shortName));
@@ -1075,7 +1083,7 @@ export function registerBranchCommands(ctx: CommandContext): void {
 			await runBranchAction(repo, ref, id);
 		}
 	};
-	for (const id of ['checkout', 'checkoutUpdate', 'worktree', 'newFrom', 'checkoutRebase', 'compare', 'diffWorking', 'rebaseOnto', 'merge', 'pullRebase', 'pullMerge', 'update', 'push', 'rename', 'tracking', 'delete', 'pushTag', 'favorite', 'newLogTab']) {
+	for (const id of ['checkout', 'checkoutUpdate', 'worktree', 'openWorktree', 'newFrom', 'checkoutRebase', 'compare', 'diffWorking', 'rebaseOnto', 'merge', 'pullRebase', 'pullMerge', 'update', 'push', 'rename', 'tracking', 'delete', 'pushTag', 'favorite', 'newLogTab', 'inAllRepos']) {
 		ctx.register(`changeline.logBranch.${id}`, fromLog(id));
 	}
 }

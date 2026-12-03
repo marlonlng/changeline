@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { CreatePrParams, Fetcher, HostingError, HostingProvider, LineCommentParams, PrDetails, PrFile, PrQuery, PrReviewer, PrState, PrTimelineItem, PrUpdate, PrUser, PullRequest, request, ReviewVerdict, unlessForbidden } from './types';
+import { issueReference } from '../shared/issueLinks';
 
 
 function user(u: any): PrUser {
@@ -101,6 +102,15 @@ export class GitLabProvider implements HostingProvider {
 			return { state: 'none' };
 		}
 		return { state: p.status === 'success' ? 'success' : p.status === 'failed' || p.status === 'canceled' ? 'failure' : 'pending', url: p.web_url };
+	}
+
+	async issueInfo(url: string): Promise<{ title: string; state: 'open' | 'closed' | 'merged' } | undefined> {
+		const ref = issueReference(url, this.webUrl);
+		if (!ref || ref.kind === 'pull') {
+			return undefined;
+		}
+		const d = await this.call<any>(`${this.base}/${ref.kind === 'issue' ? 'issues' : 'merge_requests'}/${ref.number}`);
+		return { title: String(d.title ?? ''), state: d.state === 'merged' ? 'merged' : d.state === 'opened' ? 'open' : 'closed' };
 	}
 
 	async revokeApproval(n: number): Promise<void> {

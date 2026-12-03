@@ -61,6 +61,27 @@ test('collapse linear branches hides the inside of side branch runs', async () =
 	assert.equal(rows[rows.length - 1].width <= 2, true);
 });
 
+test('a single linear branch collapses on its own (clicking it in the graph)', async () => {
+	const { collapseLinearBranches, linearRuns } = await import('../../shared/graph');
+	const commits = [
+		{ hash: 'm3', parents: ['m2', 't3'] },
+		{ hash: 't3', parents: ['t2'] },
+		{ hash: 't2', parents: ['t1'] },
+		{ hash: 't1', parents: ['m2'] },
+		{ hash: 'm2', parents: ['m1', 's3'] },
+		{ hash: 's3', parents: ['s2'] },
+		{ hash: 's2', parents: ['s1'] },
+		{ hash: 's1', parents: ['m1'] },
+		{ hash: 'm1', parents: [] },
+	];
+	assert.deepEqual(linearRuns(commits, new Map(), 'm3'), [['t3', 't2', 't1'], ['s3', 's2', 's1']]);
+	const one = collapseLinearBranches(commits, new Map(), 'm3', new Set(), new Set(['s3']));
+	assert.deepEqual(one.visible.map((c) => c.hash), ['m3', 't3', 't2', 't1', 'm2', 's3', 's1', 'm1']);
+	assert.deepEqual([...one.counts], [['s3', 1]]);
+	assert.equal(collapseLinearBranches(commits, new Map(), 'm3', new Set(), new Set()).visible.length, 9, 'nothing collapsed without a run');
+	assert.equal(collapseLinearBranches(commits, new Map(), 'm3', new Set(['t3'])).visible.length, 8, 'the other run stays collapsed when one is expanded');
+});
+
 test('layoutGraph: long edges end in arrows and free their lane, unless shown', () => {
 	const main = Array.from({ length: 42 }, (_, i) => `m${i}`);
 	const commits = [

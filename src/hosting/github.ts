@@ -1,4 +1,5 @@
 import { CreatePrParams, Fetcher, HostingError, HostingProvider, LineCommentParams, PrDetails, PrFile, PrQuery, PrReviewer, PrState, PrTimelineItem, PrUpdate, PrUser, PullRequest, request, ReviewVerdict } from './types';
+import { issueReference } from '../shared/issueLinks';
 
 
 function user(u: any): PrUser {
@@ -130,6 +131,15 @@ export class GitHubProvider implements HostingProvider {
 		const results: string[] = [...(runs.check_runs ?? []).map((r: any) => (r.status !== 'completed' ? 'pending' : ['success', 'neutral', 'skipped'].includes(r.conclusion) ? 'success' : 'failure')), ...(status.statuses ?? []).map((s: any) => (s.state === 'success' ? 'success' : s.state === 'pending' ? 'pending' : 'failure'))];
 		const state = !results.length ? 'none' : results.includes('failure') ? 'failure' : results.includes('pending') ? 'pending' : 'success';
 		return { state, total: results.length || undefined, url: `${this.webUrl}/commit/${sha}` };
+	}
+
+	async issueInfo(url: string): Promise<{ title: string; state: 'open' | 'closed' | 'merged' } | undefined> {
+		const ref = issueReference(url, this.webUrl);
+		if (!ref || ref.kind === 'mergeRequest') {
+			return undefined;
+		}
+		const d = await this.call<any>(`${this.base}/${ref.kind === 'pull' ? 'pulls' : 'issues'}/${ref.number}`);
+		return { title: String(d.title ?? ''), state: d.merged_at || d.pull_request?.merged_at ? 'merged' : d.state === 'closed' ? 'closed' : 'open' };
 	}
 
 	async revokeApproval(n: number): Promise<void> {

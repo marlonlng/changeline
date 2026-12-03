@@ -286,6 +286,168 @@ test('synchronous branch control checks out a common branch in all repositories'
 	}
 });
 
+test('log branches: In All Repositories with synchronous branch control, Open Worktree of a branch checked out elsewhere', async () => {
+	const repo = mainRepo();
+	const services = api._test.services;
+	await vscode.commands.executeCommand('changeline.showLog');
+	const c = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+	const savedRoot = c.repoRoot;
+	c.repoRoot = repo.root;
+	const repos = [...services().repos.repositories];
+	const fixture = repos.length < 2;
+	const sub = path.join(ws, 'sub');
+	if (fixture) {
+		const cp = await import('child_process');
+		fs.mkdirSync(sub, { recursive: true });
+		const git = (...args: string[]) => cp.execFileSync('git', args, { cwd: sub, stdio: 'pipe' });
+		git('init', '-q', '-b', 'main');
+		fs.writeFileSync(path.join(sub, 's.txt'), 's\n');
+		git('add', '.');
+		git('commit', '-qm', 'sub initial');
+		git('branch', 'feature');
+		await vscode.commands.executeCommand('changeline.refresh');
+		await waitFor(() => services().repos.repositories.length === 2, 'second repository');
+	}
+	const all = [...services().repos.repositories];
+	const os = await import('os');
+	const wt = path.join(fs.realpathSync(os.tmpdir()), `changeline-wt-open-${Date.now()}`);
+	const cmds = vscode.commands as any;
+	const exec = cmds.executeCommand;
+	try {
+		let offered: string[] = [];
+		let restore = stubWindow({ quickPick: (items) => ((offered = items.map((i: any) => i.label)), undefined) });
+		try {
+			c.setSelection([await repo.getCommit((await repo.revParse('feature'))!)]);
+			await vscode.commands.executeCommand('changeline.log.branchesAtCommit', { logId: c.id });
+		} finally {
+			restore();
+			c.setSelection([]);
+		}
+		assert.ok(offered.includes('$(repo) In All Repositories...'), `the branch submenu offers In All Repositories: ${offered.join(' | ')}`);
+		restore = stubWindow({ quickPick: (items) => items.find((i: any) => i.id === 'checkout') });
+		try {
+			await vscode.commands.executeCommand('changeline.logBranch.inAllRepos', { logId: c.id, ref: 'feature', refType: 'head' });
+		} finally {
+			restore();
+		}
+		for (const r of all) {
+			await r.refresh();
+			assert.equal(r.state.branch, 'feature', `${r.name} checked out from the log in all repositories`);
+		}
+		const main = (await api._test.multi.commonRefs(all)).find((x) => x.type === 'head' && x.name === 'main')!;
+		await api._test.multi.runCommonAction(all, main, 'checkout');
+
+		await repo.run(['worktree', 'add', '-q', '-b', 'wt-open', wt]);
+		await repo.refresh();
+		const opened: string[] = [];
+		cmds.executeCommand = async (id: string, ...rest: unknown[]) => (id === 'vscode.openFolder' ? void opened.push((rest[0] as vscode.Uri).fsPath) : exec.call(cmds, id, ...rest));
+		await vscode.commands.executeCommand('changeline.logBranch.openWorktree', { logId: c.id, ref: 'wt-open', refType: 'head' });
+		assert.deepEqual(opened.map((p) => fs.realpathSync(p)), [fs.realpathSync(wt)], 'the worktree of the branch opened');
+	} finally {
+		cmds.executeCommand = exec;
+		c.repoRoot = savedRoot;
+		await repo.run(['worktree', 'remove', '--force', wt]).catch(() => undefined);
+		await repo.run(['branch', '-D', 'wt-open']).catch(() => undefined);
+		for (const r of all) {
+			await r.refresh();
+		}
+		if (fixture) {
+			fs.rmSync(sub, { recursive: true, force: true });
+			await vscode.commands.executeCommand('changeline.refresh');
+		}
+	}
+});
+
+test('log tabs: another tab keeps the range, the title and all repositories; history of several folders; Create Patch of the history file', async () => {
+	const repo = mainRepo();
+	fs.mkdirSync(path.join(ws, 'hd1'), { recursive: true });
+	fs.mkdirSync(path.join(ws, 'hd2'), { recursive: true });
+	await commitFile('hd1/x.txt', 'x\n', 'history dir one');
+	const base = await commitFile('hd2/y.txt', 'y\n', 'history dir two');
+	fs.writeFileSync(path.join(ws, 'hd1/x.txt'), 'x2\n');
+	fs.writeFileSync(path.join(ws, 'hd2/y.txt'), 'y2\n');
+	await repo.stage(['hd1/x.txt', 'hd2/y.txt']);
+	await repo.commit({ message: 'history two files' });
+	await repo.refresh();
+	const both = (await repo.revParse('HEAD'))!;
+	const before = new Set(api._test.logControllers());
+	const fresh = () => api._test.logControllers().filter((x) => !before.has(x));
+	await vscode.commands.executeCommand('changeline.showLog');
+	const view = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+	const saved = { root: view.repoRoot, filters: view.currentFilters };
+	try {
+		const d1 = vscode.Uri.file(path.join(ws, 'hd1'));
+		const d2 = vscode.Uri.file(path.join(ws, 'hd2'));
+		await vscode.commands.executeCommand('changeline.showHistory', d1, [d1, d2]);
+		const dirs = await waitFor(() => fresh().find((x) => x.scope.filters?.paths?.length === 2), 'one log tab for the selected folders');
+		assert.equal(dirs.scope.kind, 'log');
+		assert.deepEqual(dirs.scope.filters?.paths, ['hd1', 'hd2']);
+		await waitFor(() => hasTab('History: hd1, hd2'), 'titled after the folders');
+
+		await vscode.commands.executeCommand('changeline.showLog', { repo: repo.root, revisions: [`${base}..${both}`], title: 'Range tab' });
+		const range = await waitFor(() => fresh().find((x) => x.scope.title === 'Range tab'), 'log tab of a range');
+		await vscode.commands.executeCommand('changeline.showLogInNewTab', { logId: range.id });
+		const copy = await waitFor(() => fresh().find((x) => x !== range && x.scope.title === 'Range tab'), 'another tab with the range');
+		assert.deepEqual(copy.scope.revisions, [`${base}..${both}`]);
+		assert.equal(copy.repoRoot, repo.root);
+		assert.equal(copy.panel, true, 'the new tab has a + of its own');
+
+		await waitFor(() => view.currentFilters !== undefined, 'the log view loaded');
+		view.repoRoot = '*';
+		view.currentFilters = { roots: [repo.root] };
+		await vscode.commands.executeCommand('changeline.showLogInNewTab', { logId: view.id });
+		const allTab = await waitFor(() => fresh().find((x) => x !== view && x.repoRoot === '*'), 'new tab of the log of all repositories');
+		assert.deepEqual(allTab.scope.filters?.roots, [repo.root], 'the Roots filter is kept');
+
+		await vscode.commands.executeCommand('changeline.showHistory', vscode.Uri.file(path.join(ws, 'hd1/x.txt')));
+		const hist = await waitFor(() => fresh().find((x) => x.scope.kind === 'history' && x.scope.path === 'hd1/x.txt'), 'file history');
+		hist.setSelection([await repo.getCommit(both)]);
+		api._test.setDialogResponder((spec) => (spec.title === 'Create Patch' ? { button: 'ok', values: { target: 'clip', base: repo.root, reverse: false, encoding: 'UTF-8' } } : undefined));
+		await vscode.commands.executeCommand('changeline.log.createPatch', { logId: hist.id, hash: both });
+		const patch = await vscode.env.clipboard.readText();
+		assert.match(patch, /hd1\/x\.txt/);
+		assert.doesNotMatch(patch, /hd2\/y\.txt/, 'only the file of the history');
+	} finally {
+		api._test.setDialogResponder(undefined);
+		view.repoRoot = saved.root;
+		view.currentFilters = saved.filters;
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+	}
+});
+
+test('Git console: Create Gist of what the console shows (network stubbed)', async () => {
+	const ctx = api._test.services().context;
+	const g = globalThis as any;
+	const realFetch = g.fetch;
+	const requests: { url: string; body?: any }[] = [];
+	g.fetch = async (url: string, init?: { body?: string }) => {
+		requests.push({ url: String(url), body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
+		return new Response(JSON.stringify(String(url).endsWith('/gists') ? { html_url: 'https://gist.github.com/me/2' } : { message: 'not stubbed' }), { status: String(url).endsWith('/gists') ? 201 : 404, headers: { 'Content-Type': 'application/json' } });
+	};
+	await ctx.globalState.update('changeline.accounts', [{ kind: 'github', host: 'github.com', login: 'first' }]);
+	await ctx.secrets.store('changeline.token.github.github.com.first', 'tok-first');
+	const restore = stubWindow({ info: () => undefined });
+	try {
+		api._test.hosting.forgetHosting();
+		await mainRepo().runOp(['tag', 'console-gist-mark']);
+		await mainRepo().runOp(['tag', '-d', 'console-gist-mark']);
+		api._test.setDialogResponder((spec) => (spec.title === 'Create Gist' ? { button: 'ok', values: { name: 'git-console.log', description: 'console', secret: true, open: false } } : undefined));
+		await vscode.commands.executeCommand('changeline.console.createGist');
+		const gist = await waitFor(() => requests.find((r) => r.url.endsWith('/gists')), 'gist created');
+		const content: string = gist.body.files['git-console.log'].content;
+		assert.match(content, /tag console-gist-mark/, 'the commands the console shows');
+		assert.equal(gist.body.public, false);
+		assert.equal(await vscode.env.clipboard.readText(), 'https://gist.github.com/me/2');
+	} finally {
+		restore();
+		g.fetch = realFetch;
+		api._test.setDialogResponder(undefined);
+		await ctx.globalState.update('changeline.accounts', undefined);
+		await ctx.secrets.delete('changeline.token.github.github.com.first');
+		api._test.hosting.forgetHosting();
+	}
+});
+
 test('merge requests: list, fetch the head and add a review line comment (GitLab API mock + git server)', async () => {
 	const http = await import('http');
 	const cp = await import('child_process');

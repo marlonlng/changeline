@@ -367,6 +367,12 @@
 				"icon": "$(github)"
 			},
 			{
+				"command": "changeline.console.createGist",
+				"title": "%command.console.createGist%",
+				"category": "Changeline",
+				"icon": "$(github)"
+			},
+			{
 				"command": "changeline.gitlab.createSnippet",
 				"title": "%command.gitlab.createSnippet%",
 				"category": "Changeline",
@@ -1226,6 +1232,16 @@
 				"category": "Changeline Branch"
 			},
 			{
+				"command": "changeline.logBranch.openWorktree",
+				"title": "%command.logBranch.openWorktree%",
+				"category": "Changeline Branch"
+			},
+			{
+				"command": "changeline.logBranch.inAllRepos",
+				"title": "%command.logBranch.inAllRepos%",
+				"category": "Changeline Branch"
+			},
+			{
 				"command": "changeline.logBranch.newFrom",
 				"title": "%command.logBranch.newFrom%",
 				"category": "Changeline Branch"
@@ -2017,6 +2033,14 @@
 					"when": "false"
 				},
 				{
+					"command": "changeline.logBranch.openWorktree",
+					"when": "false"
+				},
+				{
+					"command": "changeline.logBranch.inAllRepos",
+					"when": "false"
+				},
+				{
 					"command": "changeline.logBranch.newFrom",
 					"when": "false"
 				},
@@ -2486,6 +2510,11 @@
 					"command": "changeline.showLogInNewTab",
 					"when": "view == changeline.log",
 					"group": "navigation@0"
+				},
+				{
+					"command": "changeline.console.createGist",
+					"when": "view == changeline.log",
+					"group": "1_more@1"
 				},
 				{
 					"command": "changeline.pullRequests.create",
@@ -3067,9 +3096,19 @@
 					"group": "1_checkout@1b"
 				},
 				{
+					"command": "changeline.logBranch.inAllRepos",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && changeline.multipleRepositories && config.changeline.branches.syncControl && ref != 'HEAD' && !multipleRefs",
+					"group": "0_all@1"
+				},
+				{
 					"command": "changeline.logBranch.worktree",
 					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && !isCurrent && !isTag && ref != 'HEAD' && !multipleRefs",
 					"group": "1_checkout@4"
+				},
+				{
+					"command": "changeline.logBranch.openWorktree",
+					"when": "webviewId == 'changeline.log' && webviewSection == 'branch' && isLocal && inWorktree && !multipleRefs",
+					"group": "1_checkout@5"
 				},
 				{
 					"command": "changeline.logBranch.newFrom",
@@ -4142,6 +4181,23 @@
 						"absolute"
 					]
 				},
+				"changeline.log.datePattern": {
+					"type": "string",
+					"default": "",
+					"markdownDescription": "%config.log.datePattern%"
+				},
+				"changeline.log.issuePreviewDelay": {
+					"type": "number",
+					"default": 500,
+					"markdownDescription": "%config.log.issuePreviewDelay%",
+					"minimum": 0
+				},
+				"changeline.history.limit": {
+					"type": "number",
+					"default": 0,
+					"markdownDescription": "%config.history.limit%",
+					"minimum": 0
+				},
 				"changeline.annotate.showAuthor": {
 					"type": "boolean",
 					"default": true,
@@ -4762,6 +4818,126 @@
 					"light": "#9E880D",
 					"highContrast": "#D5B778",
 					"highContrastLight": "#9E880D"
+				}
+			},
+			{
+				"id": "changeline.logRoot1",
+				"description": "%color.logRoot1%",
+				"defaults": {
+					"dark": "#c159c6",
+					"light": "#c159c6",
+					"highContrast": "#c159c6",
+					"highContrastLight": "#c159c6"
+				}
+			},
+			{
+				"id": "changeline.logRoot2",
+				"description": "%color.logRoot2%",
+				"defaults": {
+					"dark": "#d9574c",
+					"light": "#d9574c",
+					"highContrast": "#d9574c",
+					"highContrastLight": "#d9574c"
+				}
+			},
+			{
+				"id": "changeline.logRoot3",
+				"description": "%color.logRoot3%",
+				"defaults": {
+					"dark": "#39afab",
+					"light": "#39afab",
+					"highContrast": "#39afab",
+					"highContrastLight": "#39afab"
+				}
+			},
+			{
+				"id": "changeline.logRoot4",
+				"description": "%color.logRoot4%",
+				"defaults": {
+					"dark": "#a8a23a",
+					"light": "#a8a23a",
+					"highContrast": "#a8a23a",
+					"highContrastLight": "#a8a23a"
+				}
+			},
+			{
+				"id": "changeline.logRoot5",
+				"description": "%color.logRoot5%",
+				"defaults": {
+					"dark": "#8b7ad6",
+					"light": "#8b7ad6",
+					"highContrast": "#8b7ad6",
+					"highContrastLight": "#8b7ad6"
+				}
+			},
+			{
+				"id": "changeline.logRoot6",
+				"description": "%color.logRoot6%",
+				"defaults": {
+					"dark": "#e07938",
+					"light": "#e07938",
+					"highContrast": "#e07938",
+					"highContrastLight": "#e07938"
+				}
+			},
+			{
+				"id": "changeline.logRoot7",
+				"description": "%color.logRoot7%",
+				"defaults": {
+					"dark": "#4fa1d4",
+					"light": "#4fa1d4",
+					"highContrast": "#4fa1d4",
+					"highContrastLight": "#4fa1d4"
+				}
+			},
+			{
+				"id": "changeline.logRoot8",
+				"description": "%color.logRoot8%",
+				"defaults": {
+					"dark": "#d1609b",
+					"light": "#d1609b",
+					"highContrast": "#d1609b",
+					"highContrastLight": "#d1609b"
+				}
+			},
+			{
+				"id": "changeline.logRoot9",
+				"description": "%color.logRoot9%",
+				"defaults": {
+					"dark": "#7aa34a",
+					"light": "#7aa34a",
+					"highContrast": "#7aa34a",
+					"highContrastLight": "#7aa34a"
+				}
+			},
+			{
+				"id": "changeline.logRoot10",
+				"description": "%color.logRoot10%",
+				"defaults": {
+					"dark": "#5fa74a",
+					"light": "#5fa74a",
+					"highContrast": "#5fa74a",
+					"highContrastLight": "#5fa74a"
+				}
+			},
+			{
+				"id": "changeline.logRoot11",
+				"description": "%color.logRoot11%",
+				"defaults": {
+					"dark": "#4b8fe2",
+					"light": "#4b8fe2",
+					"highContrast": "#4b8fe2",
+					"highContrastLight": "#4b8fe2"
+				}
+			},
+			{
+				"id": "changeline.logRoot12",
+				"description": "%color.logRoot12%",
+				"defaults": {
+					"dark": "#e0a03a",
+					"light": "#e0a03a",
+					"highContrast": "#e0a03a",
+					"highContrastLight": "#e0a03a"
 				}
 			},
 			{

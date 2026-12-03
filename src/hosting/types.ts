@@ -151,6 +151,8 @@ export interface HostingProvider {
 	uploadFile?(name: string, data: Uint8Array): Promise<string>;
 	/** CI status of a commit (GitHub checks and statuses, GitLab pipelines), shown in the commit details of the log. */
 	commitChecks(sha: string): Promise<{ state: 'success' | 'failure' | 'pending' | 'none'; total?: number; url?: string }>;
+	/** Title and state of the issue or request an issue link of this repository points to (the issue preview of the log). */
+	issueInfo(url: string): Promise<{ title: string; state: 'open' | 'closed' | 'merged' } | undefined>;
 	list(state: PrState | 'all', page?: number): Promise<PullRequest[]>;
 	/** The list filtered and sorted by the server (JetBrains' search and filters of the pull request list). */
 	search?(state: PrState | 'all', query: PrQuery, page?: number): Promise<PullRequest[]>;

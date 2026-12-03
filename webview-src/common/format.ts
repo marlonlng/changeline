@@ -1,11 +1,15 @@
-import { relativeTime } from '../../src/shared/relativeTime';
+import { formatDatePattern, relativeTime } from '../../src/shared/relativeTime';
 import { language, t } from './l10n';
 
-export function formatDate(unix: number, style: 'relative' | 'absolute' = 'absolute'): string {
+/** A date of the log: relative for the last week if `style` is relative, else with the date `pattern` (`changeline.log.datePattern`) or the locale. */
+export function formatDate(unix: number, style: 'relative' | 'absolute' = 'absolute', pattern?: string): string {
 	const d = new Date(unix * 1000);
 	const days = Math.round((Date.now() - d.getTime()) / 86400000);
 	if (style === 'relative' && days < 7) {
 		return days === 1 ? t('Yesterday {0}', time(d)) : relativeTime(d, language, t('moments ago'));
+	}
+	if (pattern) {
+		return formatDatePattern(unix, pattern);
 	}
 	const now = new Date();
 	if (d.toDateString() === now.toDateString()) {

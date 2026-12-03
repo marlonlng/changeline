@@ -574,3 +574,15 @@ export function parseConflictFilesFromOutput(out: string): string[] {
 	}
 	return files;
 }
+
+/** Author names from `git shortlog -sne` ("  12\tName <mail>"), the most active first. */
+export function parseShortlogAuthors(out: string): string[] {
+	const names: string[] = [];
+	for (const line of out.split('\n')) {
+		const m = /^\s*\d+\t(.+?)(?:\s+<[^>]*>)?\s*$/.exec(line);
+		if (m && !names.includes(m[1])) {
+			names.push(m[1]);
+		}
+	}
+	return names;
+}

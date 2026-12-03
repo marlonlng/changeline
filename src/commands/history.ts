@@ -24,7 +24,7 @@ import { CommandContext, confirm, handleOutcome, notifyWithUndo, resolveRepo, sa
 /** A log in an editor tab (file history, update info, ...). */
 export function openLogPanel(scope: LogScope, title: string): void {
 	const panel = vscode.window.createWebviewPanel('changeline.history', title, vscode.ViewColumn.Active, { ...webviewOptions(services().context.extensionUri), retainContextWhenHidden: true });
-	const controller = new LogController(panel.webview, scope, { visible: () => panel.visible, reveal: () => panel.reveal(undefined, false) });
+	const controller = new LogController(panel.webview, scope, { visible: () => panel.visible, reveal: () => panel.reveal(undefined, false) }, true);
 	panel.webview.html = renderWebviewHtml(panel.webview, services().context.extensionUri, 'log', { title });
 	panel.onDidChangeViewState(() => {
 		if (panel.active) {
@@ -314,7 +314,21 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		}
 		openLogPanel({ kind: 'log', repoRoot: repo.root, title: vscode.l10n.t('Log: {0}', repo.name) }, vscode.l10n.t('Log: {0}', repo.name));
 	});
-	ctx.register('changeline.showHistory', async (arg?: unknown) => {
+	ctx.register('changeline.showHistory', async (arg?: unknown, all?: unknown) => {
+		const selected = Array.isArray(all) ? all.filter((u): u is vscode.Uri => u instanceof vscode.Uri && u.scheme === 'file') : [];
+		if (selected.length > 1) {
+			const byRepo = new Map<Repository, string[]>();
+			for (const u of selected) {
+				const r = services().repos.getRepository(u);
+				if (r) {
+					byRepo.set(r, [...(byRepo.get(r) ?? []), r.relativePath(u.fsPath) || '.']);
+				}
+			}
+			for (const [r, paths] of byRepo) {
+				openLogPanel({ kind: 'log', repoRoot: r.root, title: vscode.l10n.t('History: {0}', paths.join(', ')), filters: { paths } }, vscode.l10n.t('History: {0}', paths.map((p) => basename(p)).join(', ')));
+			}
+			return;
+		}
 		const uri = uriOf(arg);
 		if (!uri) {
 			return;
@@ -364,6 +378,16 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 	});
 	ctx.register('changeline.log.createPatch', async (arg?: LogArg) => {
 		const sel = await selectedCommits(arg);
+		const file = sel && historyFile(sel.controller);
+		if (sel && file) {
+			const newest = sel.commits[0];
+			const oldest = sel.commits[sel.commits.length - 1];
+			const own = (await sel.repo.getCommitFiles(oldest.hash, oldest.parents)).find((f) => f.path === (oldest.path ?? file));
+			const paths = [...new Set([file, ...sel.commits.map((c) => c.path ?? file), ...(own?.origPath ? [own.origPath] : [])])];
+			const patch = await sel.repo.createPatch({ from: oldest.parents[0] ?? '4b825dc642cb6eb9a060e54bf8d69288fbee4904', to: newest.hash, paths });
+			await savePatch(patch, `${shortHash(newest.hash)}-${basename(file)}.patch`, sel.repo.root);
+			return;
+		}
 		if (sel) {
 			const patch = await sel.repo.formatPatch([...sel.commits].reverse().map((c) => c.hash));
 			await savePatch(patch, sel.commits.length === 1 ? `${shortHash(sel.commits[0].hash)}.patch` : 'commits.patch', sel.repo.root);
@@ -794,21 +818,7 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		}
 	});
 	ctx.register('changeline.log.goTo', async (arg?: LogArg) => {
-		const c = controllerOf(arg);
-		const repo = c?.repo;
-		if (!c || !repo) {
-			return;
-		}
-		const value = await vscode.window.showInputBox({ prompt: vscode.l10n.t('Go to hash, branch or tag') });
-		if (!value) {
-			return;
-		}
-		const hash = await repo.revParse(value.trim());
-		if (hash) {
-			c.selectCommit(hash);
-		} else {
-			void vscode.window.showWarningMessage(vscode.l10n.t('Revision \'{0}\' not found.', value));
-		}
+		await controllerOf(arg)?.goToReference();
 	});
 	ctx.register('changeline.log.openInBrowser', async (arg?: LogArg) => {
 		const sel = await selectedCommits(arg);

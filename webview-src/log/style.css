@@ -27,6 +27,11 @@ body {
 	flex: 1;
 }
 
+.preview-pane.bottom {
+	flex: none;
+	min-height: 60px;
+}
+
 .left-pane,
 .right-pane {
 	flex: none;
@@ -258,6 +263,18 @@ body {
 	opacity: 0.5;
 }
 
+.commit-row.current-branch {
+	background: rgba(75, 143, 226, 0.12);
+}
+
+.commit-row.current-branch:hover {
+	background: rgba(75, 143, 226, 0.2);
+}
+
+.commit-row.current-branch.selected {
+	background: var(--jg-selected-inactive);
+}
+
 .commit-row.mine .text {
 	font-weight: 600;
 }
@@ -280,7 +297,8 @@ body {
 	flex: none;
 }
 
-.commit-row .graph .edge-arrow-hit {
+.commit-row .graph .edge-arrow-hit,
+.commit-row .graph .node-hit {
 	cursor: pointer;
 }
 
@@ -362,8 +380,8 @@ body {
 }
 
 .ref-label.current {
-	background: rgba(95, 167, 74, 0.25);
-	border-color: rgba(95, 167, 74, 0.6);
+	background: rgba(232, 196, 36, 0.3);
+	border-color: rgba(232, 196, 36, 0.75);
 	font-weight: 600;
 }
 
@@ -589,4 +607,47 @@ body {
 
 .filter-bar .search .search-history {
 	margin-left: -4px;
+}
+
+.merged-clean {
+	padding: 10px 12px;
+	line-height: 1.6;
+}
+
+.issue-preview {
+	position: fixed;
+	z-index: 50;
+	max-width: 420px;
+	padding: 6px 10px;
+	background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background));
+	color: var(--vscode-editorHoverWidget-foreground, inherit);
+	border: 1px solid var(--vscode-editorHoverWidget-border, var(--jg-border));
+	border-radius: 3px;
+	box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.3));
+	white-space: normal;
+	line-height: 1.4;
+	pointer-events: none;
+}
+
+.issue-preview .issue-title {
+	font-weight: 600;
+}
+
+.issue-preview .issue-state {
+	display: inline-block;
+	margin-right: 6px;
+	padding: 0 6px;
+	border-radius: 8px;
+	font-size: 0.85em;
+	background: rgba(95, 167, 74, 0.3);
+}
+
+.issue-preview .issue-state.closed,
+.issue-preview .issue-state.merged {
+	background: rgba(193, 89, 198, 0.3);
+}
+
+.issue-preview .issue-url {
+	opacity: 0.75;
+	word-break: break-all;
 }

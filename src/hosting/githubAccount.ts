@@ -7,7 +7,7 @@ import { showDialog } from '../webviews/dialogPanel';
 import { githubApiUrl, HostingTarget } from './detect';
 import { createGist, createGitHubRepository, listUserRepositories } from './github';
 import { accounts, accountToken, chooseAccountToken, hostingToken, knownHosts } from './service';
-import { filesToShare, sharedNames } from './sharedFiles';
+import { filesToShare, SharedFile, sharedNames } from './sharedFiles';
 import type { Fetcher } from './types';
 import { hostFetch, hostFetcher } from './http';
 
@@ -150,7 +150,19 @@ export async function shareOnGitHub(repo: Repository | undefined): Promise<void>
 
 /** JetBrains "Create Gist..." for the selection or file of the editor, or for files and folders of the explorer. */
 export async function createGistFromEditor(uri?: vscode.Uri, uris?: readonly vscode.Uri[]): Promise<void> {
-	const files = await filesToShare(uri, uris);
+	await createGistOf(await filesToShare(uri, uris));
+}
+
+/** "Create Gist" of text that is not a file, e.g. the content of the Git console. */
+export async function createGistFromText(name: string, content: string): Promise<void> {
+	if (!content.trim()) {
+		void vscode.window.showInformationMessage(vscode.l10n.t('There is nothing to share.'));
+		return;
+	}
+	await createGistOf([{ name, relative: name, project: name, file: '', content }]);
+}
+
+async function createGistOf(files: SharedFile[]): Promise<void> {
 	if (!files.length) {
 		return;
 	}

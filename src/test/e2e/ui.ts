@@ -761,10 +761,10 @@ test('log: graph, labels, details, merge parents, text filter, highlight, collap
 
 	await v.click('button[title="View Options"]');
 	await v.clickText('.jg-menu .item', 'Current Branch');
-	await whileScrolling(v, `document.querySelectorAll('.commit-row.dim').length > 0`, 'commits outside the current branch dimmed');
+	await whileScrolling(v, `document.querySelectorAll('.commit-row.current-branch').length > 0 && document.querySelectorAll('.commit-row.dim').length === 0`, 'commits of the current branch highlighted');
 	await v.click('button[title="View Options"]');
 	await v.clickText('.jg-menu .item', 'Current Branch');
-	await v.waitFor(`document.querySelectorAll('.commit-row.dim').length === 0`, 'highlight off');
+	await v.waitFor(`document.querySelectorAll('.commit-row.current-branch').length === 0`, 'highlight off');
 	await v.click('button[title="View Options"]');
 	await v.clickText('.jg-menu .item', 'Collapse Linear Branches');
 	await v.waitFor(`${LOG_ROWS} === ${all - 2}`, 'linear run collapsed');
@@ -1056,9 +1056,27 @@ test('log: all repositories in one log with a root column', async () => {
 		} finally {
 			w.showQuickPick = pick;
 		}
+		const view = api._test.logView.current!;
+		await vscode.commands.executeCommand('changeline.showLogInNewTab', { logId: view.id });
+		const tab = await waitFor(() => api._test.logControllers().find((x) => x !== view && x.repoRoot === '*'), 'the + opens a log of all repositories');
+		assert.deepEqual(tab.scope.filters?.roots?.map((x) => fs.realpathSync(x)), [fs.realpathSync(nested)], 'with the Roots filter');
+		await closeAll();
 		await v.click('button.filter-main[title="Roots: nested-repo"] + .filter-clear');
 		await v.waitFor(`(document.querySelector('.table-body').scrollTop = document.querySelector('.table-body').scrollHeight, true) && [...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent === 'initial commit')`, 'all roots again', 15000);
 		await v.eval(`document.querySelector('.table-body').scrollTop = 0`);
+		const nestedRoot = api.repositories().find((x) => fs.realpathSync(x.root) === fs.realpathSync(nested))!.root;
+		await v.waitFor(`[...document.querySelectorAll('.commit-row .root-strip')].some((e) => e.title === ${JSON.stringify(`nested-repo
+${nestedRoot}`)})`, 'the color stripe shows the name and the path of the root', 10000, `[...document.querySelectorAll('.commit-row .root-strip')].map((e) => e.title).slice(0, 3)`);
+		await withQuickPicks(async (picks) => {
+			await v.click('button[title="Go to Hash/Branch/Tag (Ctrl+F)"]');
+			const qp = await waitFor(() => picks.find((p) => p.title === 'Go to Hash / Branch / Tag' && p.items.length), 'Go to Hash/Branch/Tag');
+			const mains = qp.items.filter((i: any) => i.ref === 'main');
+			assert.deepEqual(mains.map((i: any) => i.description).sort(), [path.basename(ws), 'nested-repo'].sort(), 'the same branch of both repositories, with the repository name');
+			assert.ok(mains.every((i: any) => i.iconPath instanceof vscode.ThemeIcon && (i.iconPath as vscode.ThemeIcon).color), 'and its color');
+			await acceptItem(qp, mains.find((i: any) => i.description === path.basename(ws)));
+			const head = await repo().revParse('HEAD');
+			await waitFor(() => api._test.logView.current?.selectedCommits[0]?.hash === head && fs.realpathSync(api._test.logView.current!.repo!.root) === fs.realpathSync(ws), 'main of the chosen repository selected');
+		});
 		await v.select('select.repo-select', repo().root);
 		await v.waitFor(`![...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent === 'nested repo commit')`, 'back to one repository');
 	} finally {
@@ -1078,6 +1096,260 @@ test('log: highlight not cherry-picked commits of a filtered branch', async () =
 	await v.click('button[title="View Options"]');
 	await v.clickText('.jg-menu .item', 'Not Cherry-Picked Commits');
 	await closeAll();
+});
+
+/** Captures the quick picks the extension creates while `fn` runs. */
+async function withQuickPicks<T>(fn: (picks: vscode.QuickPick<any>[]) => Promise<T>): Promise<T> {
+	const w = vscode.window as any;
+	const create = w.createQuickPick;
+	const picks: vscode.QuickPick<any>[] = [];
+	w.createQuickPick = () => {
+		const qp = create();
+		picks.push(qp);
+		return qp;
+	};
+	try {
+		return await fn(picks);
+	} finally {
+		w.createQuickPick = create;
+		await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
+	}
+}
+
+/** Accepts an item of a quick pick like the user does: focus it in the workbench, then Enter. */
+async function acceptItem(qp: vscode.QuickPick<any>, item: any): Promise<void> {
+	qp.activeItems = [item];
+	const wb = await workbench();
+	await wb.waitFor(`!!document.querySelector('.quick-input-widget .monaco-list-row.focused')`, 'quick pick row focused');
+	await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+}
+
+const setting = (key: string, value: unknown) => vscode.workspace.getConfiguration('changeline').update(key, value, vscode.ConfigurationTarget.Global);
+
+test('log tab: date pattern, current branch, collapse one linear branch, commit details, diff preview at the bottom, Go to, user filter, issue preview, branches pane keys', async () => {
+	const r = repo();
+	await closeAll();
+	await setting('log.dateFormat', 'absolute');
+	await setting('log.datePattern', 'yyyy/MM/dd');
+	await setting('log.issuePreviewDelay', 50);
+	await setting('issueNavigation', [{ pattern: 'UI-\\d+', link: 'https://issues.example/$0' }]);
+	try {
+		await r.run(['checkout', '-q', '-b', 'ui-run']);
+		for (const n of [1, 2, 3, 4]) {
+			await commitFile('ui-run.txt', `${n}\n`, `ui run ${n}`);
+		}
+		await r.run(['checkout', '-q', 'main']);
+		await r.run(['merge', '--no-ff', '-q', '-m', 'Merge ui-run', 'ui-run']);
+		await r.run(['branch', '-D', 'ui-run']);
+		await r.run(['-c', 'user.name=Zed Other', '-c', 'user.email=zed@example.com', 'commit', '-q', '--allow-empty', '-m', 'fix UI-42 in the log']);
+		await r.refresh();
+		await vscode.commands.executeCommand('changeline.showLogInNewTab', { repo: r.root });
+		const title = `Log: ${r.name}`;
+		const v = await webview(title);
+		const c = await waitFor(() => api._test.logControllers().find((x) => x.scope.title === title), 'controller of the log tab');
+		await v.waitFor(`${LOG_ROWS} > 5`, 'commits listed');
+		await v.click('button[title="Show Branches"]');
+		await v.click('button[title="Show Details"]');
+		await v.waitFor(`document.querySelectorAll('.commit-row .td.date').length > 0`, 'the date column in the wider table', 10000, `JSON.stringify({ width: window.innerWidth, center: document.querySelector('.center-pane')?.clientWidth })`);
+		assert.ok(await v.eval<boolean>(`[...document.querySelectorAll('.commit-row .td.date')].every((e) => /^\\d{4}\\/\\d{2}\\/\\d{2}$/.test(e.textContent))`), await v.eval<string>(`document.querySelector('.commit-row .td.date').textContent`));
+		await v.click('button[title="Show Branches"]');
+		await v.click('button[title="Show Details"]');
+		assert.match(await v.eval<string>(`getComputedStyle(document.querySelector('.ref-label.current')).backgroundColor`), /232, 196, 36/, 'the current branch label is yellow');
+
+		await v.click('button[title="View Options"]');
+		await v.clickText('.jg-menu .item', 'Current Branch');
+		await v.waitFor(`document.querySelectorAll('.commit-row.current-branch').length > 0 && document.querySelectorAll('.commit-row.dim').length === 0`, 'commits of the current branch on a blue background, nothing dimmed');
+		assert.match(await v.eval<string>(`getComputedStyle(document.querySelector('.commit-row.current-branch:not(.selected)')).backgroundColor`), /75, 143, 226/);
+		await v.click('button[title="View Options"]');
+		await v.clickText('.jg-menu .item', 'Current Branch');
+		await v.waitFor(`document.querySelectorAll('.commit-row.current-branch').length === 0`, 'highlight off');
+
+		const all = await v.eval<number>(LOG_ROWS);
+		const clickNode = (subject: string) => `(() => { const row = [...document.querySelectorAll('.commit-row')].find((e) => e.querySelector('.text')?.textContent === ${JSON.stringify(subject)}); const hit = row?.querySelector('.node-hit'); if (!hit) return false; hit.dispatchEvent(new MouseEvent('click', { bubbles: true })); return true; })()`;
+		await whileScrolling(v, clickNode('ui run 2'), 'click on a commit of the linear branch');
+		await v.waitFor(`${LOG_ROWS} === ${all - 2}`, 'the clicked linear branch collapsed', 10000, LOG_ROWS);
+		await whileScrolling(v, `[...document.querySelectorAll('.collapsed-marker')].some((m) => m.closest('.commit-row').querySelector('.text').textContent === 'ui run 4')`, 'marker on the newest commit of the collapsed branch');
+		await whileScrolling(v, clickNode('ui run 4'), 'click on the collapsed branch');
+		await v.waitFor(`${LOG_ROWS} === ${all}`, 'expanded again by clicking it');
+
+		await v.eval(`document.querySelector('.table-body').scrollTop = 0`);
+		await v.clickText('.commit-row .text', 'ui run 4');
+		await v.waitFor(`!!document.querySelector('.details-message') && !!document.querySelector('.details-files .jg-row')`, 'commit details below the changed files');
+		await v.click('button[title="View Options"]');
+		await v.clickText('.jg-menu .item', 'Commit Details');
+		await v.waitFor(`!document.querySelector('.details-message') && !!document.querySelector('.details-files .jg-row')`, 'commit details hidden, changed files kept');
+		await v.click('button[title="View Options"]');
+		await v.clickText('.jg-menu .item', 'Commit Details');
+		await v.waitFor(`!!document.querySelector('.details-message')`, 'commit details shown again');
+		await v.click('button[title="Show Diff Preview"]');
+		await v.waitFor(`!!document.querySelector('.jg-split-h > .preview-pane')`, 'diff preview on the right');
+		await v.click('button[title="View Options"]');
+		await v.clickText('.jg-menu .item', 'Bottom');
+		await v.waitFor(`!!document.querySelector('.center-pane > .preview-pane.bottom') && !document.querySelector('.jg-split-h > .preview-pane')`, 'diff preview below the commits');
+		await v.waitFor(`document.querySelectorAll('.preview-pane.bottom .pane.r .ch').length > 0`, 'the diff of the selected file at the bottom');
+		await v.click('button[title="View Options"]');
+		await v.clickText('.jg-menu .item', 'Right');
+		await v.waitFor(`!!document.querySelector('.jg-split-h > .preview-pane')`, 'back on the right');
+		await v.click('button[title="Show Diff Preview"]');
+
+		await withQuickPicks(async (picks) => {
+			await v.click('button[title="Go to Hash/Branch/Tag (Ctrl+F)"]');
+			const qp = await waitFor(() => picks.find((p) => p.title === 'Go to Hash / Branch / Tag' && p.items.length), 'Go to Hash/Branch/Tag from the toolbar');
+			assert.ok(qp.items.some((i: any) => i.favorites?.includes('main')), 'a Favorites entry');
+			await acceptItem(qp, qp.items.find((i: any) => i.ref === 'feature'));
+			const tip = await r.revParse('feature');
+			await waitFor(() => c.selectedCommits[0]?.hash === tip, 'the tip of feature selected');
+			await v.click('button[title="View Options"]');
+			await v.clickText('.jg-menu .item', 'Go to Hash/Branch/Tag...');
+			const again = await waitFor(() => picks.find((p) => p !== qp && p.title === 'Go to Hash / Branch / Tag' && p.items.length), 'the menu entry opens the same picker with completion');
+			await acceptItem(again, again.items.find((i: any) => i.favorites));
+			await v.waitFor(`!!document.querySelector('button.filter-main[title="Branch: main"]')`, 'Favorites shows the commits of the favorite branches');
+		});
+		c.setFilters({});
+
+		c.setFilters({ users: ['E2E Tester'] });
+		await v.waitFor(`!!document.querySelector('button.filter-main[title="User: E2E Tester"]') && ![...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent === 'fix UI-42 in the log')`, 'filtered by one user');
+		await withQuickPicks(async (picks) => {
+			await v.click('button.filter-main[title="User: E2E Tester"]');
+			const qp = await waitFor(() => picks.find((p) => p.title === 'User' && p.items.length), 'user filter');
+			assert.ok(qp.items.some((i: any) => i.label === 'Zed Other'), 'authors outside the loaded commits are offered');
+			const wb = await workbench();
+			await wb.eval(`(() => { const i = document.querySelector('.quick-input-widget .quick-input-box input'); i.value = 'Nobody Typed'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+			const typed = await waitFor(() => qp.items.find((i: any) => i.label === 'Nobody Typed'), 'the typed name is offered');
+			qp.selectedItems = [typed];
+			await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+			await v.waitFor(`!!document.querySelector('button.filter-main[title="User: Nobody Typed"]')`, 'filtered by the typed name');
+		});
+		c.setFilters({});
+		await v.waitFor(`${LOG_ROWS} === ${all}`, 'filters cleared');
+
+		await v.eval(`document.querySelector('.table-body').scrollTop = 0`);
+		await v.waitFor(`!!document.querySelector('.commit-row .issue-link')`, 'issue id linked in the subject');
+		await v.eval(`document.querySelector('.commit-row .issue-link').dispatchEvent(new MouseEvent('mouseenter'))`);
+		await v.waitFor(`document.querySelector('.issue-preview')?.textContent.includes('https://issues.example/UI-42')`, 'issue preview after the delay');
+		await v.eval(`document.querySelector('.commit-row .issue-link').dispatchEvent(new MouseEvent('mouseleave'))`);
+		await v.waitFor(`!document.querySelector('.issue-preview')`, 'preview gone');
+
+		const featureRow = `[...document.querySelectorAll('.branches-pane .jg-row')].find((e) => e.querySelector('.name')?.textContent === 'feature')`;
+		await v.eval(`${featureRow}.click()`);
+		await v.key(' ', {}, '.branch-list');
+		await v.waitFor(`!!${featureRow}?.querySelector('.fav')`, 'Space marks the branch as favorite');
+		await v.key(' ', {}, '.branch-list');
+		await v.waitFor(`!${featureRow}?.querySelector('.fav')`, 'Space again removes the mark');
+		await vscode.env.clipboard.writeText('');
+		await v.key('c', process.platform === 'darwin' ? { meta: true } : { ctrl: true }, '.branch-list');
+		await waitFor(async () => (await vscode.env.clipboard.readText()) === 'feature', 'Ctrl/Cmd+C copies the branch name');
+	} finally {
+		await setting('log.dateFormat', undefined);
+		await setting('log.datePattern', undefined);
+		await setting('log.issuePreviewDelay', undefined);
+		await setting('issueNavigation', undefined);
+		await closeAll();
+	}
+});
+
+test('log: Update Info branch filter, merged without conflicts, changes to each merged commit separately, another log tab', async () => {
+	const r = repo();
+	await closeAll();
+	const before = (await r.revParse('HEAD'))!;
+	await r.run(['checkout', '-q', '-b', 'ui-upd']);
+	await commitFile('upd-side.txt', 'side\n', 'upd side');
+	await r.run(['checkout', '-q', 'main']);
+	await commitFile('upd-main.txt', 'main\n', 'upd main');
+	await r.run(['merge', '--no-ff', '-q', '-m', 'Merge ui-upd', 'ui-upd']);
+	await r.refresh();
+	const after = (await r.revParse('HEAD'))!;
+	const title = 'Update Info: ui';
+	try {
+		await vscode.commands.executeCommand('changeline.showLog', { repo: r.root, revisions: [`${before}..${after}`], title });
+		const v = await webview(title);
+		const c = await waitFor(() => api._test.logControllers().find((x) => x.scope.title === title), 'controller of the tab');
+		const texts = `[...document.querySelectorAll('.commit-row .text')].map((e) => e.textContent).join('|')`;
+		await v.waitFor(`document.querySelectorAll('.commit-row').length === 3`, 'the commits of the update', 10000, texts);
+		assert.ok(await v.eval<boolean>(`!!document.querySelector('button.filter-main[title="Filter by Branch"]')`), 'Branch filter in a tab with a revision range');
+		c.setFilters({ branches: ['ui-upd'] });
+		await v.waitFor(`${texts} === 'upd side'`, 'the update restricted to the branch', 10000, texts);
+		c.setFilters({});
+		await v.waitFor(`document.querySelectorAll('.commit-row').length === 3`, 'all commits of the update again');
+
+		await v.clickText('.commit-row .text', 'Merge ui-upd');
+		await v.waitFor(`document.querySelector('.merged-clean')?.textContent.includes('Merged without conflicts')`, 'message for a merge without conflicts');
+		await v.clickText('.merged-clean .jg-link', 'Show Changes to All Parents');
+		await v.waitFor(`document.querySelectorAll('.details-pane .parent-group').length === 2 && document.querySelector('.details-pane select.parent-select').value === '-2'`, 'the changes to each parent');
+		await v.click('button[title="View Options"]');
+		await v.clickText('.jg-menu .item', 'Changes to Each Merged Commit Separately');
+		await v.clickText('.commit-row .text', 'upd main');
+		await v.waitFor(`!document.querySelector('.details-pane .parent-group')`, 'an ordinary commit');
+		await v.clickText('.commit-row .text', 'Merge ui-upd');
+		await v.waitFor(`document.querySelectorAll('.details-pane .parent-group').length === 2`, 'merge commits show the changes to each parent right away');
+		await v.click('button[title="View Options"]');
+		await v.clickText('.jg-menu .item', 'Changes to Each Merged Commit Separately');
+
+		await v.click('button[title="Open Another Log Tab"]');
+		await waitFor(() => api._test.logControllers().filter((x) => x.scope.title === title).length === 2, 'another tab with the same range and title');
+		assert.deepEqual(api._test.logControllers().filter((x) => x.scope.title === title).map((x) => x.scope.revisions), [[`${before}..${after}`], [`${before}..${after}`]]);
+	} finally {
+		await closeAll();
+		await r.run(['branch', '-D', 'ui-upd']).catch(() => undefined);
+	}
+});
+
+test('file history: diff preview on by default and shared by History tabs, All branches, history limit, commits of HEAD rewritable', async () => {
+	const r = repo();
+	const shared = () => api._test.services().context.globalState.get<Record<string, unknown>>('changeline.history.viewOptions', {});
+	await closeAll();
+	await commitFile('hp.txt', 'one\n', 'hp one');
+	await commitFile('hp.txt', 'two\n', 'hp two');
+	await r.run(['checkout', '-q', '-b', 'hp-side']);
+	await commitFile('hp.txt', 'side\n', 'hp side');
+	await r.run(['checkout', '-q', 'main']);
+	await commitFile('hp-other.txt', 'x\n', 'hp other');
+	try {
+		await vscode.commands.executeCommand('changeline.showHistory', vscode.Uri.file(path.join(ws, 'hp.txt')));
+		const h = await webview(/^History: hp\.txt/);
+		const c = await waitFor(() => api._test.logControllers().find((x) => x.scope.kind === 'history' && x.scope.path === 'hp.txt'), 'history controller');
+		await h.waitFor(`document.querySelectorAll('.commit-row').length === 2`, 'revisions of HEAD');
+		await h.waitFor(`!!document.querySelector('.preview-pane')`, 'diff preview shown by default');
+		const ctx = await h.eval<{ inHead: boolean }>(`JSON.parse(document.querySelector('.commit-row').dataset.vscodeContext)`);
+		assert.equal(ctx.inHead, true, 'Fixup, Squash Into, Edit Message and Drop offered although HEAD does not change the file');
+
+		await withQuickPicks(async (picks) => {
+			await h.click('button.filter-main[title="Filter by Branch"]');
+			const qp = await waitFor(() => picks.find((p) => p.items.some((i: any) => i.ref === '*')), 'All in the branch filter of a history');
+			qp.hide();
+		});
+		c.setFilters({ branches: ['*'] });
+		await h.waitFor(`document.querySelectorAll('.commit-row').length === 3 && !!document.querySelector('button.filter-main[title="Branch: All"]')`, 'the history of all branches');
+		const side = await h.eval<{ inHead: boolean }>(`JSON.parse([...document.querySelectorAll('.commit-row')].find((e) => e.textContent.includes('hp side')).dataset.vscodeContext)`);
+		assert.equal(side.inHead, false, 'a commit of another branch cannot be rewritten');
+		c.setFilters({});
+		await h.waitFor(`document.querySelectorAll('.commit-row').length === 2`, 'HEAD again');
+
+		await h.clickText('.commit-row .text', 'hp two');
+		await h.waitFor(`!!document.querySelector('button[title="Show Diff Preview"]')`, 'details of the revision');
+		await h.click('button[title="Show Diff Preview"]');
+		await h.waitFor(`!document.querySelector('.preview-pane')`, 'preview turned off');
+		await waitFor(() => shared().showDiffPreview === false, 'the option is kept for History tabs');
+		await closeAll();
+		await vscode.commands.executeCommand('changeline.showHistory', vscode.Uri.file(path.join(ws, 'hp-other.txt')));
+		const other = await webview(/^History: hp-other\.txt/);
+		await other.waitFor(`document.querySelectorAll('.commit-row').length === 1`, 'history of another file');
+		assert.equal(await other.eval<boolean>(`!!document.querySelector('.preview-pane')`), false, 'another History tab opens without the preview');
+		await other.clickText('.commit-row .text', 'hp other');
+		await other.waitFor(`!!document.querySelector('button[title="Show Diff Preview"]')`, 'details of the revision');
+		await other.click('button[title="Show Diff Preview"]');
+		await waitFor(() => shared().showDiffPreview === true, 'preview on again for History tabs');
+		await closeAll();
+
+		await setting('history.limit', 1);
+		await vscode.commands.executeCommand('changeline.showHistory', vscode.Uri.file(path.join(ws, 'hp.txt')));
+		const limited = await webview(/^History: hp\.txt/);
+		await limited.waitFor(`document.querySelectorAll('.commit-row').length === 1 && document.querySelector('.commit-row .text').textContent === 'hp two'`, 'history limited to one row');
+	} finally {
+		await setting('history.limit', undefined);
+		await closeAll();
+		await r.run(['branch', '-D', 'hp-side']).catch(() => undefined);
+	}
 });
 
 test('compare panel: Show Diff and Ctrl+D for the selected file, Swap Branches for Show Diff with Working Tree', async () => {

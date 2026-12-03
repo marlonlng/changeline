@@ -292,6 +292,12 @@ test('GitHub client: list page with review decisions, create with assignees and 
 	routes['GET /repos/acme/site/commits/abc/status'] = () => ({ statuses: [{ state: 'success' }] });
 	assert.deepEqual(await gh.commitChecks('abc'), { state: 'failure', total: 3, url: 'https://github.com/acme/site/commit/abc' });
 
+	routes['GET /repos/acme/site/issues/12'] = () => ({ title: 'Broken link', state: 'open' });
+	routes['GET /repos/acme/site/pulls/13'] = () => ({ title: 'Fix link', state: 'closed', merged_at: '2026-01-01T00:00:00Z' });
+	assert.deepEqual(await gh.issueInfo('https://github.com/acme/site/issues/12'), { title: 'Broken link', state: 'open' });
+	assert.deepEqual(await gh.issueInfo('https://github.com/acme/site/pull/13'), { title: 'Fix link', state: 'merged' });
+	assert.equal(await gh.issueInfo('https://jira.example/browse/X-1'), undefined);
+
 	routes['GET /repos/acme/site/branches'] = () => [{ name: 'main' }, { name: 'release/1' }];
 	assert.deepEqual(await gh.protectedBranches(), ['main', 'release/1']);
 
@@ -320,6 +326,10 @@ test('GitLab client: create with assignees, labels, squash and source branch rem
 	assert.deepEqual([body.assignee_ids, body.labels, body.squash, body.remove_source_branch], [[42], 'a,b', true, true]);
 	routes[`GET ${p}/pipelines`] = () => [{ status: 'running', web_url: 'https://gitlab.com/p/1' }];
 	assert.deepEqual(await gl.commitChecks('abc'), { state: 'pending', url: 'https://gitlab.com/p/1' });
+	routes[`GET ${p}/issues/5`] = () => ({ title: 'Crash', state: 'opened' });
+	routes[`GET ${p}/merge_requests/6`] = () => ({ title: 'Fix crash', state: 'merged' });
+	assert.deepEqual(await gl.issueInfo('https://gitlab.com/group/project/-/issues/5'), { title: 'Crash', state: 'open' });
+	assert.deepEqual(await gl.issueInfo('https://gitlab.com/group/project/-/merge_requests/6'), { title: 'Fix crash', state: 'merged' });
 	routes[`POST ${p}/merge_requests/31/unapprove`] = () => ({});
 	await gl.revokeApproval(31);
 	assert.equal(calls.at(-1)!.path, `${p}/merge_requests/31/unapprove`);
