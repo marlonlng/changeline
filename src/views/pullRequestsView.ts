@@ -485,8 +485,6 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 		}
 		await fs.promises.mkdir(path.dirname(dir), { recursive: true });
 		await repo.addWorktree(dir, local);
-		const { setUpWorktree } = await import('../commands/worktrees');
-		await setUpWorktree(repo, dir, true, config('worktrees.setupScript', '').trim() || undefined);
 		await services().context.globalState.update(OPEN_REVIEW_KEY, { path: dir, number: n });
 		await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(dir), true);
 	}
