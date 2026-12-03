@@ -143,6 +143,9 @@ function App() {
 					<button class="jg-btn" disabled={busy || !sel.paths.length} title={t('Apply non-conflicting changes and conflicts that merge on word level, without opening the merge window')} onClick={() => run('resolveSimple', sel)}>
 						<Icon name="sparkle" /> {t('Resolve Simple Conflicts')}
 					</button>
+					<button class="jg-btn" disabled={busy || !total} title={t('Resolve the simple conflicts of all files, without opening the merge window')} onClick={() => run('resolveSimpleAll', {})}>
+						<Icon name="sparkle" /> {t('Resolve All Simple Conflicts')}
+					</button>
 					<button class="jg-btn" disabled={!sel.paths.length} onClick={() => run('open', { root: sel.root, path: sel.paths[0] })}>
 						{t('Open in Editor')}
 					</button>

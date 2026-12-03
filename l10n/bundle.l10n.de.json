@@ -1704,5 +1704,7 @@
 	"The command-line launchers changeline-diff and changeline-merge are in {0}. Add this folder to PATH to run them from a terminal.": "Die Kommandozeilen-Starter changeline-diff und changeline-merge liegen in {0}. Fügen Sie diesen Ordner zu PATH hinzu, um sie im Terminal aufzurufen.",
 	"Set": "Setzen",
 	"Use Changeline for git difftool and git mergetool? This sets the following in your global Git configuration:": "Changeline für git difftool und git mergetool verwenden? Dies setzt Folgendes in Ihrer globalen Git-Konfiguration:",
-	"git difftool and git mergetool open Changeline now.": "git difftool und git mergetool öffnen jetzt Changeline."
+	"git difftool and git mergetool open Changeline now.": "git difftool und git mergetool öffnen jetzt Changeline.",
+	"Resolve All Simple Conflicts": "Alle einfachen Konflikte auflösen",
+	"Resolve the simple conflicts of all files, without opening the merge window": "Die einfachen Konflikte aller Dateien auflösen, ohne das Merge-Fenster zu öffnen"
 }

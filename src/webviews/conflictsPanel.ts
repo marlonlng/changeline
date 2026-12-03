@@ -53,6 +53,23 @@ export async function resolveSimpleConflicts(repo: Repository, conflicts: Confli
 	return left;
 }
 
+/**
+ * Opens the merge window for a conflict and, like JetBrains after Apply, the next conflicting file of the repository,
+ * until a merge window is closed without applying or no conflict that can be merged is left.
+ */
+export async function mergeConflictsInTurn(repo: Repository, first: ConflictInfo): Promise<void> {
+	const opened = new Set<string>();
+	let next: ConflictInfo | undefined = first;
+	while (next) {
+		opened.add(next.path);
+		if (!(await openGitConflictMerge(repo, next))) {
+			return;
+		}
+		await repo.refresh();
+		next = repo.state.conflicts.find((c) => !opened.has(c.path) && c.ours !== 'deleted' && c.theirs !== 'deleted');
+	}
+}
+
 /** What to do once all conflicts of an operation are resolved. */
 export async function offerContinue(repo: Repository): Promise<void> {
 	const op = repo.state.operation;
@@ -174,6 +191,22 @@ export class ConflictsPanel extends WebviewPanelBase {
 					await showError(e);
 				}
 			},
+			resolveSimpleAll: async () => {
+				try {
+					let left = 0;
+					for (const repo of services().repos.repositories.filter((r) => r.state.conflicts.length)) {
+						left += (await resolveSimpleConflicts(repo, [...repo.state.conflicts])).length;
+						await repo.refresh();
+					}
+					if (left) {
+						void vscode.window.showInformationMessage(
+							plural(left, '{0} file has conflicts that need a decision; open it in the merge window.', '{0} files have conflicts that need a decision; open them in the merge window.'),
+						);
+					}
+				} catch (e) {
+					await showError(e);
+				}
+			},
 			revertResolution: async (p: { root: string; path: string }) => {
 				try {
 					const repo = this.repo(p.root);
@@ -193,7 +226,7 @@ export class ConflictsPanel extends WebviewPanelBase {
 					void vscode.window.showInformationMessage(vscode.l10n.t('{0} was deleted on one side. Use "Accept Yours" or "Accept Theirs".', p.path));
 					return;
 				}
-				await openGitConflictMerge(repo, c);
+				await mergeConflictsInTurn(repo, c);
 			},
 			open: async (p: { root: string; path: string }) => {
 				await vscode.window.showTextDocument(vscode.Uri.file(this.repo(p.root).absolutePath(p.path)));

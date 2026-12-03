@@ -690,6 +690,51 @@ test('conflicts dialog: resolve simple conflicts, revert resolution, group by di
 	}
 });
 
+test('conflicts dialog: Resolve All Simple Conflicts for every file; after Apply the merge window opens the next conflicting file', async () => {
+	const r = repo();
+	await commitFile('all-s1.txt', 'let a = 1;\nkeep\n', 'all base 1');
+	await commitFile('all-s2.txt', 'let b = 1;\nkeep\n', 'all base 2');
+	await commitFile('all-h1.txt', 'x\n', 'all base 3');
+	await commitFile('all-h2.txt', 'p\n', 'all base 4');
+	await r.checkout('main', { newBranch: 'all-br' });
+	await commitFile('all-s1.txt', 'let a = 10;\nkeep\n', 'all theirs 1');
+	await commitFile('all-s2.txt', 'let b = 10;\nkeep\n', 'all theirs 2');
+	await commitFile('all-h1.txt', 'z\n', 'all theirs 3');
+	await commitFile('all-h2.txt', 'r\n', 'all theirs 4');
+	await r.checkout('main');
+	await commitFile('all-s1.txt', 'let A = 1;\nkeep\n', 'all ours 1');
+	await commitFile('all-s2.txt', 'let B = 1;\nkeep\n', 'all ours 2');
+	await commitFile('all-h1.txt', 'y\n', 'all ours 3');
+	await commitFile('all-h2.txt', 'q\n', 'all ours 4');
+	await r.merge('all-br');
+	await r.refresh();
+	assert.equal(r.state.conflicts.length, 4);
+	try {
+		await vscode.commands.executeCommand('changeline.resolveConflicts');
+		const dlg = await webview('Conflicts');
+		await dlg.waitFor(`document.querySelectorAll('.trow:not(.resolved)').length === 4`, 'four conflicting files');
+		await dlg.clickText('.actions .jg-btn', 'Resolve All Simple Conflicts');
+		await waitFor(async () => (await r.refresh(), r.state.conflicts.length === 2), 'the simple conflicts of all files resolved at once');
+		assert.deepEqual([read('all-s1.txt'), read('all-s2.txt')], ['let A = 10;\nkeep\n', 'let B = 10;\nkeep\n']);
+		await dlg.waitFor(`document.querySelectorAll('.trow:not(.resolved)').length === 2`, 'two files left');
+		await dlg.clickText('.trow', 'all-h1.txt');
+		await dlg.clickText('.actions .jg-btn', 'Merge');
+		const m = await webview('Merge: all-h1.txt');
+		await m.waitFor(`/1 change left/.test(document.querySelector('.jg-toolbar .counter')?.textContent ?? '')`, 'one conflict');
+		await m.eval(`document.querySelector('.pane.c .ch').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 60 }))`);
+		await m.clickText('.jg-menu .item', 'Resolve using Right');
+		await m.clickText('.m-footer .jg-btn.primary', 'Apply');
+		await waitFor(() => read('all-h1.txt') === 'z\n', 'all-h1.txt applied');
+		const next = await webview('Merge: all-h2.txt');
+		await next.waitFor(`/1 change left/.test(document.querySelector('.jg-toolbar .counter')?.textContent ?? '')`, 'the next conflicting file opened after Apply');
+	} finally {
+		await r.abortOperation().catch(() => undefined);
+		await r.run(['branch', '-D', 'all-br']).catch(() => undefined);
+		await r.refresh();
+		await closeAll();
+	}
+});
+
 test('commit message view: inspections, options, commit button, amend, message history, commit template', async () => {
 	await vscode.commands.executeCommand('workbench.view.extension.changeline-commit');
 	const v = await webview('Commit');

@@ -20,8 +20,8 @@ export async function openChangeDiff(view: ChangesView, node: FileNode, native =
 	if (node.group === 'conflicts') {
 		const conflict = node.repo.state.conflicts.find((c) => c.path === node.change.path);
 		if (conflict && conflict.ours !== 'deleted' && conflict.theirs !== 'deleted') {
-			const { openGitConflictMerge } = await import('../webviews/mergePanel');
-			await openGitConflictMerge(node.repo, conflict);
+			const { mergeConflictsInTurn } = await import('../webviews/conflictsPanel');
+			await mergeConflictsInTurn(node.repo, conflict);
 		} else {
 			await vscode.commands.executeCommand('changeline.resolveConflicts');
 		}
