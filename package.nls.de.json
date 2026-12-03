@@ -268,7 +268,7 @@
 	"command.pr.resolveThread": "Auflösen",
 	"command.pr.unresolveThread": "Wieder öffnen",
 	"config.commit.wrapWhenTypingReachesRightMargin": "Die Commit-Nachricht beim Tippen am rechten Rand umbrechen (`changeline.commit.bodyLineLengthLimit`), wie *Wrap when typing reaches right margin* in JetBrains-IDEs.",
-	"config.issueNavigation": "Issue-Navigation wie in JetBrains-IDEs: Issue-IDs in Commit-Nachrichten, die auf `pattern` (regulärer Ausdruck) passen, verlinken auf `link`; `$0` ist der ganze Treffer, `$1`… seine Gruppen. `#123` verlinkt bei GitHub und GitLab automatisch auf Issues.",
+	"config.issueNavigation": "Issue-Navigation wie in JetBrains-IDEs: Issue-IDs in Commit-Nachrichten, die auf `pattern` (regulärer Ausdruck) passen, verlinken auf `link`; `$0` ist der ganze Treffer, `$1`… seine Gruppen. `#123` verlinkt bei GitHub und GitLab automatisch auf Issues. Die Links lassen sich mit *Issue-Navigation konfigurieren...* bearbeiten, das auch JIRA- und YouTrack-Muster hinzufügt.",
 	"command.logBranch.checkoutUpdate": "Auschecken und aktualisieren",
 	"command.logBranch.worktree": "In neuem Worktree auschecken…",
 	"config.branches.restoreWorkspace": "Arbeitsstand beim Branch-Wechsel wiederherstellen wie in JetBrains-IDEs: Die auf einem Branch geöffneten Editoren werden beim Auschecken eines anderen Branches geschlossen und beim erneuten Auschecken wieder geöffnet; die Breakpoints des Branches kommen mit ihm zurück.",
@@ -509,5 +509,6 @@
 	"color.gutterStagedModified": "Markierung im Gutter für gestagte geänderte Zeilen (die hohle Markierung bei eingeschalteter Staging-Area).",
 	"color.gutterStagedDeleted": "Markierung im Gutter für gestagte gelöschte Zeilen (die hohle Markierung bei eingeschalteter Staging-Area).",
 	"color.gutterWhitespaceModified": "Markierung im Gutter für Zeilen, deren Änderungen nur Leerraum betreffen (`changeline.gutter.whitespaceOnlyColor`).",
-	"command.changes.saveToShelf": "Im Shelf sichern"
+	"command.changes.saveToShelf": "Im Shelf sichern",
+	"command.configureIssueNavigation": "Issue-Navigation konfigurieren..."
 }

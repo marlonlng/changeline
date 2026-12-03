@@ -29,6 +29,11 @@ export function dialogOrigin(): DialogOverlay | undefined {
 	return origin.getStore();
 }
 
+/** Whether validation errors keep a dialog from closing: entries `hint:<field>` are only live hints shown below the field. */
+export function blocking(errors: Record<string, string>): boolean {
+	return Object.keys(errors).some((k) => !k.startsWith('hint:'));
+}
+
 export function cleanErrors(errors: ValidationErrors | undefined): Record<string, string> {
 	const out: Record<string, string> = {};
 	for (const [k, v] of Object.entries(errors ?? {})) {
@@ -113,7 +118,7 @@ export class DialogOverlay implements vscode.Disposable {
 				}
 				if (c.validate && p.button !== 'cancel') {
 					const errors = cleanErrors(await c.validate(p.values, p.button));
-					if (Object.keys(errors).length) {
+					if (blocking(errors)) {
 						return { errors };
 					}
 				}

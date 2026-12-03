@@ -5529,6 +5529,53 @@ test('parity: Create Patch from Local Changes with files and commit message; App
 	}
 });
 
+test('parity: Configure Issue Navigation lists the links, adds JIRA and YouTrack patterns, adds, edits and removes a link with a preview', async () => {
+	const rules = () => vscode.workspace.getConfiguration('changeline').get<{ pattern: string; link: string }[]>('issueNavigation', []);
+	const picks: ((items: vscode.QuickPickItem[]) => vscode.QuickPickItem | string | undefined)[] = [];
+	const byLabel = (text: string) => (items: any[]) => items.find((i) => (typeof i === 'string' ? i : i.label).includes(text));
+	const inputs: string[] = [];
+	const restore = stubWindow({ quickPick: (items) => picks.shift()?.(items), inputBox: () => inputs.shift() });
+	const hints: string[] = [];
+	try {
+		picks.push(byLabel('Add JIRA Pattern'), () => undefined);
+		inputs.push('https://jira.example.com/');
+		await vscode.commands.executeCommand('changeline.configureIssueNavigation');
+		assert.deepEqual(rules(), [{ pattern: '\\b[A-Z][A-Z0-9_]+-\\d+\\b', link: 'https://jira.example.com/browse/$0' }]);
+
+		picks.push(byLabel('Add YouTrack Pattern'), byLabel('Add Issue Navigation Link'), () => undefined);
+		inputs.push('https://yt.example.com');
+		api._test.setDialogResponder((spec, _p, validate) => {
+			if (spec.title !== 'Add Issue Navigation Link') {
+				return undefined;
+			}
+			const values = { pattern: 'BUG(\\d+)', link: 'https://bugs.example.com/$1', example: 'Fix BUG42 and BUG7' };
+			void Promise.resolve(validate?.(values, 'ok')).then((e) => hints.push(String(e?.['hint:example'])));
+			return { button: 'ok', values };
+		});
+		await vscode.commands.executeCommand('changeline.configureIssueNavigation');
+		assert.deepEqual(rules().map((r) => r.link), ['https://jira.example.com/browse/$0', 'https://yt.example.com/issue/$0', 'https://bugs.example.com/$1']);
+		await waitFor(() => hints.length === 1, 'preview of the link');
+		assert.equal(hints[0], 'BUG42 → https://bugs.example.com/42\nBUG7 → https://bugs.example.com/7', 'the dialog previews the links of the example');
+
+		let listed: string[] = [];
+		picks.push((items) => ((listed = items.filter((i) => i.kind !== vscode.QuickPickItemKind.Separator).map((i) => `${i.label}|${i.description ?? ''}`)), items.find((i) => i.label === 'BUG(\\d+)')), byLabel('Edit'), () => undefined);
+		api._test.setDialogResponder((spec) => (spec.title === 'Edit Issue Navigation Link' ? { button: 'ok', values: { pattern: 'BUG-(\\d+)', link: 'https://bugs.example.com/$1', example: '' } } : undefined));
+		await vscode.commands.executeCommand('changeline.configureIssueNavigation');
+		assert.ok(listed.includes('BUG(\\d+)|https://bugs.example.com/$1'), `the links are listed: ${listed.join(', ')}`);
+		assert.equal(rules()[2].pattern, 'BUG-(\\d+)', 'Edit');
+
+		picks.push(byLabel('BUG-('), byLabel('Remove'), () => undefined);
+		await vscode.commands.executeCommand('changeline.configureIssueNavigation');
+		assert.equal(rules().length, 2, 'Remove');
+	} finally {
+		restore();
+		api._test.setDialogResponder(undefined);
+		const cfg = vscode.workspace.getConfiguration('changeline');
+		await cfg.update('issueNavigation', undefined, vscode.ConfigurationTarget.Workspace);
+		await cfg.update('issueNavigation', undefined, vscode.ConfigurationTarget.Global);
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

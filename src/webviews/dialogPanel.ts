@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { services } from '../services';
 import { quickInputField } from '../shared/dialogs';
 import type { DialogResult, DialogSpec, DialogValues } from '../shared/types';
-import { cleanErrors, dialogOrigin, DialogPreviewProvider, DialogValidator, UNAVAILABLE } from './dialogOverlay';
+import { blocking, cleanErrors, dialogOrigin, DialogPreviewProvider, DialogValidator, UNAVAILABLE } from './dialogOverlay';
 import { RpcHandlers, WebviewPanelBase } from './host';
 import { showQuickInputDialog } from './quickInputDialog';
 
@@ -29,7 +29,7 @@ export class DialogPanel extends WebviewPanelBase {
 			submit: async (p: { values: DialogValues; button: string }) => {
 				if (this.validate && p.button !== 'cancel') {
 					const errors = cleanErrors(await this.validate(p.values, p.button));
-					if (Object.keys(errors).length) {
+					if (blocking(errors)) {
 						return { errors };
 					}
 				}
@@ -56,7 +56,7 @@ export class DialogPanel extends WebviewPanelBase {
 	}
 }
 
-type DialogResponder = (spec: DialogSpec, preview?: DialogPreviewProvider) => DialogResult | undefined;
+type DialogResponder = (spec: DialogSpec, preview?: DialogPreviewProvider, validate?: DialogValidator) => DialogResult | undefined;
 let responder: DialogResponder | undefined;
 
 /** Test seam: answers dialogs without showing them (used by the end-to-end tests); it also gets the diff preview of the dialog. */
@@ -70,10 +70,10 @@ export function setDialogResponder(r: DialogResponder | undefined): void {
  */
 export async function showDialog(spec: DialogSpec, validate?: DialogValidator, preview?: DialogPreviewProvider): Promise<DialogResult | undefined> {
 	if (responder) {
-		const result = responder(spec, preview);
+		const result = responder(spec, preview, validate);
 		if (result && validate) {
 			const errors = cleanErrors(await validate(result.values, result.button));
-			if (Object.keys(errors).length) {
+			if (blocking(errors)) {
 				throw new Error(vscode.l10n.t('Dialog "{0}" rejected the answer: {1}', spec.title, JSON.stringify(errors)));
 			}
 		}

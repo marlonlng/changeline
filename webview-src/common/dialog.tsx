@@ -84,6 +84,12 @@ export function DialogForm({ spec, active, validate, submit: send, preview }: Di
 	const firstInput = useRef<HTMLElement | null>(null);
 
 	useEffect(() => {
+		if (spec.liveValidation) {
+			validate(values, 'ok').then((remote) => setErrors(Object.fromEntries(Object.entries(remote).filter(([k]) => k.startsWith('hint:')))));
+		}
+	}, []);
+
+	useEffect(() => {
 		if (!active) {
 			return;
 		}
@@ -159,7 +165,7 @@ export function DialogForm({ spec, active, validate, submit: send, preview }: Di
 		}
 	};
 
-	const hasErrors = Object.keys(errors).length > 0;
+	const hasErrors = Object.keys(errors).some((k) => !k.startsWith('hint:'));
 
 	return (
 		<div class="jg-dialog" ref={root} role="dialog" aria-label={spec.title} onKeyDown={onKeyDown as any} style={{ maxWidth: `${spec.width ?? 620}px` }}>
@@ -347,6 +353,7 @@ export function DialogForm({ spec, active, validate, submit: send, preview }: Di
 										</datalist>
 									)}
 									{f.description && <div class="hint">{f.description}</div>}
+									{errors[`hint:${f.id}`] && <div class="hint live-hint">{errors[`hint:${f.id}`]}</div>}
 									{err && <div class="error">{err}</div>}
 								</div>
 							);

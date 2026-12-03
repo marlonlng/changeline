@@ -43,6 +43,26 @@ export function linkIssues(text: string, rules: readonly IssueRule[]): TextPart[
 	return parts;
 }
 
+/** JetBrains' Add JIRA Pattern: issue keys such as ABC-123 link to the issue on the JIRA server. */
+export function jiraRule(serverUrl: string): IssueRule {
+	return { pattern: '\\b[A-Z][A-Z0-9_]+-\\d+\\b', link: `${serverUrl.trim().replace(/\/+$/, '')}/browse/$0` };
+}
+
+/** JetBrains' Add YouTrack Pattern: issue IDs such as ABC-123 link to the issue on the YouTrack server. */
+export function youTrackRule(serverUrl: string): IssueRule {
+	return { pattern: '\\b[A-Z][A-Z0-9_]*-\\d+\\b', link: `${serverUrl.trim().replace(/\/+$/, '')}/issue/$0` };
+}
+
+/** The links a rule makes of an example text, for the preview of the Issue Navigation dialog; undefined for an invalid pattern. */
+export function previewIssueRule(example: string, rule: IssueRule): { text: string; url: string }[] | undefined {
+	try {
+		new RegExp(rule.pattern);
+	} catch {
+		return undefined;
+	}
+	return linkIssues(example, [rule]).filter((p): p is { text: string; url: string } => !!p.url);
+}
+
 /** Default rules for the hosting of a repository: #123 opens the issue (and !123 the merge request on GitLab), like JetBrains adds for GitHub and GitLab projects. */
 export function hostingIssueRules(kind: 'github' | 'gitlab', webUrl: string): IssueRule[] {
 	const base = webUrl.replace(/\/+$/, '');

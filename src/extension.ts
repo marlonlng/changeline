@@ -228,6 +228,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	ctx.register('changeline.refresh', async () => {
 		await repos.scan();
 	});
+	ctx.register('changeline.configureIssueNavigation', async () => {
+		const { configureIssueNavigation } = await import('./issueLinks');
+		await configureIssueNavigation();
+	});
 	ctx.register('changeline.pullRequests.create', async (arg?: unknown) => {
 		const { resolveRepo } = await import('./commands/common');
 		const repo = await resolveRepo(arg);

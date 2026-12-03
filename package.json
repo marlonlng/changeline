@@ -622,6 +622,12 @@
 				"icon": "$(history)"
 			},
 			{
+				"command": "changeline.configureIssueNavigation",
+				"title": "%command.configureIssueNavigation%",
+				"category": "Changeline",
+				"icon": "$(link)"
+			},
+			{
 				"command": "changeline.changes.open",
 				"title": "%command.changes.open%",
 				"category": "Changeline"

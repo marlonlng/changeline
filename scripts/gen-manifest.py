@@ -92,6 +92,7 @@ cmd('changeline.addFile', 'Add', 'add')
 cmd('changeline.addToGitignore', 'Add to .gitignore')
 cmd('changeline.openInBrowser', 'Open in Browser (GitHub / GitLab / Bitbucket)', 'link-external')
 cmd('changeline.commitMessageHistory', 'Show Commit Message History', 'history')
+cmd('changeline.configureIssueNavigation', 'Configure Issue Navigation...', 'link')
 
 cmd('changeline.changes.open', 'Show Diff')
 cmd('changeline.changes.showDiff', 'Show Diff', 'diff')
@@ -794,7 +795,7 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.gutter.whitespaceOnlyColor', setting('boolean', False, 'Mark lines with whitespace-only modifications in a different color in the gutter (*Show whitespace-only modifications in a different color*), next to the change markers of VS Code.')),
     ('changeline.decorations.recentDays', setting('number', 0, 'Highlight files committed in the last N days on the current branch in the Explorer (*Highlight files changed in the last N days*). 0 = off.', minimum=0)),
     ('changeline.decorations.explorer', setting('boolean', False, 'Color files in the Explorer by their Git status (JetBrains file status colors), ignored files included. Usually the built-in Git extension already does this.')),
-    ('changeline.issueNavigation', setting('array', [], 'Issue navigation like in JetBrains IDEs: issue IDs in commit messages that match `pattern` (a regular expression) link to `link`, where `$0` is the whole match and `$1`… its groups. `#123` links to GitHub and GitLab issues automatically.', items=O(type='object', properties=O(pattern=O(type='string'), link=O(type='string')), required=['pattern', 'link']))),
+    ('changeline.issueNavigation', setting('array', [], 'Issue navigation like in JetBrains IDEs: issue IDs in commit messages that match `pattern` (a regular expression) link to `link`, where `$0` is the whole match and `$1`… its groups. `#123` links to GitHub and GitLab issues automatically. Edit the links with *Configure Issue Navigation...*, which also adds JIRA and YouTrack patterns.', items=O(type='object', properties=O(pattern=O(type='string'), link=O(type='string')), required=['pattern', 'link']))),
     ('changeline.github.enterpriseHosts', setting('array', [], 'Host names of GitHub Enterprise servers (e.g. `git.example.com`) for the Pull Requests tool window.', items=O(type='string'))),
     ('changeline.gitlab.hosts', setting('array', [], 'Host names of self-managed GitLab servers. Hosts containing "gitlab." are detected automatically.', items=O(type='string'))),
     ('changeline.lineStatus.enabled', setting('string', 'auto', 'Gutter markers for changed lines (with VS Code\'s inline diff to roll back a change). `auto` turns them on when the built-in Git support is disabled.', enum=['auto', 'on', 'off'])),

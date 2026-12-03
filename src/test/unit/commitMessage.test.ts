@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { addBlankLine, completeWord, wordAt, wrapBody, wrapTyping } from '../../shared/commitMessage';
-import { hostingIssueRules, linkIssues } from '../../shared/issueLinks';
+import { hostingIssueRules, jiraRule, linkIssues, previewIssueRule, youTrackRule } from '../../shared/issueLinks';
 
 test('wrapTyping: breaks a body line at its last space before the margin, never the subject', () => {
 	const text = 'Subject\n\nThis body line gets longer than ten';
@@ -42,4 +42,17 @@ test('wrapBody wraps long body lines at word boundaries and keeps list indents',
 test('addBlankLine inserts the blank line after the subject', () => {
 	assert.equal(addBlankLine('Subject\nbody'), 'Subject\n\nbody');
 	assert.equal(addBlankLine('Subject\n\nbody'), 'Subject\n\nbody');
+});
+
+test('JIRA and YouTrack patterns and the preview of an issue navigation link', () => {
+	const jira = jiraRule('https://jira.example.com/ ');
+	assert.deepEqual(linkIssues('Fix PROJ-12 now', [jira]).filter((p) => p.url), [{ text: 'PROJ-12', url: 'https://jira.example.com/browse/PROJ-12' }]);
+	const yt = youTrackRule('https://yt.example.com//');
+	assert.deepEqual(linkIssues('see X-1', [yt]).filter((p) => p.url), [{ text: 'X-1', url: 'https://yt.example.com/issue/X-1' }]);
+	assert.deepEqual(previewIssueRule('BUG1 and BUG22', { pattern: 'BUG(\\d+)', link: 'https://b/$1' }), [
+		{ text: 'BUG1', url: 'https://b/1' },
+		{ text: 'BUG22', url: 'https://b/22' },
+	]);
+	assert.deepEqual(previewIssueRule('nothing', { pattern: 'BUG\\d+', link: 'x' }), []);
+	assert.equal(previewIssueRule('x', { pattern: '(', link: 'x' }), undefined, 'an invalid pattern');
 });

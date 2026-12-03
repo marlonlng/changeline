@@ -1843,6 +1843,28 @@ test('parity: Shelve Changes dialog shows the diff of the clicked file in its di
 	}
 });
 
+test('parity: Add Issue Navigation Link dialog previews the links of the example while typing', async () => {
+	const w = vscode.window as any;
+	const show = w.showQuickPick;
+	let calls = 0;
+	w.showQuickPick = async (items: vscode.QuickPickItem[]) => (calls++ === 0 ? items.find((i) => i.label.includes('Add Issue Navigation Link')) : undefined);
+	try {
+		void vscode.commands.executeCommand('changeline.configureIssueNavigation');
+		const d = await webview('Add Issue Navigation Link');
+		await d.waitFor(`document.querySelectorAll('.jg-dialog input[type=text]').length === 3`, 'pattern, link and example');
+		for (const [i, v] of [[0, 'T-(\\d+)'], [1, 'https://t.example/$1'], [2, 'Fix T-5']] as const) {
+			await d.eval(`(() => { const el = document.querySelectorAll('.jg-dialog input[type=text]')[${i}]; el.value = ${JSON.stringify(v)}; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+			await d.waitFor(`document.querySelectorAll('.jg-dialog input[type=text]')[${i}].value === ${JSON.stringify(v)}`, 'typed');
+			await new Promise((r) => setTimeout(r, 100));
+		}
+		await d.waitFor(`document.querySelector('.live-hint')?.textContent === 'T-5 → https://t.example/5'`, 'the preview of the link', 10000, `document.querySelector('.jg-dialog')?.textContent`);
+		await d.clickText('.buttons .jg-btn', 'Cancel');
+	} finally {
+		w.showQuickPick = show;
+		await closeAll();
+	}
+});
+
 test('interactive rebase dialog: drop with the toolbar, reword with the R key', async () => {
 	await commitFile('rb1.txt', '1\n', 'rb one');
 	await commitFile('rb2.txt', '2\n', 'rb two');
