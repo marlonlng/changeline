@@ -51,8 +51,10 @@
 
 .dir-diff .preview {
 	flex: none;
-	height: 38%;
-	overflow: auto;
+	height: 48%;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
 	border-top: 1px solid var(--jg-border);
 }
 

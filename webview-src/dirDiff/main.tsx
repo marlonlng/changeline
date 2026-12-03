@@ -3,11 +3,17 @@ import '../diff/style.css';
 import './style.css';
 import { render } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { defaultOp, mirrorOp, pathFilter, SyncOp } from '../../src/shared/dirDiff';
-import { buildBlocks, buildModel, DiffData, renderUnified, Settings } from '../common/diffRender';
+import { defaultOp, mirrorOp, pathFilter, SyncOp, syncOpsFor } from '../../src/shared/dirDiff';
 import { Icon, IconButton, PopupMenu, useKeys } from '../common/components';
-import { call } from '../common/rpc';
+import { call, on } from '../common/rpc';
 import { plural, t } from '../common/l10n';
+import { DiffRpc, DiffViewer } from '../diff/viewer';
+
+/** The differences pane talks to the folder diff's diff session through prefixed requests and events. */
+const paneRpc: DiffRpc = {
+	call: (method, params) => call(`pane.${method}`, params),
+	on: (name, handler) => on(`pane.${name}`, handler),
+};
 
 type State = 'left' | 'right' | 'different' | 'equal';
 
@@ -28,6 +34,7 @@ interface Data {
 	compareBy: string;
 	warnWhenDelete: boolean;
 	externalDiff: boolean;
+	externalDiffNames: string[];
 }
 
 const ICON: Record<State, { icon: string; label: () => string }> = {
@@ -44,11 +51,9 @@ const OPS: Record<SyncOp, { icon: string; label: () => string }> = {
 	none: { icon: 'blank', label: () => t('Do nothing') },
 };
 
-const PREVIEW_SETTINGS: Settings = { whitespace: 'none', sideBySide: false, softWrap: false, collapse: true, highlight: 'words', context: 3 };
-
-/** Actions a row can get: copying needs the file on the source side. */
+/** Actions a row can get: copying needs the file on the source side, Delete a file on one side only. */
 function opsFor(e: Entry): SyncOp[] {
-	return [...(e.state !== 'right' ? (['copyRight'] as SyncOp[]) : []), ...(e.state !== 'left' ? (['copyLeft'] as SyncOp[]) : []), 'delete', 'none'];
+	return syncOpsFor(e.state);
 }
 
 function size(n?: number): string {
@@ -66,55 +71,19 @@ function App() {
 	const [selected, setSelected] = useState<string[]>([]);
 	const [ops, setOps] = useState<Map<string, SyncOp>>(new Map());
 	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-	const [preview, setPreview] = useState<{ path: string; left: string | null; right: string | null } | null>(null);
+	const [pane, setPane] = useState<string | null>(null);
 
 	useEffect(() => {
 		call<Data>('ready').then(setData);
+		return on<{ path: string }>('selected', (p) => {
+			setSelected([p.path]);
+			setTimeout(() => document.querySelector(`.entry[data-path="${CSS.escape(p.path)}"]`)?.scrollIntoView({ block: 'nearest' }), 0);
+		});
 	}, []);
 
 	const byPath = useMemo(() => new Map((data?.entries ?? []).map((e) => [e.path, e])), [data]);
 	const opOf = (e: Entry) => ops.get(e.path) ?? defaultOp(e.state);
 	const focused = selected.length === 1 ? byPath.get(selected[0]) : undefined;
-
-	useEffect(() => {
-		setPreview(null);
-		if (focused && focused.state !== 'equal') {
-			let stale = false;
-			void call<{ left: string | null; right: string | null }>('preview', { path: focused.path }).then((p) => !stale && setPreview({ path: focused.path, ...p }));
-			return () => {
-				stale = true;
-			};
-		}
-		return undefined;
-	}, [focused?.path, focused?.state, data]);
-
-	const previewHtml = useMemo(() => {
-		if (!preview || preview.left === null || preview.right === null) {
-			return '';
-		}
-		const d = {
-			path: preview.path,
-			repoName: '',
-			leftTitle: '',
-			rightTitle: '',
-			status: 'M',
-			left: preview.left,
-			right: preview.right,
-			leftMissing: false,
-			rightMissing: false,
-			binary: false,
-			tooLarge: false,
-			mode: 'readonly',
-			capabilities: { revert: true, include: false, stage: false, unstage: false, source: false, acceptLeft: true },
-			included: false,
-			excluded: [],
-			fileIndex: 0,
-			files: [],
-			settings: PREVIEW_SETTINGS,
-		} as unknown as DiffData;
-		const model = buildModel(d, PREVIEW_SETTINGS);
-		return renderUnified(model, buildBlocks(model, true, 3, new Set()), d, PREVIEW_SETTINGS, -1);
-	}, [preview]);
 
 	const run = async (method: string, params?: unknown) => setData(await call<Data>(method, params));
 	const setOp = (paths: string[], op: SyncOp | undefined) => {
@@ -147,6 +116,15 @@ function App() {
 
 	const matches = useMemo(() => pathFilter(filter), [filter]);
 	const shown = (data?.entries ?? []).filter((e) => show[e.state] && matches(e.path));
+	const differing = shown.filter((e) => e.state !== 'equal').map((e) => e.path);
+
+	useEffect(() => {
+		if (!focused || focused.state === 'equal') {
+			setPane(null);
+			return;
+		}
+		void call('select', { path: focused.path, paths: differing.includes(focused.path) ? differing : [focused.path] }).then(() => setPane(focused.path));
+	}, [focused?.path, focused?.state, differing.join('\n')]);
 	const mirror = (to: 'right' | 'left') => {
 		const next = new Map(ops);
 		for (const e of shown) {
@@ -174,12 +152,28 @@ function App() {
 	const newPair = pair.length === 2 && pair.some((e) => e.state === 'left') && pair.some((e) => e.state === 'right') ? { left: pair.find((e) => e.state === 'left')!.path, right: pair.find((e) => e.state === 'right')!.path } : undefined;
 
 	useKeys((e) => {
-		if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') {
+		const el = e.target as HTMLElement;
+		if (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') {
 			return;
 		}
-		if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'z' || (e.key.toLowerCase() === 'y' && e.ctrlKey))) {
+		if (e.key === 'Tab' && e.ctrlKey && !e.shiftKey) {
 			e.preventDefault();
-			void run(e.shiftKey || e.key.toLowerCase() === 'y' ? 'redo' : 'undo');
+			const table = document.querySelector<HTMLElement>('.dir-diff .rows');
+			const inPane = !!document.activeElement?.closest('.preview');
+			const target = inPane ? table : document.querySelector<HTMLElement>('.preview .pane.r, .preview .pane');
+			target?.focus();
+			return;
+		}
+		const inViewer = !!el.closest?.('.preview');
+		if (pane && (e.key === 'F7' || e.key === 'F4' || e.key === 'F1' || (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) || ((e.metaKey || e.ctrlKey) && /^[zy]$/i.test(e.key)))) {
+			return;
+		}
+		if (inViewer) {
+			return;
+		}
+		if (e.key === 'F1') {
+			e.preventDefault();
+			void call('help');
 		} else if (e.key === 'F7') {
 			e.preventDefault();
 			step(e.shiftKey ? -1 : 1);
@@ -229,8 +223,9 @@ function App() {
 				<IconButton icon="arrow-circle-right" title={t('Mirror to Right')} disabled={!shown.length} onClick={() => mirror('right')} />
 				<IconButton icon="arrow-circle-left" title={t('Mirror to Left')} disabled={!shown.length} onClick={() => mirror('left')} />
 				<IconButton icon="warning" title={t('Warn When Delete')} active={data.warnWhenDelete} onClick={() => run('setWarnWhenDelete', { on: !data.warnWhenDelete })} />
-				{data.externalDiff && <IconButton icon="link-external" title={t('Compare with External Tool')} onClick={() => call('external')} />}
+				{data.externalDiff && <IconButton icon="link-external" title={data.externalDiffNames.length ? t('Compare with External Tool ({0})', data.externalDiffNames.join(', ')) : t('Compare with External Tool')} onClick={() => call('external')} />}
 				<IconButton icon="refresh" title={t('Refresh')} onClick={() => run('refresh')} />
+				<IconButton icon="question" title={t('Help (F1)')} onClick={() => call('help')} />
 			</div>
 			<div class="heads">
 				<span class="head-path" title={data.left}>
@@ -313,21 +308,9 @@ function App() {
 					);
 				})}
 			</div>
-			{focused && focused.state !== 'equal' && (
-				<div
-					class="preview diff-body unified pane jg-code"
-					onClick={(e) => {
-						const btn = (e.target as HTMLElement).closest('[data-action]') as HTMLElement | null;
-						if (btn && focused) {
-							void run('previewChunk', { path: focused.path, key: btn.dataset.key, action: btn.dataset.action, append: e.ctrlKey || e.metaKey });
-						}
-					}}
-				>
-					{preview && (preview.left === null || preview.right === null) ? (
-						<div class="jg-empty">{t('Binary files differ')}</div>
-					) : (
-						<div dangerouslySetInnerHTML={{ __html: previewHtml }} />
-					)}
+			{pane && focused && focused.state !== 'equal' && (
+				<div class="preview">
+					<DiffViewer rpc={paneRpc} embedded />
 				</div>
 			)}
 			<div class="footer jg-muted">
@@ -342,13 +325,14 @@ function App() {
 					items={[
 						{ label: t('Set Copy to Right'), icon: 'arrow-right', onClick: () => setOp(selected, 'copyRight') },
 						{ label: t('Set Copy to Left'), icon: 'arrow-left', onClick: () => setOp(selected, 'copyLeft') },
-						{ label: t('Set Delete'), icon: 'trash', onClick: () => setOp(selected, 'delete') },
+						...(pair.some((e) => opsFor(e).includes('delete')) ? [{ label: t('Set Delete'), icon: 'trash', onClick: () => setOp(selected, 'delete') }] : []),
 						{ label: t('Set Do Nothing'), icon: 'blank', onClick: () => setOp(selected, 'none') },
 						{ label: t('Set Default'), icon: 'discard', onClick: () => setOp(selected, undefined) },
 						'sep',
 						{ label: t('Mirror to Right'), icon: 'arrow-circle-right', onClick: () => mirror('right') },
 						{ label: t('Mirror to Left'), icon: 'arrow-circle-left', onClick: () => mirror('left') },
 						{ label: t('Edit Source (F4)'), icon: 'go-to-file', onClick: () => void call('editSource', { path: selected[0] }) },
+						...(data.externalDiff && selected.length === 1 ? [{ label: t('Show Diff in External Tool'), icon: 'link-external', onClick: () => void call('externalFile', { path: selected[0] }) }] : []),
 						'sep',
 						{ label: t('Synchronize Selected (Enter)'), icon: 'check', onClick: () => synchronize(pair) },
 						...(newPair ? [{ label: t('Compare New Files with Each Other'), icon: 'git-compare', onClick: () => void call('compareNew', newPair) }] : []),

@@ -708,6 +708,10 @@ export function DiffViewer({ rpc, embedded }: { rpc: DiffRpc; embedded?: boolean
 				void act('moveChunk', { key });
 				return;
 			}
+			if (e.shiftKey && btn.dataset.removeTitle) {
+				void act('removeChunk', { key, side: action === 'revert' ? 'left' : 'right', whitespace: s!.whitespace, split: s!.highlight === 'split' });
+				return;
+			}
 			const append = e.ctrlKey || e.metaKey;
 			void act(action === 'revert' ? 'revertChunk' : action === 'acceptLeft' ? 'acceptLeftChunk' : action === 'stage' ? 'stageChunk' : 'unstageChunk', { key, whitespace: s!.whitespace, split: s!.highlight === 'split', append });
 			return;

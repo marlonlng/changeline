@@ -881,6 +881,22 @@ body.append-mode .diff-body .act[data-append-title] {
 	color: var(--d-ins-mark, var(--vscode-foreground));
 }
 
+.diff-body .act .g-remove {
+	display: none;
+}
+
+body.remove-mode .diff-body .act[data-remove-title] .g-apply {
+	display: none;
+}
+
+body.remove-mode .diff-body .act[data-remove-title] .g-remove {
+	display: inline-flex;
+}
+
+body.remove-mode .diff-body .act[data-remove-title] {
+	color: var(--vscode-errorForeground);
+}
+
 .titles .rev-link {
 	cursor: pointer;
 }

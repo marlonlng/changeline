@@ -369,28 +369,35 @@ export function buildBlocks(m: Model, collapse: boolean, context: number, expand
  * A chevron that applies a change; while Ctrl / Cmd is held it shows the append glyph and tooltip, like JetBrains'
  * append chevrons.
  */
-function applyButton(action: string, key: string, title: string, appendTitle: string, glyph: string, appendGlyph = '<span class="codicon codicon-insert"></span>'): string {
-	return `<button class="act" data-action="${action}" data-key="${key}" title="${escapeHtml(title)}" data-title="${escapeHtml(title)}" data-append-title="${escapeHtml(appendTitle)}"><span class="g-apply">${glyph}</span><span class="g-append">${appendGlyph}</span></button>`;
+function applyButton(action: string, key: string, title: string, appendTitle: string, glyph: string, appendGlyph = '<span class="codicon codicon-insert"></span>', removeTitle?: string): string {
+	const remove = removeTitle ? ` data-remove-title="${escapeHtml(removeTitle)}"` : '';
+	return `<button class="act" data-action="${action}" data-key="${key}" title="${escapeHtml(title)}" data-title="${escapeHtml(title)}" data-append-title="${escapeHtml(appendTitle)}"${remove}><span class="g-apply">${glyph}</span><span class="g-append">${appendGlyph}</span>${removeTitle ? '<span class="g-remove codicon codicon-close"></span>' : ''}</button>`;
 }
 
-/** Sets the tooltips of the chevrons for the append mode (Ctrl / Cmd held). */
+/** Sets the tooltips of the chevrons for the append mode (Ctrl / Cmd held) and the remove mode (Shift held). */
 export function applyAppendMode(): void {
-	const on = document.body.classList.contains('append-mode');
+	const append = document.body.classList.contains('append-mode');
+	const remove = document.body.classList.contains('remove-mode');
 	for (const el of document.querySelectorAll<HTMLElement>('.act[data-append-title]')) {
-		el.title = (on ? el.dataset.appendTitle : el.dataset.title) ?? el.title;
+		el.title = (remove && el.dataset.removeTitle ? el.dataset.removeTitle : append ? el.dataset.appendTitle : el.dataset.title) ?? el.title;
 	}
 }
 
-/** Follows the Ctrl / Cmd key: while it is held the chevrons turn into append chevrons. Returns the cleanup. */
+/**
+ * Follows the modifier keys: while Ctrl / Cmd is held the chevrons turn into append chevrons, while Shift is held
+ * (both sides editable) into remove buttons. Returns the cleanup.
+ */
 export function watchAppendMode(): () => void {
-	const set = (on: boolean) => {
-		if (document.body.classList.contains('append-mode') !== on) {
-			document.body.classList.toggle('append-mode', on);
+	const set = (append: boolean, remove: boolean) => {
+		const body = document.body.classList;
+		if (body.contains('append-mode') !== append || body.contains('remove-mode') !== remove) {
+			body.toggle('append-mode', append);
+			body.toggle('remove-mode', remove);
 			applyAppendMode();
 		}
 	};
-	const follow = (e: KeyboardEvent | MouseEvent) => set(e.ctrlKey || e.metaKey);
-	const off = () => set(false);
+	const follow = (e: KeyboardEvent | MouseEvent) => set(e.ctrlKey || e.metaKey, e.shiftKey && !e.ctrlKey && !e.metaKey);
+	const off = () => set(false, false);
 	window.addEventListener('keydown', follow);
 	window.addEventListener('keyup', follow);
 	window.addEventListener('mousemove', follow);
@@ -477,10 +484,10 @@ export function renderSides(m: Model, blocks: Block[], d: DiffData, s: Settings,
 			const leftActs: string[] = [];
 			const rightActs: string[] = [];
 			if (caps.revert) {
-				leftActs.push(applyButton('revert', key, t('Revert (Ctrl/Cmd+click: Append)'), t('Append on the right'), '&raquo;'));
+				leftActs.push(applyButton('revert', key, t('Revert (Ctrl/Cmd+click: Append)'), t('Append on the right'), '&raquo;', undefined, caps.remove ? t('Remove from the left') : undefined));
 			}
 			if (caps.acceptLeft) {
-				rightActs.push(applyButton('acceptLeft', key, t('Replace on the left (Ctrl/Cmd+click: Append)'), t('Append on the left'), '&laquo;'));
+				rightActs.push(applyButton('acceptLeft', key, t('Replace on the left (Ctrl/Cmd+click: Append)'), t('Append on the left'), '&laquo;', undefined, caps.remove ? t('Remove from the right') : undefined));
 			}
 			if (caps.stage) {
 				leftActs.push(`<button class="act" data-action="stage" data-key="${key}" title="${escapeHtml(t('Stage this change'))}"><span class="codicon codicon-add"></span></button>`);
@@ -530,10 +537,10 @@ export function renderUnified(m: Model, blocks: Block[], d: DiffData, s: Setting
 			const isExcluded = includeEnabled && (!d.included || excluded.has(key));
 			const actions: string[] = [];
 			if (caps.revert) {
-				actions.push(applyButton('revert', key, t('Revert'), t('Append on the right'), `&raquo; ${escapeHtml(t('Revert'))}`, `&raquo; ${escapeHtml(t('Append'))}`));
+				actions.push(applyButton('revert', key, t('Revert'), t('Append on the right'), `&raquo; ${escapeHtml(t('Revert'))}`, `&raquo; ${escapeHtml(t('Append'))}`, caps.remove ? t('Remove from the left') : undefined));
 			}
 			if (caps.acceptLeft) {
-				actions.push(applyButton('acceptLeft', key, t('Replace on the left (Ctrl/Cmd+click: Append)'), t('Append on the left'), `&laquo; ${escapeHtml(t('Accept'))}`, `&laquo; ${escapeHtml(t('Append'))}`));
+				actions.push(applyButton('acceptLeft', key, t('Replace on the left (Ctrl/Cmd+click: Append)'), t('Append on the left'), `&laquo; ${escapeHtml(t('Accept'))}`, `&laquo; ${escapeHtml(t('Append'))}`, caps.remove ? t('Remove from the right') : undefined));
 			}
 			if (caps.stage) {
 				actions.push(`<button class="act" data-action="stage" data-key="${key}" title="${escapeHtml(t('Stage this change'))}">+ ${escapeHtml(t('Stage'))}</button>`);

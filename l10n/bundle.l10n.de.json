@@ -1694,5 +1694,8 @@
 	"Show Diff in Separate Window": "Diff in eigenem Fenster zeigen",
 	"None": "Keine",
 	"Errors Only": "Nur Fehler",
-	"All Problems": "Alle Probleme"
+	"All Problems": "Alle Probleme",
+	"Remove from the left": "Links entfernen",
+	"Remove from the right": "Rechts entfernen",
+	"Compare with External Tool ({0})": "Mit externem Tool vergleichen ({0})"
 }

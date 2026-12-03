@@ -930,6 +930,95 @@ test('file history: path column after a rename, Show Diff of two selected revisi
 	await closeAll();
 });
 
+test('compare directories: the differences pane is a diff viewer (F7, Alt+arrows, Ctrl+Tab, typing, Replace / Insert / Remove), Set Delete, help, text in UTF-16', async () => {
+	const os = await import('os');
+	const base = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-dirpane-'));
+	const a = path.join(base, 'a');
+	const b = path.join(base, 'b');
+	fs.mkdirSync(a, { recursive: true });
+	fs.mkdirSync(b, { recursive: true });
+	fs.writeFileSync(path.join(a, 'one.txt'), 'a\nb\nc\nd\ne\nf\ng\nh\n');
+	fs.writeFileSync(path.join(b, 'one.txt'), 'A\nb\nc\nd\ne\nf\ng\nH\n');
+	fs.writeFileSync(path.join(a, 'three.txt'), 'p\n');
+	fs.writeFileSync(path.join(b, 'three.txt'), 'q\n');
+	fs.writeFileSync(path.join(a, 'left-only.txt'), 'gone\n');
+	fs.writeFileSync(path.join(a, 'utf16.txt'), 'same text\n');
+	fs.writeFileSync(path.join(b, 'utf16.txt'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('same text\r\n', 'utf16le')]));
+	const env = vscode.env as any;
+	const openExternal = env.openExternal;
+	const opened: string[] = [];
+	env.openExternal = async (u: vscode.Uri) => (opened.push(u.toString(true)), true);
+	const row = (name: string) => `[...document.querySelectorAll('.entry')].find((e) => e.textContent.includes(${JSON.stringify(name)}))`;
+	try {
+		void vscode.commands.executeCommand('changeline.compareDirectories', vscode.Uri.file(a), [vscode.Uri.file(a), vscode.Uri.file(b)]);
+		const w = await webview('a ↔ b');
+		await w.waitFor(`document.querySelectorAll('.entry').length === 4`, 'four files differ');
+		await w.eval(`${row('one.txt')}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }))`);
+		await w.waitFor(`document.querySelectorAll('.jg-menu .item').length > 0`, 'context menu of a file on both sides');
+		assert.ok(!(await w.eval<boolean>(`[...document.querySelectorAll('.jg-menu .item')].some((e) => e.textContent.includes('Set Delete'))`)), 'no Set Delete for a file on both sides');
+		await w.key('Escape');
+		await w.eval(`${row('left-only.txt')}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }))`);
+		await w.clickText('.jg-menu .item', 'Set Delete');
+		await w.waitFor(`${row('left-only.txt')}.querySelector('.op').classList.contains('op-delete')`, 'Set Delete for a file on one side');
+
+		await w.eval(`${row('one.txt')}.dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+		await w.waitFor(`document.querySelectorAll('.preview .diff-view .pane.r [data-chunk]').length === 2 && !!document.querySelector('.preview .diff-view select[title="Viewer"]') && !!document.querySelector('.preview button[title="Diff Settings"]')`, 'the full diff viewer below the table', 15000);
+		await w.key('F7');
+		await w.waitFor(`!!document.querySelector('.preview .pane.r .ch.current[data-chunk="1"]') && ${row('one.txt')}.classList.contains('selected')`, 'F7 goes to the next change of the file first');
+		await w.key('F7');
+		await w.waitFor(`${row('three.txt')}.classList.contains('selected')`, 'then to the next file that differs');
+		await w.key('ArrowLeft', { alt: true });
+		await w.waitFor(`${row('one.txt')}.classList.contains('selected')`, 'Alt+Left: previous file');
+		await w.key('ArrowRight', { alt: true });
+		await w.waitFor(`${row('three.txt')}.classList.contains('selected')`, 'Alt+Right: next file');
+		await w.key('ArrowLeft', { alt: true });
+		await w.waitFor(`${row('one.txt')}.classList.contains('selected') && document.querySelectorAll('.preview .pane.r [data-chunk]').length === 2`, 'back to the first file');
+
+		await w.key('Tab', { ctrl: true });
+		await w.waitFor(`!!document.activeElement?.closest('.preview')`, 'Ctrl+Tab focuses the differences pane');
+		await w.key('Tab', { ctrl: true });
+		await w.waitFor(`document.activeElement?.classList.contains('rows')`, 'Ctrl+Tab goes back to the table');
+
+		await w.eval(`[...document.querySelectorAll('.preview .pane.r .line')].find((l) => l.textContent === '3c').querySelector('.code').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+		await w.waitFor(`!!document.querySelector('.preview textarea.inline-editor')`, 'typing in the right side of the pane');
+		await w.eval(`(() => { const ta = document.querySelector('.preview textarea.inline-editor'); ta.value = ta.value.replace('\\nc\\n', '\\nC\\n'); ta.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+		await waitFor(() => fs.readFileSync(path.join(b, 'one.txt'), 'utf8') === 'A\nb\nC\nd\ne\nf\ng\nH\n', 'typed text saved to the right file', 10000);
+		await w.key('Escape', {}, '.preview textarea.inline-editor');
+		await w.waitFor(`document.querySelectorAll('.preview .pane.r [data-chunk]').length === 3`, 'three changes after typing');
+
+		await w.eval(`document.querySelector('.preview .pane.l .ch[data-chunk="0"] .line').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 60 }))`);
+		await w.waitFor(`['Replace', 'Insert', 'Remove'].every((l) => [...document.querySelectorAll('.jg-menu .item')].some((e) => e.textContent.trim() === l))`, 'Replace, Insert and Remove in the context menu of the pane');
+		await w.clickText('.jg-menu .item', 'Remove');
+		await waitFor(() => fs.readFileSync(path.join(a, 'one.txt'), 'utf8') === 'b\nc\nd\ne\nf\ng\nh\n', 'Remove deletes the change from the left file');
+		await w.waitFor(`!!document.querySelector('.preview .acts [data-action="acceptLeft"][data-remove-title]')`, 'remove buttons on the chevrons');
+		await w.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', shiftKey: true, bubbles: true }))`);
+		await w.waitFor(`document.body.classList.contains('remove-mode') && [...document.querySelectorAll('.preview .acts [data-action="acceptLeft"]')].pop().title === 'Remove from the right'`, 'Shift turns the chevrons into Remove');
+		await w.eval(`[...document.querySelectorAll('.preview .acts [data-action="acceptLeft"]')].pop().dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))`);
+		await waitFor(() => fs.readFileSync(path.join(b, 'one.txt'), 'utf8') === 'A\nb\nC\nd\ne\nf\ng\n', 'Shift+click removes the last change from the right file');
+		await w.eval(`window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }))`);
+
+		await w.click('.rows');
+		await w.eval(`document.querySelector('.rows').focus()`);
+		await w.key('F1');
+		await waitFor(() => opened.length >= 1 && opened.every((u) => u.endsWith('FEATURES.md#diff-and-merge')), 'F1 opens the documentation');
+		await w.click('.dir-diff > .jg-toolbar button[title="Help (F1)"]');
+		await waitFor(() => opened.length >= 2, 'the ? button of the folder diff');
+
+		await w.select('select[title="Compare by"]', 'text');
+		await w.waitFor(`!${row('utf16.txt')}`, 'a UTF-16 file with BOM and CRLF equals its UTF-8 copy when compared by text');
+		await w.select('select[title="Compare by"]', 'contents');
+		await w.click('button[title="Warn When Delete"]');
+		await w.eval(`${row('left-only.txt')}.dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+		await w.key('Enter');
+		await waitFor(() => !fs.existsSync(path.join(a, 'left-only.txt')), 'Set Delete deletes the file on its side');
+	} finally {
+		env.openExternal = openExternal;
+		await api._test.services().context.globalState.update('changeline.dirDiff.warnWhenDelete', undefined);
+		await closeAll();
+		fs.rmSync(base, { recursive: true, force: true });
+	}
+});
+
 test('compare directories: states, filters and synchronize; three-side diff of a merge commit', async () => {
 	const os = await import('os');
 	const base = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-dirs-'));
@@ -980,7 +1069,7 @@ test('compare directories: states, filters and synchronize; three-side diff of a
 		await w.waitFor(`![...document.querySelectorAll('.entry')].some((e) => e.textContent.includes('crlf.txt'))`, 'equal when compared by text');
 		await w.select('select[title="Compare by"]', 'contents');
 		await w.clickText('.entry', 'diff.txt');
-		await w.waitFor(`!!document.querySelector('.preview .u-line.ins')`, 'differences of the selected file below the table');
+		await w.waitFor(`!!document.querySelector('.preview .diff-view [data-chunk]')`, 'differences of the selected file below the table');
 		await w.waitFor(`[...document.querySelectorAll('.entry')].find((e) => e.textContent.includes('only-right.txt'))?.querySelector('.op')?.classList.contains('op-copyLeft')`, 'a right-only file is copied to the left by default');
 		stub.showWarningMessage = async (_m: string, _o: unknown, ...items: string[]) => items[0];
 		try {

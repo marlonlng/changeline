@@ -2,16 +2,19 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { applyChunks, chunkKey, diffLines, splitLines } from '../shared/diff';
+import type { DiffTarget } from '../diff';
 import { decodeText } from '../shared/encoding';
 import { compareListings, DirEntry, sameText, SyncOp } from '../shared/dirDiff';
-import { externalDiffConfigured, showExternalDiff } from '../externalTools';
+import { externalDiffConfigured, showExternalDiff, toolNames } from '../externalTools';
 import { services } from '../services';
 import { plural } from '../util';
+import { DIFF_HELP_URL, DiffSession } from './diffPanel';
 import { RpcHandlers, WebviewPanelBase } from './host';
 
 const SKIP = new Set(['.git', 'node_modules']);
 const LIMIT = 20000;
+/** Prefix of the requests and events of the differences pane (an embedded diff viewer). */
+const PANE = 'pane.';
 
 /** The encoding VS Code uses for a file without byte order mark (`files.encoding`). */
 function fileEncoding(file: string): string {
@@ -38,29 +41,31 @@ function listing(root: string): Map<string, { size: number; time: number }> {
 	return out;
 }
 
-/** JetBrains' Compare Directories: files of two folders, by content, with diff and synchronize actions. */
+/**
+ * JetBrains' Compare Directories: files of two folders, by content, with diff and synchronize actions. The differences
+ * pane below the table is the diff viewer, with the files that differ as its file list.
+ */
 export class DirDiffPanel extends WebviewPanelBase {
-	static show(left: string, right: string): void {
-		new DirDiffPanel(left, right);
+	/** The folder diff opened last (end-to-end tests). */
+	static last?: DirDiffPanel;
+	private session?: DiffSession;
+	private entries: DirEntry[] = [];
+
+	static show(left: string, right: string): DirDiffPanel {
+		return new DirDiffPanel(left, right);
 	}
 
 	private constructor(private left: string, private right: string) {
 		super(services().context.extensionUri, 'changeline.dirDiff', vscode.l10n.t('{0} ↔ {1}', path.basename(left), path.basename(right)), 'dirDiff', null, vscode.ViewColumn.Active);
+		DirDiffPanel.last = this;
+	}
+
+	/** The two folders compared. */
+	get folders(): { left: string; right: string } {
+		return { left: this.left, right: this.right };
 	}
 
 	private compareBy: 'contents' | 'text' | 'size' | 'timestamp' | 'sizeTimestamp' = 'contents';
-	/** Changes taken over in the differences pane, for Undo / Redo. */
-	private readonly undoStack: { file: string; before: string; after: string }[] = [];
-	private readonly redoStack: { file: string; before: string; after: string }[] = [];
-
-	private undoRedo(from: { file: string; before: string; after: string }[], to: { file: string; before: string; after: string }[], state: 'before' | 'after') {
-		const step = from.pop();
-		if (step) {
-			fs.writeFileSync(step.file, step[state]);
-			to.push(step);
-		}
-		return this.data();
-	}
 
 	/** JetBrains' Warn When Delete: synchronizing asks before files are deleted. */
 	private get warnWhenDelete(): boolean {
@@ -76,7 +81,7 @@ export class DirDiffPanel extends WebviewPanelBase {
 		return (await vscode.window.showWarningMessage(vscode.l10n.t('Delete {0}?', paths.length === 1 ? paths[0] : plural(paths.length, '{0} file', '{0} files')), { modal: true, detail: paths.slice(0, 20).join('\n') }, ok)) === ok;
 	}
 
-	private data(): { left: string; right: string; entries: DirEntry[]; truncated: boolean; compareBy: string; warnWhenDelete: boolean; externalDiff: boolean } {
+	private data(): { left: string; right: string; entries: DirEntry[]; truncated: boolean; compareBy: string; warnWhenDelete: boolean; externalDiff: boolean; externalDiffNames: string[] } {
 		const l = listing(this.left);
 		const r = listing(this.right);
 		const read = (root: string, p: string) => fs.readFileSync(path.join(root, p));
@@ -94,9 +99,47 @@ export class DirDiffPanel extends WebviewPanelBase {
 					return read(this.left, p).equals(read(this.right, p));
 			}
 		};
-		const entries = compareListings(l, r, same, this.compareBy !== 'text' && this.compareBy !== 'timestamp');
+		this.entries = compareListings(l, r, same, this.compareBy !== 'text' && this.compareBy !== 'timestamp');
 		this.panel.title = vscode.l10n.t('{0} ↔ {1}', path.basename(this.left), path.basename(this.right));
-		return { left: this.left, right: this.right, entries, truncated: l.size >= LIMIT || r.size >= LIMIT, compareBy: this.compareBy, warnWhenDelete: this.warnWhenDelete, externalDiff: externalDiffConfigured() };
+		void this.session?.reload();
+		return { left: this.left, right: this.right, entries: this.entries, truncated: l.size >= LIMIT || r.size >= LIMIT, compareBy: this.compareBy, warnWhenDelete: this.warnWhenDelete, externalDiff: externalDiffConfigured(), externalDiffNames: toolNames('externalDiff') };
+	}
+
+	/** The diff of one file of the folders: both sides are files that can be edited. */
+	private target(rel: string): DiffTarget {
+		const state = this.entries.find((e) => e.path === rel)?.state;
+		return {
+			path: rel,
+			status: state === 'left' ? 'D' : state === 'right' ? 'A' : 'M',
+			left: { kind: 'file', path: path.join(this.left, rel) },
+			right: { kind: 'file', path: path.join(this.right, rel) },
+			leftTitle: path.join(path.basename(this.left), rel),
+			rightTitle: path.join(path.basename(this.right), rel),
+			mode: 'compare',
+		};
+	}
+
+	/** Shows a file in the differences pane, with the other files that differ for F7 and Alt+Left / Alt+Right. */
+	private select(rel: string, paths: string[]): void {
+		const list = paths.includes(rel) ? paths : [rel];
+		const ctx = { targets: list.map((p) => this.target(p)), index: list.indexOf(rel) };
+		if (!this.session) {
+			this.session = new DiffSession(ctx, {
+				emit: (name, data) => this.rpc.emit(PANE + name, data),
+				onNavigate: (t) => this.rpc.emit('selected', { path: t.path }),
+				newWindow: async () => {
+					this.panel.reveal(undefined, false);
+					await vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow');
+				},
+			});
+			this.disposables.push(this.session);
+			return;
+		}
+		const current = this.session.ctx;
+		if (current.targets[current.index]?.path === rel && current.targets.map((t) => t.path).join('\n') === list.join('\n')) {
+			return;
+		}
+		this.session.setContext(ctx);
 	}
 
 	private copy(from: string, to: string, rel: string): void {
@@ -111,13 +154,14 @@ export class DirDiffPanel extends WebviewPanelBase {
 	}
 
 	protected handlers(): RpcHandlers {
-		return {
+		const own: RpcHandlers = {
 			ready: () => this.data(),
 			refresh: () => this.data(),
 			compareBy: (p: { by: 'contents' | 'text' | 'size' | 'timestamp' | 'sizeTimestamp' }) => {
 				this.compareBy = p.by;
 				return this.data();
 			},
+			select: (p: { path: string; paths: string[] }) => this.select(p.path, p.paths),
 			open: async (p: { path: string }) => {
 				const l = vscode.Uri.file(path.join(this.left, p.path));
 				const r = vscode.Uri.file(path.join(this.right, p.path));
@@ -151,8 +195,11 @@ export class DirDiffPanel extends WebviewPanelBase {
 					} else if (o.op === 'copyLeft') {
 						this.copy(this.right, this.left, o.path);
 					} else {
-						fs.rmSync(path.join(this.left, o.path), { force: true });
-						fs.rmSync(path.join(this.right, o.path), { force: true });
+						const onLeft = fs.existsSync(path.join(this.left, o.path));
+						const onRight = fs.existsSync(path.join(this.right, o.path));
+						if (onLeft !== onRight) {
+							fs.rmSync(path.join(onLeft ? this.left : this.right, o.path), { force: true });
+						}
 					}
 				}
 				return this.data();
@@ -166,8 +213,16 @@ export class DirDiffPanel extends WebviewPanelBase {
 				await vscode.window.showTextDocument(vscode.Uri.file(fs.existsSync(l) ? l : path.join(this.right, p.path)), { preview: false });
 			},
 			external: () => showExternalDiff(path.basename(this.left), { path: this.left, title: this.left }, { path: this.right, title: this.right }),
+			externalFile: (p: { path: string }) => {
+				const l = path.join(this.left, p.path);
+				const r = path.join(this.right, p.path);
+				return showExternalDiff(path.basename(p.path), fs.existsSync(l) ? { path: l, title: l } : { content: Buffer.alloc(0), title: l }, fs.existsSync(r) ? { path: r, title: r } : { content: Buffer.alloc(0), title: r });
+			},
 			swap: () => {
 				[this.left, this.right] = [this.right, this.left];
+				if (this.session) {
+					this.session.setContext({ ...this.session.ctx, targets: this.session.ctx.targets.map((t) => this.target(t.path)) });
+				}
 				return this.data();
 			},
 			setPath: (p: { side: 'left' | 'right'; path: string }) => {
@@ -192,45 +247,18 @@ export class DirDiffPanel extends WebviewPanelBase {
 				}
 				return this.data();
 			},
-			preview: (p: { path: string }) => {
-				const text = (root: string) => {
-					const file = path.join(root, p.path);
-					if (!fs.existsSync(file)) {
-						return '';
-					}
-					const buf = fs.readFileSync(file);
-					return buf.length > 2_000_000 || buf.subarray(0, 8000).includes(0) ? null : buf.toString('utf8');
-				};
-				return { left: text(this.left), right: text(this.right) };
+			help: () => {
+				void vscode.env.openExternal(vscode.Uri.parse(DIFF_HELP_URL));
+				return DIFF_HELP_URL;
 			},
-			previewChunk: (p: { path: string; key: string; action: 'revert' | 'acceptLeft'; append?: boolean }) => {
-				const leftFile = path.join(this.left, p.path);
-				const rightFile = path.join(this.right, p.path);
-				const leftText = fs.existsSync(leftFile) ? fs.readFileSync(leftFile, 'utf8') : '';
-				const rightText = fs.existsSync(rightFile) ? fs.readFileSync(rightFile, 'utf8') : '';
-				const oldLines = splitLines(leftText);
-				const newLines = splitLines(rightText);
-				const chunks = diffLines(oldLines, newLines);
-				const target = chunks.find((c) => chunkKey(c, oldLines, newLines) === p.key);
-				if (!target) {
-					return this.data();
-				}
-				const [file, before, after] =
-					p.action === 'revert'
-						? [rightFile, rightText, p.append ? [...newLines.slice(0, target.newEnd), ...oldLines.slice(target.oldStart, target.oldEnd), ...newLines.slice(target.newEnd)].join('') : applyChunks(oldLines, newLines, chunks, (c) => c !== target)]
-						: [leftFile, leftText, [...oldLines.slice(0, p.append ? target.oldEnd : target.oldStart), ...newLines.slice(target.newStart, target.newEnd), ...oldLines.slice(target.oldEnd)].join('')];
-				fs.writeFileSync(file, after);
-				this.undoStack.push({ file, before, after });
-				this.redoStack.length = 0;
-				return this.data();
-			},
-			undo: () => this.undoRedo(this.undoStack, this.redoStack, 'before'),
-			redo: () => this.undoRedo(this.redoStack, this.undoStack, 'after'),
 			compareNew: async (p: { left: string; right: string }) => {
 				const l = vscode.Uri.file(path.join(this.left, p.left));
 				const r = vscode.Uri.file(path.join(this.right, p.right));
 				await vscode.commands.executeCommand('changeline.compareFiles', l, [l, r]);
 			},
 		};
+		return new Proxy(own, {
+			get: (target, name) => (typeof name === 'string' && name.startsWith(PANE) ? this.session?.handlers[name.slice(PANE.length)] : target[name as string]),
+		});
 	}
 }
