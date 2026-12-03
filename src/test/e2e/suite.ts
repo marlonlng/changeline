@@ -3429,7 +3429,7 @@ test('Rebase dialog with --interactive and --rebase-merges: the todo list of git
 	let todo = '';
 	const restore = stubWindow({
 		info: (m, items) => (m.startsWith('The commits contain merges') ? ((todo = vscode.window.activeTextEditor?.document.getText() ?? ''), items.find((i) => i === 'Start Rebasing')) : undefined),
-		warning: () => undefined,
+		warning: (_m, items) => items.find((i) => i === 'Shelve and Rebase' || i === 'Stash and Rebase'),
 	});
 	try {
 		await repo.run(['checkout', '-q', '-b', 'rm-onto']);
@@ -3442,7 +3442,10 @@ test('Rebase dialog with --interactive and --rebase-merges: the todo list of git
 		await commitFile('rm-after.txt', 'a\n', 'rm after');
 		await repo.refresh();
 		api._test.setDialogResponder((spec) => (spec.title === 'Rebase rm-feat' ? { button: 'ok', values: { onto: 'rm-onto', interactive: true, rebaseMerges: true } } : undefined));
+		fs.writeFileSync(path.join(ws, 'rm-feat.txt'), 'local change\n');
+		await repo.refresh();
 		await vscode.commands.executeCommand('changeline.rebase', repo);
+		assert.equal(read('rm-feat.txt'), 'local change\n', 'local changes are put aside and brought back');
 		assert.match(todo, /^merge -C [0-9a-f]+ .*rm merge/m, `the todo list of git opens as text: ${todo}`);
 		await waitFor(async () => (await repo.run(['merge-base', '--is-ancestor', 'rm-onto', 'HEAD']).then(() => true, () => false)), 'rebased onto rm-onto');
 		assert.equal((await repo.getCommit('HEAD~1')).subject, 'rm merge');
@@ -3454,7 +3457,7 @@ test('Rebase dialog with --interactive and --rebase-merges: the todo list of git
 		if (repo.state.operation !== 'none') {
 			await repo.run(['rebase', '--abort']).catch(() => undefined);
 		}
-		await repo.run(['checkout', '-q', original]);
+		await repo.run(['checkout', '-q', '-f', original]);
 		await repo.run(['branch', '-D', 'rm-onto', 'rm-side', 'rm-feat']).catch(() => undefined);
 		await repo.refresh();
 	}

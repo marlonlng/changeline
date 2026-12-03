@@ -290,7 +290,10 @@ test('interactive rebase: todo of git with --rebase-merges edited as text, --ont
 	await g('checkout', '-q', 'feat');
 	await repo.refresh();
 	const before = await repo.revParse('HEAD');
+	write(repo, 'feat1.txt', 'local change\n');
 	const todo = await repo.rebaseTodo(base, 'main', { rebaseMerges: true });
+	assert.equal(fs.readFileSync(repo.absolutePath('feat1.txt'), 'utf8'), 'local change\n', 'local changes are kept while the todo list is read');
+	await g('checkout', '--', 'feat1.txt');
 	assert.ok(todo && /^merge -C [0-9a-f]+ .*side/m.test(todo) && /^label /m.test(todo), `todo of git with merges: ${todo}`);
 	assert.equal(await repo.revParse('HEAD'), before, 'nothing rebased while the todo list is read');
 	assert.equal(repo.state.operation, 'none');

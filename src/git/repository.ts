@@ -1251,7 +1251,8 @@ export class Repository {
 
 	/**
 	 * The todo list git would edit for an interactive rebase (e.g. with `--rebase-merges` it has label, reset and merge
-	 * lines): the sequence editor copies it and fails, so git stops before rebasing anything.
+	 * lines): the sequence editor copies it and fails, so git stops before rebasing anything and brings back local
+	 * changes it stashed.
 	 */
 	async rebaseTodo(base: string | undefined, onto: string | undefined, opts: InteractiveRebaseOptions = {}): Promise<string | undefined> {
 		const msgDir = path.join(this.gitDir, 'changeline-rebase');
@@ -1262,7 +1263,9 @@ export class Repository {
 		await fs.promises.chmod(script, 0o755);
 		await fs.promises.rm(capture, { force: true });
 		const env = { GIT_SEQUENCE_EDITOR: `"${shellPath(script)}"`, GIT_EDITOR: 'true', CHANGELINE_REBASE_CAPTURE: capture };
-		await this.run(this.interactiveRebaseArgs(base, onto, { ...opts, todo: '' }, false), { env, acceptExitCodes: [1, 128] }).catch(() => undefined);
+		const args = this.interactiveRebaseArgs(base, onto, { ...opts, todo: '' }, false);
+		args.splice(2, 0, '--autostash');
+		await this.run(args, { env, acceptExitCodes: [1, 128] }).catch(() => undefined);
 		if (fs.existsSync(path.join(this.gitDir, 'rebase-merge'))) {
 			await this.run(['rebase', '--abort']).catch(() => undefined);
 		}
