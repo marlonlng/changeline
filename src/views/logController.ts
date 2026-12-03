@@ -815,17 +815,19 @@ export class LogController implements vscode.Disposable {
 			qp.items = typed && !items.some((i) => i.label.toLowerCase() === typed.toLowerCase()) ? [{ label: typed, description: vscode.l10n.t('typed name'), alwaysShow: true }, ...items] : items;
 			qp.selectedItems = qp.items.filter((i) => selected.some((x) => x.label === i.label));
 		});
-		const picked = await new Promise<readonly vscode.QuickPickItem[] | undefined>((resolve) => {
+		const picked = await new Promise<string[] | undefined>((resolve) => {
 			qp.onDidAccept(() => {
 				const typed = qp.value.trim();
-				resolve(qp.selectedItems.length || !typed ? qp.selectedItems : [{ label: typed }]);
+				const names = qp.selectedItems.map((i) => i.label);
+				const isNew = typed && !items.some((i) => i.label.toLowerCase() === typed.toLowerCase()) && !names.includes(typed);
+				resolve(isNew ? [...names, typed] : names);
 				qp.hide();
 			});
 			qp.onDidHide(() => resolve(undefined));
 			qp.show();
 		});
 		qp.dispose();
-		return picked ? picked.map((p) => p.label) : undefined;
+		return picked;
 	}
 
 	private async pickDate(): Promise<{ since?: string; until?: string; label?: string } | undefined> {

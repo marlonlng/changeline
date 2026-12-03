@@ -1215,10 +1215,9 @@ test('log tab: date pattern, current branch, collapse one linear branch, commit 
 			assert.ok(qp.items.some((i: any) => i.label === 'Zed Other'), 'authors outside the loaded commits are offered');
 			const wb = await workbench();
 			await wb.eval(`(() => { const i = document.querySelector('.quick-input-widget .quick-input-box input'); i.value = 'Nobody Typed'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-			const typed = await waitFor(() => qp.items.find((i: any) => i.label === 'Nobody Typed'), 'the typed name is offered');
-			qp.selectedItems = [typed];
+			await waitFor(() => qp.items.some((i: any) => i.label === 'Nobody Typed'), 'the typed name is offered');
 			await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
-			await v.waitFor(`!!document.querySelector('button.filter-main[title="User: Nobody Typed"]')`, 'filtered by the typed name');
+			await v.waitFor(`!!document.querySelector('button.filter-main[title="User: E2E Tester, Nobody Typed"]')`, 'the typed name is added to the filter', 10000, `[...document.querySelectorAll('button.filter-main')].map((b) => b.title).join(' | ')`);
 		});
 		c.setFilters({});
 		await v.waitFor(`${LOG_ROWS} === ${all}`, 'filters cleared');
