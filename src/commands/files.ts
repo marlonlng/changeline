@@ -19,6 +19,81 @@ import { changelistTargetFields, resolveChangelistTarget } from './changelistPic
 import { CommandContext, confirm, handleOutcome, resolveRepo, uriOf } from './common';
 import { openInBrowser } from './history';
 
+/** Default of `changeline.vcsOperations.items`: the commands of the VCS Operations popup, `-Title` starts a section. */
+export const VCS_OPERATIONS = [
+	'-Git', 'changeline.commit', 'changeline.push', 'changeline.updateProject', 'changeline.pull', 'changeline.fetch',
+	'-', 'changeline.branches', 'changeline.newBranch', 'changeline.newTag', 'changeline.merge', 'changeline.rebase', 'changeline.resetHead',
+	'-', 'changeline.stashChanges', 'changeline.unstashChanges', 'changeline.shelveChanges', 'changeline.changes.rollback', 'changeline.showLog',
+	'-', 'changeline.pullRequests.create', 'changeline.pullRequests.show', 'changeline.github.share', 'changeline.gitlab.share', 'changeline.github.createGist', 'changeline.gitlab.createSnippet', 'changeline.github.syncFork', 'changeline.accounts',
+	'-Current File', 'changeline.showDiff', 'changeline.showHistory', 'changeline.annotate', 'changeline.compareWithRevision', 'changeline.compareWithBranch', 'changeline.compareWithClipboard', 'changeline.rollbackFile', 'changeline.openInBrowser',
+	'-More', 'changeline.changes.createPatch', 'changeline.applyPatch', 'changeline.manageRemotes', 'changeline.worktrees', 'changeline.clone', 'changeline.unshallow', 'changeline.showConsole',
+];
+
+/** Commands of the popup that act on the file of the active editor; they are listed only for a file of a repository. */
+const FILE_OPERATIONS = new Set(['changeline.showDiff', 'changeline.showHistory', 'changeline.showHistoryForSelection', 'changeline.annotate', 'changeline.compareWithRevision', 'changeline.compareWithBranch', 'changeline.compareWithClipboard', 'changeline.rollbackFile', 'changeline.openInBrowser', 'changeline.commitFile', 'changeline.addFile']);
+
+/** Labels with icons and shortcuts of the commands and sections of the VCS Operations popup. */
+function vcsOperationLabels(): { commands: Record<string, { label: string; description?: string }>; separators: Record<string, string> } {
+	return {
+		separators: { Git: vscode.l10n.t('Git'), 'Current File': vscode.l10n.t('Current File'), More: vscode.l10n.t('More') },
+		commands: {
+			'changeline.commit': { label: vscode.l10n.t('$(check) Commit...'), description: '⌘K' },
+			'changeline.push': { label: vscode.l10n.t('$(arrow-up) Push...'), description: '⇧⌘K' },
+			'changeline.updateProject': { label: vscode.l10n.t('$(arrow-down) Update Project...'), description: '⌘T' },
+			'changeline.pull': { label: vscode.l10n.t('$(git-pull-request) Pull...') },
+			'changeline.fetch': { label: vscode.l10n.t('$(repo-fetch) Fetch') },
+			'changeline.branches': { label: vscode.l10n.t('$(git-branch) Branches...') },
+			'changeline.newBranch': { label: vscode.l10n.t('$(add) New Branch...') },
+			'changeline.newTag': { label: vscode.l10n.t('$(tag) New Tag...') },
+			'changeline.merge': { label: vscode.l10n.t('$(git-merge) Merge...') },
+			'changeline.rebase': { label: vscode.l10n.t('$(git-pull-request-go-to-changes) Rebase...') },
+			'changeline.resetHead': { label: vscode.l10n.t('$(discard) Reset HEAD...') },
+			'changeline.stashChanges': { label: vscode.l10n.t('$(archive) Stash Changes...') },
+			'changeline.unstashChanges': { label: vscode.l10n.t('$(archive) Unstash Changes...') },
+			'changeline.shelveChanges': { label: vscode.l10n.t('$(inbox) Shelve Changes...') },
+			'changeline.changes.rollback': { label: vscode.l10n.t('$(discard) Rollback...') },
+			'changeline.showLog': { label: vscode.l10n.t('$(history) Show Git Log') },
+			'changeline.pullRequests.create': { label: vscode.l10n.t('$(git-pull-request-create) Create Pull Request...') },
+			'changeline.pullRequests.show': { label: vscode.l10n.t('$(git-pull-request) View Pull Requests') },
+			'changeline.github.share': { label: vscode.l10n.t('$(github) Share Project on GitHub...') },
+			'changeline.gitlab.share': { label: vscode.l10n.t('$(repo) Share Project on GitLab...') },
+			'changeline.github.createGist': { label: vscode.l10n.t('$(github) Create Gist...') },
+			'changeline.gitlab.createSnippet': { label: vscode.l10n.t('$(repo) Create Snippet...') },
+			'changeline.github.syncFork': { label: vscode.l10n.t('$(repo-forked) Sync Fork') },
+			'changeline.accounts': { label: vscode.l10n.t('$(account) Manage Accounts...') },
+			'changeline.showDiff': { label: vscode.l10n.t('$(diff) Show Diff'), description: '⌘D' },
+			'changeline.showHistory': { label: vscode.l10n.t('$(history) Show History') },
+			'changeline.annotate': { label: vscode.l10n.t('$(person) Annotate with Git Blame') },
+			'changeline.compareWithRevision': { label: vscode.l10n.t('$(git-compare) Compare with Revision...') },
+			'changeline.compareWithBranch': { label: vscode.l10n.t('$(git-compare) Compare with Branch...') },
+			'changeline.compareWithClipboard': { label: vscode.l10n.t('$(clippy) Compare with Clipboard') },
+			'changeline.rollbackFile': { label: vscode.l10n.t('$(discard) Rollback...') },
+			'changeline.openInBrowser': { label: vscode.l10n.t('$(link-external) Open in Browser') },
+			'changeline.changes.createPatch': { label: vscode.l10n.t('$(file-diff) Create Patch...') },
+			'changeline.applyPatch': { label: vscode.l10n.t('$(file-add) Apply Patch...') },
+			'changeline.manageRemotes': { label: vscode.l10n.t('$(cloud) Manage Remotes...') },
+			'changeline.worktrees': { label: vscode.l10n.t('$(repo-forked) Manage Worktrees...') },
+			'changeline.clone': { label: vscode.l10n.t('$(repo-clone) Clone...') },
+			'changeline.unshallow': { label: vscode.l10n.t('$(cloud-download) Unshallow Repository') },
+			'changeline.showConsole': { label: vscode.l10n.t('$(output) Show Git Console') },
+		},
+	};
+}
+
+/** Title of a command of the popup that has no label of its own: from the manifest of the extension that contributes it, else the id. */
+function commandTitle(id: string): string {
+	for (const ext of vscode.extensions.all) {
+		const c = (ext.packageJSON?.contributes?.commands as { command: string; title: string | { value: string } }[] | undefined)?.find((x) => x.command === id);
+		if (c) {
+			const title = typeof c.title === 'string' ? c.title : c.title?.value;
+			if (title && !/^%.+%$/.test(title)) {
+				return title;
+			}
+		}
+	}
+	return id;
+}
+
 function repoFile(arg: unknown) {
 	const uri = uriOf(arg);
 	if (!uri || uri.scheme !== 'file') {
@@ -337,59 +412,23 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 			return;
 		}
 		const shallow = await repo.run(['rev-parse', '--is-shallow-repository']).then((r) => r.stdout.trim() === 'true', () => false);
-		items.push(
-			{ label: vscode.l10n.t('Git'), kind: vscode.QuickPickItemKind.Separator },
-			{ label: vscode.l10n.t('$(check) Commit...'), description: '⌘K', cmd: 'changeline.commit' },
-			{ label: vscode.l10n.t('$(arrow-up) Push...'), description: '⇧⌘K', cmd: 'changeline.push' },
-			{ label: vscode.l10n.t('$(arrow-down) Update Project...'), description: '⌘T', cmd: 'changeline.updateProject' },
-			{ label: vscode.l10n.t('$(git-pull-request) Pull...'), cmd: 'changeline.pull' },
-			{ label: vscode.l10n.t('$(repo-fetch) Fetch'), cmd: 'changeline.fetch' },
-			{ label: '', kind: vscode.QuickPickItemKind.Separator },
-			{ label: vscode.l10n.t('$(git-branch) Branches...'), cmd: 'changeline.branches' },
-			{ label: vscode.l10n.t('$(add) New Branch...'), cmd: 'changeline.newBranch' },
-			{ label: vscode.l10n.t('$(tag) New Tag...'), cmd: 'changeline.newTag' },
-			{ label: vscode.l10n.t('$(git-merge) Merge...'), cmd: 'changeline.merge' },
-			{ label: vscode.l10n.t('$(git-pull-request-go-to-changes) Rebase...'), cmd: 'changeline.rebase' },
-			{ label: vscode.l10n.t('$(discard) Reset HEAD...'), cmd: 'changeline.resetHead' },
-			{ label: '', kind: vscode.QuickPickItemKind.Separator },
-			{ label: vscode.l10n.t('$(archive) Stash Changes...'), cmd: 'changeline.stashChanges' },
-			{ label: vscode.l10n.t('$(archive) Unstash Changes...'), cmd: 'changeline.unstashChanges' },
-			{ label: vscode.l10n.t('$(inbox) Shelve Changes...'), cmd: 'changeline.shelveChanges' },
-			{ label: vscode.l10n.t('$(discard) Rollback...'), cmd: 'changeline.changes.rollback' },
-			{ label: vscode.l10n.t('$(history) Show Git Log'), cmd: 'changeline.showLog' },
-			{ label: '', kind: vscode.QuickPickItemKind.Separator },
-			{ label: vscode.l10n.t('$(git-pull-request-create) Create Pull Request...'), cmd: 'changeline.pullRequests.create' },
-			{ label: vscode.l10n.t('$(git-pull-request) View Pull Requests'), cmd: 'changeline.pullRequests.show' },
-			{ label: vscode.l10n.t('$(github) Share Project on GitHub...'), cmd: 'changeline.github.share' },
-			{ label: vscode.l10n.t('$(repo) Share Project on GitLab...'), cmd: 'changeline.gitlab.share' },
-			{ label: vscode.l10n.t('$(github) Create Gist...'), cmd: 'changeline.github.createGist' },
-			{ label: vscode.l10n.t('$(repo) Create Snippet...'), cmd: 'changeline.gitlab.createSnippet' },
-			{ label: vscode.l10n.t('$(repo-forked) Sync Fork'), cmd: 'changeline.github.syncFork' },
-			{ label: vscode.l10n.t('$(account) Manage Accounts...'), cmd: 'changeline.accounts' },
-		);
-		if (inRepo) {
-			items.push(
-				{ label: vscode.l10n.t('Current File'), kind: vscode.QuickPickItemKind.Separator },
-				{ label: vscode.l10n.t('$(diff) Show Diff'), description: '⌘D', cmd: 'changeline.showDiff' },
-				{ label: vscode.l10n.t('$(history) Show History'), cmd: 'changeline.showHistory' },
-				{ label: vscode.l10n.t('$(person) Annotate with Git Blame'), cmd: 'changeline.annotate' },
-				{ label: vscode.l10n.t('$(git-compare) Compare with Revision...'), cmd: 'changeline.compareWithRevision' },
-				{ label: vscode.l10n.t('$(git-compare) Compare with Branch...'), cmd: 'changeline.compareWithBranch' },
-				{ label: vscode.l10n.t('$(clippy) Compare with Clipboard'), cmd: 'changeline.compareWithClipboard' },
-				{ label: vscode.l10n.t('$(discard) Rollback...'), cmd: 'changeline.rollbackFile' },
-				{ label: vscode.l10n.t('$(link-external) Open in Browser'), cmd: 'changeline.openInBrowser' },
-			);
+		const labels = vcsOperationLabels();
+		const available = (cmd: string) => (cmd === 'changeline.unshallow' ? shallow : FILE_OPERATIONS.has(cmd) ? inRepo : true);
+		const configured = config<string[]>('vcsOperations.items', VCS_OPERATIONS);
+		const list: (vscode.QuickPickItem & { cmd?: string })[] = [];
+		for (const entry of Array.isArray(configured) ? configured : VCS_OPERATIONS) {
+			if (typeof entry !== 'string' || !entry.trim()) {
+				continue;
+			}
+			if (entry.startsWith('-')) {
+				const title = entry.slice(1).trim();
+				list.push({ label: labels.separators[title] ?? title, kind: vscode.QuickPickItemKind.Separator });
+			} else if (available(entry)) {
+				const known = labels.commands[entry];
+				list.push({ label: known?.label ?? commandTitle(entry), description: known?.description, cmd: entry });
+			}
 		}
-		items.push(
-			{ label: vscode.l10n.t('More'), kind: vscode.QuickPickItemKind.Separator },
-			{ label: vscode.l10n.t('$(file-diff) Create Patch...'), cmd: 'changeline.changes.createPatch' },
-			{ label: vscode.l10n.t('$(file-add) Apply Patch...'), cmd: 'changeline.applyPatch' },
-			{ label: vscode.l10n.t('$(cloud) Manage Remotes...'), cmd: 'changeline.manageRemotes' },
-			{ label: vscode.l10n.t('$(repo-forked) Manage Worktrees...'), cmd: 'changeline.worktrees' },
-			{ label: vscode.l10n.t('$(repo-clone) Clone...'), cmd: 'changeline.clone' },
-			...(shallow ? [{ label: vscode.l10n.t('$(cloud-download) Unshallow Repository'), cmd: 'changeline.unshallow' }] : []),
-			{ label: vscode.l10n.t('$(output) Show Git Console'), cmd: 'changeline.showConsole' },
-		);
+		items.push(...list.filter((it, i) => it.kind !== vscode.QuickPickItemKind.Separator || (list[i + 1] && list[i + 1].kind !== vscode.QuickPickItemKind.Separator)));
 		const pick = await vscode.window.showQuickPick(items, { title: vscode.l10n.t('VCS Operations'), placeHolder: repo ? `${repo.name} · ${repo.state.branch ?? 'detached'}${repo.state.changes.length ? ` · ${plural(repo.state.changes.length, '{0} change', '{0} changes')}` : ''}` : undefined });
 		if (pick?.cmd) {
 			await vscode.commands.executeCommand(pick.cmd);

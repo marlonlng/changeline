@@ -17,6 +17,7 @@ import { registerRemoteCommands } from './commands/remote';
 import { registerStashShelfCommands } from './commands/stashShelf';
 import { registerWorktreeCommands } from './commands/worktrees';
 import { registerExtraCommands } from './commands/extras';
+import { registerMappingCommands } from './commands/directoryMappings';
 import * as multi from './commands/multiBranch';
 import * as hosting from './hosting/service';
 import { CommitController } from './commit';
@@ -222,6 +223,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	context.subscriptions.push(worktreesView);
 	registerWorktreeCommands(ctx, worktreesView);
 	registerExtraCommands(ctx);
+	registerMappingCommands(ctx);
 	ctx.register('changeline.refresh', async () => {
 		await repos.scan();
 	});
@@ -357,7 +359,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 					}
 				});
 			}
-			if (e.affectsConfiguration('changeline.repositoryScanMaxDepth')) {
+			if (e.affectsConfiguration('changeline.repositoryScanMaxDepth') || e.affectsConfiguration('changeline.repositories')) {
 				void repos.scan();
 			}
 		}),

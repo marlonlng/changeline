@@ -2617,6 +2617,80 @@ test('submodules: registered below the scan depth, on a branch or detached', asy
 	}
 });
 
+test('directory mappings: unregistered root notification, Add, Remove, None and invalid roots; configurable VCS operations popup', async () => {
+	const s = api._test.services();
+	const real = (p: string) => fs.realpathSync(p);
+	const registered = (dir: string) => s.repos.repositories.some((r) => real(r.root) === real(dir));
+	const roots = () => vscode.workspace.getConfiguration('changeline').get<string[]>('repositories.roots');
+	const hadSettings = fs.existsSync(path.join(ws, '.vscode', 'settings.json'));
+	const deep = path.join(ws, 'mapdeep', 'a', 'b', 'repo');
+	const near = path.join(ws, 'mapsub');
+	const notices: string[] = [];
+	const notice = 'Add Roots';
+	const picks: ((items: any[]) => any)[] = [];
+	const shown: string[][] = [];
+	const restore = stubWindow({
+		info: (m, items) => (m.startsWith('Unregistered VCS root') ? (notices.push(m), items.find((i) => i === notice)) : undefined),
+		quickPick: (items) => (shown.push(items.map((i: { label: string; description?: string }) => `${i.label}${i.description ? ` | ${i.description}` : ''}`)), picks.shift()?.(items)),
+	});
+	const w = vscode.window as any;
+	const openDialog = w.showOpenDialog;
+	const byLabel = (label: string) => (items: { label: string }[]) => items.find((i) => i.label === label);
+	try {
+		for (const dir of [deep, near]) {
+			fs.mkdirSync(dir, { recursive: true });
+			await s.git.exec(dir, ['init', '-q', '-b', 'main']);
+		}
+		await s.repos.scan();
+		await waitFor(() => registered(deep), 'Add Roots of the notification registers the repository below the scan depth', 15000);
+		assert.match(notices.join('\n'), /mapdeep\/a\/b\/repo is the root of a Git repository, but it is not registered/);
+		assert.deepEqual(roots(), ['mapdeep/a/b/repo'], 'stored relative to the workspace folder');
+		assert.ok(registered(near), 'a repository within the scan depth is registered without asking');
+
+		picks.push(byLabel('$(repo) mapdeep/a/b/repo'), byLabel('$(trash) Remove Mapping'));
+		await vscode.commands.executeCommand('changeline.directoryMappings');
+		assert.ok(shown[0].includes('$(repo) mapdeep/a/b/repo | Git · mapped'), shown[0].join('\n'));
+		assert.ok(shown[0].includes('$(repo) mapsub | Git · detected'), shown[0].join('\n'));
+		assert.deepEqual(roots(), [], 'Remove deletes the mapping');
+		assert.ok(!registered(deep), 'the repository is no longer registered');
+		assert.ok(shown[2].includes('$(circle-outline) mapdeep/a/b/repo | unregistered'), `unregistered roots are listed: ${shown[2].join('\n')}`);
+		assert.equal(notices.length, 1, 'a root is offered once');
+
+		shown.length = 0;
+		picks.push(byLabel('$(repo) mapsub'), byLabel('$(circle-slash) None'), byLabel('$(circle-slash) mapsub'), byLabel('$(repo) Use Git Again'));
+		await vscode.commands.executeCommand('changeline.directoryMappings');
+		assert.ok(shown[2].includes('$(circle-slash) mapsub | None'), `None stores the directory as ignored: ${shown[2].join('\n')}`);
+		assert.ok(registered(near), 'Use Git Again registers it again');
+
+		await vscode.workspace.getConfiguration('changeline').update('repositories.roots', ['missing-dir'], vscode.ConfigurationTarget.Workspace);
+		shown.length = 0;
+		w.showOpenDialog = async () => [vscode.Uri.file(deep)];
+		picks.push(byLabel('$(add) Add VCS Directory Mapping...'));
+		await vscode.commands.executeCommand('changeline.directoryMappings');
+		assert.ok(shown[0].includes('$(error) missing-dir | invalid: not the root of a Git repository'), shown[0].join('\n'));
+		assert.ok(registered(deep), 'Add maps the chosen folder');
+		assert.deepEqual(roots(), ['missing-dir', 'mapdeep/a/b/repo']);
+
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await setting('vcsOperations.items', ['changeline.fetch', '-', '-Custom', 'changeline.showLog', 'changeline.showDiff', '-']);
+		shown.length = 0;
+		await vscode.commands.executeCommand('changeline.vcsOperations');
+		assert.deepEqual(shown[0], ['$(repo-fetch) Fetch', 'Custom', '$(history) Show Git Log'], 'the configured commands; file commands only with a file, no empty sections');
+	} finally {
+		restore();
+		w.showOpenDialog = openDialog;
+		await setting('vcsOperations.items', undefined);
+		await vscode.workspace.getConfiguration('changeline').update('repositories.roots', undefined, vscode.ConfigurationTarget.Workspace);
+		await vscode.workspace.getConfiguration('changeline').update('repositories.ignored', undefined, vscode.ConfigurationTarget.Workspace);
+		if (!hadSettings) {
+			fs.rmSync(path.join(ws, '.vscode', 'settings.json'), { force: true });
+		}
+		fs.rmSync(path.join(ws, 'mapdeep'), { recursive: true, force: true });
+		fs.rmSync(near, { recursive: true, force: true });
+		await s.repos.scan();
+	}
+});
+
 test('Review Mode marks the changes against the base of the checked out request', async () => {
 	const repo = mainRepo();
 	const base = await commitFile('rm.txt', 'a\nb\nc\nd\ne\n', 'review mode base');

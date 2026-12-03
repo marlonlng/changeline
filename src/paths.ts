@@ -36,3 +36,17 @@ export function askpassSocketPath(id: string, platform: NodeJS.Platform = proces
 export function shellPath(p: string, api: PathApi = path): string {
 	return p.split(api.sep).join('/');
 }
+
+/** A directory of `changeline.repositories.roots` / `.ignored`: absolute, or relative to the first workspace folder. */
+export function resolveMappedRoot(entry: string, base: string | undefined, api: PathApi = path): string {
+	const e = entry.trim();
+	return api.isAbsolute(e) || !base ? api.normalize(e) : api.join(base, ...e.split('/'));
+}
+
+/** How a directory is stored in the directory mappings: relative to the first workspace folder when it is inside it (`.` for the folder), else absolute. */
+export function mappingEntry(dir: string, base: string | undefined, api: PathApi = path): string {
+	if (base && isInside(dir, base, api)) {
+		return toGitPath(base, dir, api) || '.';
+	}
+	return api.normalize(dir);
+}

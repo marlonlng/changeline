@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { askpassSocketPath, fromGitPath, isInside, pathKey, shellPath, toGitPath } from '../../paths';
+import { askpassSocketPath, fromGitPath, isInside, mappingEntry, pathKey, resolveMappedRoot, shellPath, toGitPath } from '../../paths';
 
 const win = path.win32;
 const root = win.normalize('C:/Users/me/repo');
@@ -49,4 +49,17 @@ test('askpass server address: named pipe on Windows, unix socket elsewhere', () 
 	assert.equal(askpassSocketPath('abc123', 'win32'), '\\\\.\\pipe\\changeline-askpass-abc123');
 	assert.equal(askpassSocketPath('abc123', 'linux', '/tmp'), '/tmp/changeline-askpass-abc123.sock');
 	assert.equal(askpassSocketPath('abc123', 'darwin', '/var/folders/x/T'), '/var/folders/x/T/changeline-askpass-abc123.sock');
+});
+
+test('directory mappings: entries relative to the first workspace folder or absolute', () => {
+	const px = path.posix;
+	assert.equal(mappingEntry('/work/app/libs/core', '/work/app', px), 'libs/core');
+	assert.equal(mappingEntry('/work/app', '/work/app', px), '.', 'the folder itself');
+	assert.equal(mappingEntry('/elsewhere/repo', '/work/app', px), '/elsewhere/repo', 'outside the folder stays absolute');
+	assert.equal(mappingEntry('/elsewhere/repo', undefined, px), '/elsewhere/repo');
+	assert.equal(resolveMappedRoot('libs/core', '/work/app', px), '/work/app/libs/core');
+	assert.equal(resolveMappedRoot('.', '/work/app', px), '/work/app');
+	assert.equal(resolveMappedRoot('/elsewhere/repo/', '/work/app', px), '/elsewhere/repo/');
+	assert.equal(resolveMappedRoot('libs\\core', 'C:\\work\\app', win), 'C:\\work\\app\\libs\\core');
+	assert.equal(mappingEntry('C:\\work\\app\\libs', 'C:\\work\\app', win), 'libs');
 });

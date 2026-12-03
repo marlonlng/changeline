@@ -490,5 +490,9 @@
 	"command.useAsGitTool": "Als Git-Diff- und -Merge-Tool verwenden...",
 	"config.diff.showInSeparateWindow": "Diffs in einem eigenen Fenster statt in einem Editor-Tab öffnen (*Show Diff in Separate Window*; in JetBrains *Open Diff as Editor Tab* ausgeschaltet). Auch im Menü Diff-Einstellungen des Diff-Viewers.",
 	"command.forgetGitPasswords": "Gemerkte Git-Passwörter vergessen…",
-	"config.useCredentialHelper": "Die in Git eingerichteten Credential Helper (z. B. den Schlüsselbund) für Fetch, Pull und Push verwenden (*Use credential helper*). Aus: Remote-Befehle laufen mit `-c credential.helper=`, die Zugangsdaten kommen dann nur von Changeline: aus den Konten, den mit *Merken* gespeicherten Passwörtern und den Abfragen."
+	"config.useCredentialHelper": "Die in Git eingerichteten Credential Helper (z. B. den Schlüsselbund) für Fetch, Pull und Push verwenden (*Use credential helper*). Aus: Remote-Befehle laufen mit `-c credential.helper=`, die Zugangsdaten kommen dann nur von Changeline: aus den Konten, den mit *Merken* gespeicherten Passwörtern und den Abfragen.",
+	"command.directoryMappings": "Verzeichniszuordnungen…",
+	"config.repositories.roots": "Verzeichniszuordnungen (*Settings › Version Control › Directory Mappings*): weitere Git-Wurzelverzeichnisse, absolut oder relativ zum ersten Arbeitsbereichsordner, z. B. Repositorys unterhalb von `changeline.repositoryScanMaxDepth`. Bearbeitet mit *Verzeichniszuordnungen…* und *Wurzelverzeichnisse hinzufügen* in der Benachrichtigung *Nicht registriertes VCS-Wurzelverzeichnis erkannt*.",
+	"config.repositories.ignored": "Verzeichnisse ohne Versionskontrolle (*Keine* in den Verzeichniszuordnungen): dort gefundene Repositorys werden nicht registriert, absolut oder relativ zum ersten Arbeitsbereichsordner.",
+	"config.vcsOperations.items": "Befehle des Popups VCS-Operationen (⌥\\` / ⌃V), wie *Menus and Toolbars* in JetBrains-IDEs: Befehls-IDs in ihrer Reihenfolge, `-` für ein Trennzeichen und `-Titel` für einen Abschnitt mit Titel. Befehle für die aktuelle Datei erscheinen nur, wenn der aktive Editor eine Datei eines Repositorys zeigt."
 }

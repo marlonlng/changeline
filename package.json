@@ -540,6 +540,12 @@
 				"icon": "$(refresh)"
 			},
 			{
+				"command": "changeline.directoryMappings",
+				"title": "%command.directoryMappings%",
+				"category": "Changeline",
+				"icon": "$(folder-library)"
+			},
+			{
 				"command": "changeline.annotate",
 				"title": "%command.annotate%",
 				"category": "Changeline",
@@ -3870,6 +3876,76 @@
 					"type": "number",
 					"default": 1,
 					"markdownDescription": "%config.repositoryScanMaxDepth%"
+				},
+				"changeline.repositories.roots": {
+					"type": "array",
+					"default": [],
+					"markdownDescription": "%config.repositories.roots%",
+					"items": {
+						"type": "string"
+					}
+				},
+				"changeline.repositories.ignored": {
+					"type": "array",
+					"default": [],
+					"markdownDescription": "%config.repositories.ignored%",
+					"items": {
+						"type": "string"
+					}
+				},
+				"changeline.vcsOperations.items": {
+					"type": "array",
+					"default": [
+						"-Git",
+						"changeline.commit",
+						"changeline.push",
+						"changeline.updateProject",
+						"changeline.pull",
+						"changeline.fetch",
+						"-",
+						"changeline.branches",
+						"changeline.newBranch",
+						"changeline.newTag",
+						"changeline.merge",
+						"changeline.rebase",
+						"changeline.resetHead",
+						"-",
+						"changeline.stashChanges",
+						"changeline.unstashChanges",
+						"changeline.shelveChanges",
+						"changeline.changes.rollback",
+						"changeline.showLog",
+						"-",
+						"changeline.pullRequests.create",
+						"changeline.pullRequests.show",
+						"changeline.github.share",
+						"changeline.gitlab.share",
+						"changeline.github.createGist",
+						"changeline.gitlab.createSnippet",
+						"changeline.github.syncFork",
+						"changeline.accounts",
+						"-Current File",
+						"changeline.showDiff",
+						"changeline.showHistory",
+						"changeline.annotate",
+						"changeline.compareWithRevision",
+						"changeline.compareWithBranch",
+						"changeline.compareWithClipboard",
+						"changeline.rollbackFile",
+						"changeline.openInBrowser",
+						"-More",
+						"changeline.changes.createPatch",
+						"changeline.applyPatch",
+						"changeline.manageRemotes",
+						"changeline.worktrees",
+						"changeline.clone",
+						"changeline.unshallow",
+						"changeline.showConsole"
+					],
+					"markdownDescription": "%config.vcsOperations.items%",
+					"items": {
+						"type": "string"
+					}
 				},
 				"changeline.commit.useStagingArea": {
 					"type": "boolean",
