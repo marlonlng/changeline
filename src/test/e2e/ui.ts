@@ -498,6 +498,8 @@ test('diff viewer parity: commit link, append chevrons with Ctrl, highlighting l
 		const w = await webview('Diff: ui-parity.txt');
 		await w.waitFor(`document.querySelectorAll('.pane.r .ch').length === 2`, 'two changes');
 		await w.waitFor(`!!document.querySelector('.titles .title.l .rev-link')?.title.includes('ui parity base')`, 'the HEAD commit above the left pane with its message');
+		await w.click('.titles .title.l .rev-link');
+		await waitFor(() => api._test.logView.current?.selectedCommits[0]?.subject === 'ui parity base', 'a click on the hash shows the commit in the Git log', 15000);
 		await w.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true }))`);
 		await w.waitFor(`document.body.classList.contains('append-mode') && document.querySelector('.acts [data-action="revert"]').title === 'Append on the right' && getComputedStyle(document.querySelector('.acts [data-action="revert"] .g-append')).display !== 'none' && getComputedStyle(document.querySelector('.acts [data-action="revert"] .g-apply')).display === 'none'`, 'append chevrons while Ctrl is held');
 		await w.eval(`window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control', bubbles: true }))`);
@@ -1132,6 +1134,17 @@ test('real keys: Ctrl+Tab in the folder diff and Ctrl+Shift+Tab in the diff view
 		assert.equal(await wb.eval<boolean>(`!!document.querySelector('.quick-input-widget') && getComputedStyle(document.querySelector('.quick-input-widget')).display !== 'none'`), false, 'VS Code does not open its editor switcher');
 		await pressKey('Tab', 'Tab', 9, { ctrl: true });
 		await w.waitFor(`document.activeElement?.classList.contains('rows')`, 'a real Ctrl+Tab goes back to the table');
+		const env = vscode.env as any;
+		const openExternal = env.openExternal;
+		const opened: string[] = [];
+		env.openExternal = async (u: vscode.Uri) => (opened.push(u.toString(true)), true);
+		try {
+			await pressKey('F1', 'F1', 112);
+			await waitFor(() => opened.some((u) => u.includes('github.com/marlonlng/changeline')), 'a real F1 opens the help of the folder diff');
+			assert.equal(await wb.eval<boolean>(`(() => { const q = document.querySelector('.quick-input-widget'); return !!q && getComputedStyle(q).display !== 'none'; })()`), false, 'and not the Command Palette');
+		} finally {
+			env.openExternal = openExternal;
+		}
 		await closeAll();
 
 		await commitFile('ctrl-shift-tab.txt', 'one\ntwo\n', 'ctrl shift tab base');
@@ -1180,6 +1193,14 @@ test('real keys: F1 and Shift+Cmd/Ctrl+D in the diff viewer, Cmd/Ctrl+F and Ctrl
 		await d.waitFor(`!!document.querySelector('.jg-menu')`, 'Shift+Cmd/Ctrl+D opens the diff settings');
 		assert.equal(await wb.eval<boolean>(`/run and debug/i.test(document.querySelector('.part.sidebar .title-label')?.textContent ?? '')`), false, 'the Run and Debug view stays closed');
 		await pressKey('Escape', 'Escape', 27);
+		fs.writeFileSync(path.join(ws, 'real-keys-search.txt'), 'zzrealkeyszz\n');
+		await vscode.commands.executeCommand('workbench.action.findInFiles', { query: 'zzrealkeyszz', triggerSearch: true });
+		await waitFor(async () => (await wb.eval<number>(`document.querySelectorAll('.search-view .monaco-list-row').length`)) > 0, 'search results exist (VS Code binds F4 to Focus Next Search Result)');
+		await clickEditor(0.25, 0.6);
+		await d.waitFor(`document.hasFocus()`, 'the diff viewer has the focus again');
+		await pressKey('F4', 'F4', 115);
+		await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath === path.join(ws, 'real-keys.txt'), 'F4 jumps to the source of the diff, not to the next search result', 10000);
+		await vscode.commands.executeCommand('search.action.clearSearchResults');
 		await closeAll();
 
 		void vscode.commands.executeCommand('changeline.showLogInNewTab', { repo: repo().root, branches: ['main'] });
@@ -1200,6 +1221,7 @@ test('real keys: F1 and Shift+Cmd/Ctrl+D in the diff viewer, Cmd/Ctrl+F and Ctrl
 		await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
 		await closeAll();
 		await repo().restore(['real-keys.txt']).catch(() => undefined);
+		fs.rmSync(path.join(ws, 'real-keys-search.txt'), { force: true });
 	}
 });
 

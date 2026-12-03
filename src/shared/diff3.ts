@@ -1,4 +1,4 @@
-import { DiffChunk, DiffOptions, diffInts, diffLines, lineKey, tokenize, WhitespaceMode } from './diff';
+import { DiffChunk, DiffOptions, diffInts, diffLines, lineKey, splitLines, tokenize, WhitespaceMode } from './diff';
 
 export type MergeChangeKind = 'left' | 'right' | 'both' | 'conflict';
 
@@ -257,5 +257,21 @@ export function resolveSimpleConflict(base: string, left: string, right: string)
 		pos = ge;
 	}
 	out.push(...tb.slice(pos));
+	return out.join('');
+}
+
+/**
+ * The base of a two-way merge (no common origin, like JetBrains' command-line merge with an empty output file): the
+ * lines both sides share, so only their differences become changes.
+ */
+export function twoWayBase(left: string, right: string): string {
+	const l = splitLines(left);
+	const out: string[] = [];
+	let i = 0;
+	for (const c of diffLines(l, splitLines(right))) {
+		out.push(...l.slice(i, c.oldStart));
+		i = c.oldEnd;
+	}
+	out.push(...l.slice(i));
 	return out.join('');
 }

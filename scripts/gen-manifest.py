@@ -658,6 +658,7 @@ keybindings = [
     O(command='changeline.consumeKey', key='alt+right', when="activeWebviewPanelId == 'changeline.diff' || activeWebviewPanelId == 'changeline.dirDiff'"),
     O(command='changeline.consumeKey', key='ctrl+f5', when="activeWebviewPanelId == 'changeline.history' || focusedView == 'changeline.log' || focusedView == 'changeline.pullRequests'"),
     O(command='changeline.consumeKey', key='ctrl+f', mac='cmd+f', when="activeWebviewPanelId == 'changeline.history' || focusedView == 'changeline.log'"),
+    O(command='changeline.consumeKey', key='f4', when="activeWebviewPanelId == 'changeline.diff' || activeWebviewPanelId == 'changeline.dirDiff' || activeWebviewPanelId == 'changeline.push' || activeWebviewPanelId == 'changeline.history' || focusedView == 'changeline.log' || focusedView == 'changeline.pullRequests'"),
     O(command='changeline.consumeKey', key='ctrl+q', when="activeWebviewPanelId == 'changeline.push'"),
     O(command='changeline.consumeKey', key='ctrl+o', when="focusedView == 'changeline.commitMessage'"),
     O(command='changeline.consumeKey', key='ctrl+m', when="focusedView == 'changeline.commitMessage'"),

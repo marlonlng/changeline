@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { applyChunks, applyLines, chunkKey, chunkLineKey, diffInts, diffLines, diffWords, splitChunks, splitLines } from '../../shared/diff';
-import { autoMerge, computeMerge, resolveSimpleFile } from '../../shared/diff3';
+import { autoMerge, computeMerge, resolveSimpleFile, twoWayBase } from '../../shared/diff3';
 
 function lcsLength(a: number[], b: number[]): number {
 	const dp = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
@@ -253,4 +253,15 @@ test('applyLines commits selected lines of a chunk only', () => {
 	assert.equal(content, 'a\nB\nc\n', 'the excluded added line X is left out');
 	excluded.add(chunkLineKey(key, '-', 0));
 	assert.equal(applyLines(old, now, chunks, () => true, (c, side, i) => excluded.has(chunkLineKey(chunkKey(c, old, now), side, i))), 'a\nb\nB\nc\n', 'an excluded removed line stays');
+});
+
+test('two-way merge without a base: only the lines that differ are a conflict', () => {
+	const left = 'a\nb\nc\n';
+	const right = 'a\nB\nc\nd\n';
+	const base = twoWayBase(left, right);
+	assert.equal(base, 'a\nc\n');
+	const merged = autoMerge(splitLines(base), splitLines(left), splitLines(right));
+	assert.equal(merged.conflicts, 1, 'b / B is the only conflict');
+	assert.ok(merged.text.includes('d\n'), 'a line only on one side is taken over');
+	assert.equal(computeMerge(splitLines(''), splitLines(left), splitLines(right)).filter((b) => b.type === 'change' && b.kind === 'conflict').length, 1, 'with an empty base everything is one conflict');
 });

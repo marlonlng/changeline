@@ -490,7 +490,7 @@ export async function handleToolUri(uri: vscode.Uri): Promise<void> {
 		const applied = await MergePanel.show({
 			title: vscode.l10n.t('Merge: {0}', path.basename(output)),
 			path: output,
-			base: params.base ? read(params.base) : read(output),
+			base: params.base ? read(params.base) : read(output) || (await import('./shared/diff3')).twoWayBase(read(params.local), read(params.remote)),
 			left: read(params.local),
 			right: read(params.remote),
 			leftTitle: vscode.l10n.t('Local'),

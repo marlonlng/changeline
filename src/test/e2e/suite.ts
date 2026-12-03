@@ -4443,9 +4443,16 @@ test('merge requests: base repository choice, offer after a push, delete and res
 
 		const opened: string[] = [];
 		cmds.executeCommand = async (id: string, ...rest: any[]) => (id === 'vscode.openFolder' ? void opened.push(rest[0].fsPath) : exec.call(cmds, id, ...rest));
+		fs.writeFileSync(repo.absolutePath('.worktreeinclude'), '.env.pr\n');
+		fs.writeFileSync(repo.absolutePath('.env.pr'), 'SECRET=1\n');
+		const setupScript = path.join(root, 'setup.sh');
+		fs.writeFileSync(setupScript, '#!/bin/sh\ntouch "$1/setup-ran"\n', { mode: 0o755 });
+		await setting('worktrees.setupScript', setupScript);
 		await view.openInWorktree(3);
 		const wt = (await repo.listWorktrees()).find((w) => w.branch === 'pr/3-gone-branch');
 		assert.ok(wt, 'worktree of the request');
+		assert.ok(!fs.existsSync(path.join(wt!.path, '.env.pr')), 'no files of .worktreeinclude copied for a request');
+		assert.ok(!fs.existsSync(path.join(wt!.path, 'setup-ran')), 'no setup script run for a request');
 		assert.equal(path.dirname(wt!.path), path.join(fs.realpathSync(os.tmpdir()), 'changeline-worktrees'), 'in the temp directory');
 		assert.deepEqual(opened, [wt!.path], 'opened in a new window');
 		assert.deepEqual(s.context.globalState.get('changeline.pullRequests.openOnStart'), { path: wt!.path, number: 3 });
@@ -4463,6 +4470,9 @@ test('merge requests: base repository choice, offer after a push, delete and res
 		s.showPullRequest = original.show;
 		api._test.setDialogResponder(undefined);
 		await s.context.globalState.update('changeline.pullRequests.openOnStart', undefined);
+		await setting('worktrees.setupScript', undefined);
+		fs.rmSync(repo.absolutePath('.worktreeinclude'), { force: true });
+		fs.rmSync(repo.absolutePath('.env.pr'), { force: true });
 		for (const w of await repo.listWorktrees()) {
 			if (w.branch === 'pr/3-gone-branch') {
 				await repo.run(['worktree', 'remove', '--force', w.path]).catch(() => undefined);
@@ -5109,6 +5119,13 @@ test('command line: folders, three files, blank diff, merge without base, exit c
 		await again.request('cancel', { changed: false });
 		await cancelling;
 		assert.equal(doneCode(), '1', 'Cancel: exit code 1');
+		fs.rmSync(done);
+		fs.writeFileSync(out, '');
+		const twoWay = api._test.handleToolUri(link('merge', { local, remote, output: out, done }));
+		const empty = await waitFor(() => api._test.mergePanel(), 'merge window with an empty output file');
+		assert.equal(((await empty.request('ready')) as { base: string }).base, 'one\n', 'an empty output file gives a two-way merge: the lines both sides share');
+		await empty.request('cancel', { changed: false });
+		await twoWay;
 
 		const restore = stubWindow({ info: (_m, items) => items.find((i) => i === 'Set') });
 		try {
