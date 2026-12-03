@@ -1381,6 +1381,11 @@
 				"category": "Changeline"
 			},
 			{
+				"command": "changeline.consumeKey",
+				"title": "%command.consumeKey%",
+				"category": "Changeline"
+			},
+			{
 				"command": "changeline.openRevisionFile",
 				"title": "%command.openRevisionFile%",
 				"category": "Changeline"
@@ -2168,6 +2173,10 @@
 				},
 				{
 					"command": "changeline.copyText",
+					"when": "false"
+				},
+				{
+					"command": "changeline.consumeKey",
 					"when": "false"
 				},
 				{
@@ -3896,6 +3905,63 @@
 				"args": {
 					"explorerSelection": true
 				}
+			},
+			{
+				"command": "changeline.consumeKey",
+				"key": "ctrl+tab",
+				"when": "activeWebviewPanelId == 'changeline.dirDiff'"
+			},
+			{
+				"command": "changeline.consumeKey",
+				"key": "ctrl+shift+tab",
+				"when": "activeWebviewPanelId == 'changeline.diff' || activeWebviewPanelId == 'changeline.dirDiff'"
+			},
+			{
+				"command": "changeline.consumeKey",
+				"key": "f1",
+				"when": "activeWebviewPanelId == 'changeline.diff' || activeWebviewPanelId == 'changeline.dirDiff' || activeWebviewPanelId == 'changeline.push'"
+			},
+			{
+				"command": "changeline.consumeKey",
+				"key": "ctrl+shift+d",
+				"mac": "cmd+shift+d",
+				"when": "activeWebviewPanelId == 'changeline.diff' || activeWebviewPanelId == 'changeline.dirDiff'"
+			},
+			{
+				"command": "changeline.consumeKey",
+				"key": "alt+left",
+				"when": "activeWebviewPanelId == 'changeline.diff' || activeWebviewPanelId == 'changeline.dirDiff'"
+			},
+			{
+				"command": "changeline.consumeKey",
+				"key": "alt+right",
+				"when": "activeWebviewPanelId == 'changeline.diff' || activeWebviewPanelId == 'changeline.dirDiff'"
+			},
+			{
+				"command": "changeline.consumeKey",
+				"key": "ctrl+f5",
+				"when": "activeWebviewPanelId == 'changeline.history' || focusedView == 'changeline.log' || focusedView == 'changeline.pullRequests'"
+			},
+			{
+				"command": "changeline.consumeKey",
+				"key": "ctrl+f",
+				"mac": "cmd+f",
+				"when": "activeWebviewPanelId == 'changeline.history' || focusedView == 'changeline.log'"
+			},
+			{
+				"command": "changeline.consumeKey",
+				"key": "ctrl+q",
+				"when": "activeWebviewPanelId == 'changeline.push'"
+			},
+			{
+				"command": "changeline.consumeKey",
+				"key": "ctrl+o",
+				"when": "focusedView == 'changeline.commitMessage'"
+			},
+			{
+				"command": "changeline.consumeKey",
+				"key": "ctrl+m",
+				"when": "focusedView == 'changeline.commitMessage'"
 			},
 			{
 				"command": "changeline.shelf.unshelve",

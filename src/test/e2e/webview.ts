@@ -215,6 +215,28 @@ export async function workbench(): Promise<Webview> {
 	return new Webview(c, { sessionId: s.sessionId, contextId }, 'workbench', /workbench/);
 }
 
+/**
+ * Presses a key like the user does: real key events of the window (DevTools Input domain), delivered to the focused
+ * element of the focused frame and through VS Code's keybinding handling, unlike `Webview.key`.
+ */
+export async function pressKey(key: string, code: string, keyCode: number, mods: { ctrl?: boolean; shift?: boolean; alt?: boolean; meta?: boolean } = {}): Promise<void> {
+	const wb = await workbench();
+	const c = await connection();
+	const modifiers = (mods.alt ? 1 : 0) | (mods.ctrl ? 2 : 0) | (mods.meta ? 4 : 0) | (mods.shift ? 8 : 0);
+	for (const type of ['rawKeyDown', 'keyUp']) {
+		await c.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, modifiers }, wb.target.sessionId);
+	}
+}
+
+/** Clicks like the user does: real mouse events of the window at a point of the workbench (CSS pixels). */
+export async function clickAt(x: number, y: number): Promise<void> {
+	const wb = await workbench();
+	const c = await connection();
+	for (const type of ['mousePressed', 'mouseReleased']) {
+		await c.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, wb.target.sessionId);
+	}
+}
+
 /** Lays the workbench out for a fixed viewport size, so layout-dependent tests see the same space on every machine. */
 export async function setWindowSize(width: number, height: number): Promise<void> {
 	const wb = await workbench();

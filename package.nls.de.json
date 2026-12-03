@@ -510,5 +510,6 @@
 	"color.gutterStagedDeleted": "Markierung im Gutter für gestagte gelöschte Zeilen (die hohle Markierung bei eingeschalteter Staging-Area).",
 	"color.gutterWhitespaceModified": "Markierung im Gutter für Zeilen, deren Änderungen nur Leerraum betreffen (`changeline.gutter.whitespaceOnlyColor`).",
 	"command.changes.saveToShelf": "Im Shelf sichern",
-	"command.configureIssueNavigation": "Issue-Navigation konfigurieren..."
+	"command.configureIssueNavigation": "Issue-Navigation konfigurieren...",
+	"command.consumeKey": "Vom Changeline-Fenster verarbeitet"
 }

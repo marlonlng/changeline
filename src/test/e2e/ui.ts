@@ -8,7 +8,7 @@ import * as vscode from 'vscode';
 import type { ChangelineApi } from '../../extension';
 import { EXTENSION_ID, runAll, test, waitFor } from './harness';
 import type { DialogOverlay } from '../../webviews/dialogOverlay';
-import { closeCdp, setWindowSize, Webview, webview, workbench } from './webview';
+import { clickAt, closeCdp, pressKey, setWindowSize, Webview, webview, workbench } from './webview';
 
 
 const ws = process.env['CHANGELINE_E2E_WORKSPACE']!;
@@ -1106,6 +1106,100 @@ test('compare directories: the differences pane is a diff viewer (F7, Alt+arrows
 		await api._test.services().context.globalState.update('changeline.dirDiff.warnWhenDelete', undefined);
 		await closeAll();
 		fs.rmSync(base, { recursive: true, force: true });
+	}
+});
+
+test('real keys: Ctrl+Tab in the folder diff and Ctrl+Shift+Tab in the diff viewer switch panes without the editor switcher of VS Code', async () => {
+	const os = await import('os');
+	const base = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-ctrltab-'));
+	const a = path.join(base, 'a');
+	const b = path.join(base, 'b');
+	fs.mkdirSync(a);
+	fs.mkdirSync(b);
+	fs.writeFileSync(path.join(a, 'one.txt'), 'a\nb\nc\n');
+	fs.writeFileSync(path.join(b, 'one.txt'), 'a\nB\nc\n');
+	try {
+		void vscode.commands.executeCommand('changeline.compareDirectories', vscode.Uri.file(a), [vscode.Uri.file(a), vscode.Uri.file(b)]);
+		const w = await webview('a ↔ b');
+		await w.waitFor(`document.querySelectorAll('.entry').length === 1`, 'one file differs');
+		await w.eval(`document.querySelector('.entry').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+		await w.waitFor(`document.querySelectorAll('.preview .pane.r [data-chunk]').length === 1`, 'differences pane');
+		await w.eval(`document.querySelector('.dir-diff .rows').focus()`);
+		await w.waitFor(`document.activeElement?.classList.contains('rows')`, 'table focused');
+		await pressKey('Tab', 'Tab', 9, { ctrl: true });
+		await w.waitFor(`!!document.activeElement?.closest('.preview')`, 'a real Ctrl+Tab moves the focus to the differences pane');
+		const wb = await workbench();
+		assert.equal(await wb.eval<boolean>(`!!document.querySelector('.quick-input-widget') && getComputedStyle(document.querySelector('.quick-input-widget')).display !== 'none'`), false, 'VS Code does not open its editor switcher');
+		await pressKey('Tab', 'Tab', 9, { ctrl: true });
+		await w.waitFor(`document.activeElement?.classList.contains('rows')`, 'a real Ctrl+Tab goes back to the table');
+		await closeAll();
+
+		await commitFile('ctrl-shift-tab.txt', 'one\ntwo\n', 'ctrl shift tab base');
+		fs.writeFileSync(path.join(ws, 'ctrl-shift-tab.txt'), 'one\nTWO\n');
+		await vscode.commands.executeCommand('changeline.changes.open', await changed('ctrl-shift-tab.txt'));
+		const d = await webview('Diff: ctrl-shift-tab.txt');
+		await d.waitFor(`document.querySelectorAll('.pane.r .ch').length === 1`, 'diff shown');
+		const area = await wb.eval<{ x: number; y: number; w: number; h: number }>(`(() => { const r = document.querySelector('.editor-group-container.active .editor-container').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+		await clickAt(area.x + area.w * 0.25, area.y + area.h * 0.6);
+		await d.waitFor(`document.hasFocus() && !!document.activeElement?.closest('.pane.l')`, 'a real click puts the focus into the left side', 10000, `document.activeElement?.className`);
+		await pressKey('Tab', 'Tab', 9, { ctrl: true, shift: true });
+		await d.waitFor(`!!document.activeElement?.closest('.pane.r')`, 'a real Ctrl+Shift+Tab switches to the right side', 10000, `document.activeElement?.className`);
+		assert.equal(await wb.eval<boolean>(`!!document.querySelector('.quick-input-widget') && getComputedStyle(document.querySelector('.quick-input-widget')).display !== 'none'`), false, 'VS Code does not open its editor switcher for Ctrl+Shift+Tab');
+	} finally {
+		await repo().restore(['ctrl-shift-tab.txt']).catch(() => undefined);
+		await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
+		await closeAll();
+		fs.rmSync(base, { recursive: true, force: true });
+	}
+});
+
+test('real keys: F1 and Shift+Cmd/Ctrl+D in the diff viewer, Cmd/Ctrl+F and Ctrl+F5 in a log tab stay in Changeline', async () => {
+	const mod = process.platform === 'darwin' ? { meta: true } : { ctrl: true };
+	const wb = await workbench();
+	const quickInputShown = () => wb.eval<boolean>(`(() => { const q = document.querySelector('.quick-input-widget'); return !!q && getComputedStyle(q).display !== 'none'; })()`);
+	const clickEditor = async (fx: number, fy: number) => {
+		const area = await wb.eval<{ x: number; y: number; w: number; h: number }>(`(() => { const r = document.querySelector('.editor-group-container.active .editor-container').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+		await clickAt(area.x + area.w * fx, area.y + area.h * fy);
+	};
+	const env = vscode.env as any;
+	const openExternal = env.openExternal;
+	const opened: string[] = [];
+	env.openExternal = async (u: vscode.Uri) => (opened.push(u.toString(true)), true);
+	try {
+		await commitFile('real-keys.txt', 'one\ntwo\n', 'real keys base');
+		fs.writeFileSync(path.join(ws, 'real-keys.txt'), 'one\nTWO\n');
+		await vscode.commands.executeCommand('changeline.changes.open', await changed('real-keys.txt'));
+		const d = await webview('Diff: real-keys.txt');
+		await d.waitFor(`document.querySelectorAll('.pane.r .ch').length === 1`, 'diff shown');
+		await clickEditor(0.25, 0.6);
+		await d.waitFor(`document.hasFocus()`, 'the diff viewer has the focus');
+		await pressKey('F1', 'F1', 112);
+		await waitFor(() => opened.some((u) => u.includes('github.com/marlonlng/changeline')), 'F1 opens the help of the diff viewer');
+		assert.equal(await quickInputShown(), false, 'F1 does not open the Command Palette');
+		await pressKey('D', 'KeyD', 68, { ...mod, shift: true });
+		await d.waitFor(`!!document.querySelector('.jg-menu')`, 'Shift+Cmd/Ctrl+D opens the diff settings');
+		assert.equal(await wb.eval<boolean>(`/run and debug/i.test(document.querySelector('.part.sidebar .title-label')?.textContent ?? '')`), false, 'the Run and Debug view stays closed');
+		await pressKey('Escape', 'Escape', 27);
+		await closeAll();
+
+		void vscode.commands.executeCommand('changeline.showLogInNewTab', { repo: repo().root, branches: ['main'] });
+		const log = await webview('Log: main');
+		await log.waitFor(`${LOG_ROWS} > 0`, 'log tab with commits');
+		await clickEditor(0.5, 0.5);
+		await log.waitFor(`document.hasFocus()`, 'the log tab has the focus');
+		await pressKey('f', 'KeyF', 70, mod);
+		await waitFor(async () => (await quickInputShown()) && (await wb.eval<string>(`document.querySelector('.quick-input-widget .quick-input-title')?.textContent ?? ''`)).includes('Go to Hash'), 'Cmd/Ctrl+F opens Go to Hash / Branch / Tag');
+		assert.equal(await wb.eval<boolean>(`[...document.querySelectorAll('.simple-find-part-wrapper')].some((e) => e.classList.contains('visible'))`), false, 'the find widget of VS Code stays closed');
+		await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
+		await clickEditor(0.5, 0.5);
+		await pressKey('F5', 'F5', 116, { ctrl: true });
+		await new Promise((r) => setTimeout(r, 1500));
+		assert.equal(await quickInputShown(), false, 'Ctrl+F5 refreshes the log without starting Run Without Debugging');
+	} finally {
+		env.openExternal = openExternal;
+		await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
+		await closeAll();
+		await repo().restore(['real-keys.txt']).catch(() => undefined);
 	}
 });
 

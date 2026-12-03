@@ -238,6 +238,7 @@ logbranch_cmds = [
 for id, t in logbranch_cmds:
     cmd(f'changeline.logBranch.{id}', t, category='Changeline Branch')
 cmd('changeline.copyText', 'Copy')
+cmd('changeline.consumeKey', 'Handled by the Changeline Window')
 cmd('changeline.openRevisionFile', 'Open Local File')
 cmd('changeline.annotate.showDiff', 'Show Diff of Annotated Commit')
 cmd('changeline.annotate.revision', 'Annotate Revision')
@@ -296,7 +297,7 @@ cmd('changeline.moveLinesToChangelist', 'Move Lines to Another Changelist...', '
 
 hidden_prefix = ('changeline.revision.', 'changeline.worktree.', 'changeline.logRemote.', 'changeline.changes.', 'changeline.shelf.', 'changeline.stash.', 'changeline.log.', 'changeline.logFile.', 'changeline.logBranch.', 'changeline.lineStatus.', 'changeline.pr.')
 palette_visible = {'changeline.worktree.new', 'changeline.pr.submitReview', 'changeline.changes.refresh', 'changeline.changes.newChangelist', 'changeline.changes.toggleStagingArea', 'changeline.changes.toggleIgnored', 'changeline.changes.rollback', 'changeline.changes.createPatch', 'changeline.changes.groupByDirectory', 'changeline.changes.groupByNone', 'changeline.changes.includeAll', 'changeline.changes.excludeAll', 'changeline.shelf.importPatch', 'changeline.stash.clear', 'changeline.changes.saveToShelf', 'changeline.changes.shelveSilently'}
-always_hidden = {'changeline.changes.open', 'changeline.copyText', 'changeline.openRevisionFile', 'changeline.annotate.showDiff', 'changeline.annotate.previous', 'changeline.annotate.revision', 'changeline.annotate.showInLog', 'changeline.annotate.copyRevision', 'changeline.annotate.openInBrowser', 'changeline.annotate.hideRevision'}
+always_hidden = {'changeline.changes.open', 'changeline.copyText', 'changeline.consumeKey', 'changeline.openRevisionFile', 'changeline.annotate.showDiff', 'changeline.annotate.previous', 'changeline.annotate.revision', 'changeline.annotate.showInLog', 'changeline.annotate.copyRevision', 'changeline.annotate.openInBrowser', 'changeline.annotate.hideRevision'}
 palette = []
 for c in commands:
     id = c['command']
@@ -649,6 +650,17 @@ keybindings = [
     O(command='changeline.addFile', key='ctrl+alt+a', mac='cmd+alt+a', when=f'{JB} && editorTextFocus && resourceScheme == file'),
     O(command='changeline.addFile', key='ctrl+alt+a', mac='cmd+alt+a', when=f'{JB} && filesExplorerFocus && !inputFocus', args=O(explorerSelection=True)),
     O(command='changeline.compareFiles', key='ctrl+d', mac='cmd+d', when=f'{JB} && filesExplorerFocus && !inputFocus', args=O(explorerSelection=True)),
+    O(command='changeline.consumeKey', key='ctrl+tab', when="activeWebviewPanelId == 'changeline.dirDiff'"),
+    O(command='changeline.consumeKey', key='ctrl+shift+tab', when="activeWebviewPanelId == 'changeline.diff' || activeWebviewPanelId == 'changeline.dirDiff'"),
+    O(command='changeline.consumeKey', key='f1', when="activeWebviewPanelId == 'changeline.diff' || activeWebviewPanelId == 'changeline.dirDiff' || activeWebviewPanelId == 'changeline.push'"),
+    O(command='changeline.consumeKey', key='ctrl+shift+d', mac='cmd+shift+d', when="activeWebviewPanelId == 'changeline.diff' || activeWebviewPanelId == 'changeline.dirDiff'"),
+    O(command='changeline.consumeKey', key='alt+left', when="activeWebviewPanelId == 'changeline.diff' || activeWebviewPanelId == 'changeline.dirDiff'"),
+    O(command='changeline.consumeKey', key='alt+right', when="activeWebviewPanelId == 'changeline.diff' || activeWebviewPanelId == 'changeline.dirDiff'"),
+    O(command='changeline.consumeKey', key='ctrl+f5', when="activeWebviewPanelId == 'changeline.history' || focusedView == 'changeline.log' || focusedView == 'changeline.pullRequests'"),
+    O(command='changeline.consumeKey', key='ctrl+f', mac='cmd+f', when="activeWebviewPanelId == 'changeline.history' || focusedView == 'changeline.log'"),
+    O(command='changeline.consumeKey', key='ctrl+q', when="activeWebviewPanelId == 'changeline.push'"),
+    O(command='changeline.consumeKey', key='ctrl+o', when="focusedView == 'changeline.commitMessage'"),
+    O(command='changeline.consumeKey', key='ctrl+m', when="focusedView == 'changeline.commitMessage'"),
     O(command='changeline.shelf.unshelve', key='ctrl+shift+u', mac='cmd+shift+u', when='focusedView == changeline.shelf'),
     O(command='changeline.shelf.unshelveSilently', key='ctrl+alt+u', mac='cmd+alt+u', when='focusedView == changeline.shelf'),
     O(command='editor.action.nextCommentThreadAction', key='ctrl+alt+down', mac='cmd+alt+down', when=f'{JB} && editorTextFocus && changeline.reviewModeOn'),

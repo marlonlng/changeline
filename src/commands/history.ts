@@ -414,6 +414,7 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 			vscode.window.setStatusBarMessage(vscode.l10n.t('$(copy) Copied {0}', sel.commits.length > 1 ? plural(sel.commits.length, '{0} revision', '{0} revisions') : shortHash(sel.commits[0].hash)), 3000);
 		}
 	});
+	ctx.register('changeline.consumeKey', () => undefined);
 	ctx.register('changeline.copyText', async (text: string) => {
 		await vscode.env.clipboard.writeText(text);
 		vscode.window.setStatusBarMessage(vscode.l10n.t('$(copy) Copied to clipboard'), 3000);

@@ -212,6 +212,7 @@
 	"command.logBranch.newLogTab": "Show in New Log Tab",
 	"command.logBranch.delete": "Delete",
 	"command.copyText": "Copy",
+	"command.consumeKey": "Handled by the Changeline Window",
 	"command.openRevisionFile": "Open Local File",
 	"command.annotate.showDiff": "Show Diff of Annotated Commit",
 	"command.annotate.revision": "Annotate Revision",
