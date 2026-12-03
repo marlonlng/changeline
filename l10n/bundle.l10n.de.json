@@ -1813,5 +1813,6 @@
 	"{0} file is ignored by Git. Add it anyway?": "{0} Datei wird von Git ignoriert. Trotzdem hinzufügen?",
 	"{0} files are ignored by Git. Add them anyway?": "{0} Dateien werden von Git ignoriert. Trotzdem hinzufügen?",
 	"Request Changes...": "Änderungen anfordern...",
-	"Merge Review": "Review mergen"
+	"Merge Review": "Review mergen",
+	"Share by:": "Teilen als:"
 }

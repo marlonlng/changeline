@@ -6,7 +6,7 @@ import { config, plural, showError } from '../util';
 import { showDialog } from '../webviews/dialogPanel';
 import { githubApiUrl, HostingTarget } from './detect';
 import { createGist, createGitHubRepository, listUserRepositories } from './github';
-import { accounts, accountToken, chooseAccountToken, hostingToken, knownHosts } from './service';
+import { accounts, accountToken, chooseAccountToken, hostingToken, knownHosts, tokenOfAccount } from './service';
 import { filesToShare, SharedFile, sharedNames } from './sharedFiles';
 import type { Fetcher } from './types';
 import { hostFetch, hostFetcher } from './http';
@@ -93,29 +93,46 @@ export async function shareOnGitHub(repo: Repository | undefined): Promise<void>
 	if (!server) {
 		return;
 	}
-	const token = await tokenOrCancel(server, ['repo', 'read:org']).catch(async (e) => void (await showError(e, vscode.l10n.t('Sharing on GitHub failed'))));
-	if (!token) {
+	const first = await tokenOrCancel(server, ['repo', 'read:org']).catch(async (e) => void (await showError(e, vscode.l10n.t('Sharing on GitHub failed'))));
+	if (!first) {
 		return;
 	}
+	let token: string = first;
 	const remotes = await repo.getRemotes();
-	const orgs = await hostFetch(`${server.api}/user/orgs?per_page=100`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' } })
-		.then(async (res) => (res.ok ? ((await res.json()) as { login: string }[]).map((o) => o.login) : []))
-		.catch(() => [] as string[]);
-	const result = await showDialog({
-		title: vscode.l10n.t('Share Project on GitHub'),
-		fields: [
-			{ id: 'name', type: 'text', label: vscode.l10n.t('Repository name:'), value: path.basename(repo.root), required: true, focus: true, pattern: '^[A-Za-z0-9._-]+$', patternMessage: vscode.l10n.t('Letters, digits, ".", "_" and "-" only') },
-			{ id: 'private', type: 'checkbox', label: vscode.l10n.t('Private'), value: true },
-			{ id: 'remote', type: 'text', label: vscode.l10n.t('Remote:'), value: remotes.some((r) => r.name === 'origin') ? 'github' : 'origin', required: true },
-			{ id: 'org', type: 'combo', label: vscode.l10n.t('Organization:'), value: '', options: [{ value: '', label: vscode.l10n.t('(your account)') }, ...orgs.map((o) => ({ value: o, label: o }))] },
-			{ id: 'ssh', type: 'checkbox', label: vscode.l10n.t('Clone and push using SSH'), value: config('github.cloneUsingSsh', false) },
-			{ id: 'description', type: 'textarea', label: vscode.l10n.t('Description:'), rows: 3 },
-		],
-		okLabel: vscode.l10n.t('Share'),
-		width: 560,
-	});
-	if (!result) {
-		return;
+	const get = <T>(url: string, tok: string, fallback: T) =>
+		hostFetch(url, { headers: { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json' } })
+			.then(async (res) => (res.ok ? ((await res.json()) as T) : fallback))
+			.catch(() => fallback);
+	let previous: Record<string, unknown> = {};
+	let result: Awaited<ReturnType<typeof showDialog>>;
+	for (;;) {
+		const login: string = (await get<{ login?: string }>(`${server.api}/user`, token, {})).login ?? '';
+		const logins = [...new Set([login, ...accounts().filter((a) => a.kind === 'github' && a.host === server.host).map((a) => a.login)].filter(Boolean))];
+		const orgs = (await get<{ login: string }[]>(`${server.api}/user/orgs?per_page=100`, token, [])).map((o) => o.login);
+		result = await showDialog({
+			title: vscode.l10n.t('Share Project on GitHub'),
+			fields: [
+				{ id: 'name', type: 'text', label: vscode.l10n.t('Repository name:'), value: String(previous.name ?? path.basename(repo.root)), required: true, focus: true, pattern: '^[A-Za-z0-9._-]+$', patternMessage: vscode.l10n.t('Letters, digits, ".", "_" and "-" only') },
+				{ id: 'private', type: 'checkbox', label: vscode.l10n.t('Private'), value: previous.private !== false },
+				{ id: 'remote', type: 'text', label: vscode.l10n.t('Remote:'), value: String(previous.remote ?? (remotes.some((r) => r.name === 'origin') ? 'github' : 'origin')), required: true },
+				{ id: 'account', type: 'select', label: vscode.l10n.t('Share by:'), value: login, options: logins.map((l) => ({ value: l, label: l })) },
+				{ id: 'org', type: 'combo', label: vscode.l10n.t('Organization:'), value: '', options: [{ value: '', label: vscode.l10n.t('(your account)') }, ...orgs.map((o) => ({ value: o, label: o }))] },
+				{ id: 'ssh', type: 'checkbox', label: vscode.l10n.t('Clone and push using SSH'), value: previous.ssh === undefined ? config('github.cloneUsingSsh', false) : previous.ssh === true },
+				{ id: 'description', type: 'textarea', label: vscode.l10n.t('Description:'), rows: 3, value: String(previous.description ?? '') },
+			],
+			okLabel: vscode.l10n.t('Share'),
+			width: 560,
+		});
+		if (!result) {
+			return;
+		}
+		const chosen: string = String(result.values.account ?? login);
+		const other: string | undefined = chosen && chosen !== login ? await tokenOfAccount('github', server.host, chosen) : undefined;
+		if (!other) {
+			break;
+		}
+		token = other;
+		previous = result.values;
 	}
 	const v = result.values;
 	if (!(await initialCommit(repo))) {

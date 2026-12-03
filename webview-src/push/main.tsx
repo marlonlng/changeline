@@ -255,6 +255,7 @@ function App() {
 								selected={selectedFiles}
 								onSelect={setSelectedFiles}
 								onOpen={(f) => showDiff(f.path)}
+								onEnter={(f) => editSource(f.path)}
 								hoverActions={[{ icon: 'go-to-file', title: t('Edit Source (F4)'), run: (f) => editSource(f.path) }]}
 								onContextMenu={(f, e) => setFileMenu({ x: e.clientX, y: e.clientY, path: f.path })}
 							/>

@@ -82,6 +82,12 @@ export async function accountToken(kind: string, host: string, interactive = fal
  * The token for sharing a project: with several accounts on the server the user chooses the account (the default one
  * first), like the account field of JetBrains' Share Project dialog; otherwise `fallback`, or the token of the server.
  */
+/** The stored token of one account of a server (e.g. the account chosen in a Share by field). */
+export async function tokenOfAccount(kind: string, host: string, login: string): Promise<string | undefined> {
+	const a = accounts().find((x) => x.kind === kind && x.host === host && x.login === login);
+	return a ? (await services().context.secrets.get(accountKey(a))) || undefined : undefined;
+}
+
 export async function chooseAccountToken(target: HostingTarget, fallback?: () => Promise<string>): Promise<string | undefined> {
 	const list = accounts().filter((a) => a.kind === target.kind && a.host === target.host);
 	if (list.length < 2) {

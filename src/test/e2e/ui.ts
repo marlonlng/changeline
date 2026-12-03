@@ -2204,6 +2204,11 @@ test('push dialog: file toolbar, Show Diff with Ctrl+D and the context menu, Edi
 		await waitFor(() => tabs().includes('Diff: a.txt'), 'Ctrl+D shows the diff of the selected file');
 		await v.key('F4', {}, '.files .jg-file-tree');
 		await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath === path.join(ws, 'pf', 'a.txt'), 'F4 opens the file of the working tree');
+		await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+		await v.clickText('.files .jg-row', 'b.txt');
+		await v.key('Enter', {}, '.files .jg-file-tree');
+		await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath === path.join(ws, 'pf', 'sub', 'b.txt'), 'Enter opens the file for editing');
+		assert.ok(!tabs().includes('Diff: b.txt'), 'Enter does not show the diff');
 		await v.eval(`(() => { const row = [...document.querySelectorAll('.files .jg-row')].find((e) => e.textContent.includes('b.txt')); const b = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: b.left + 10, clientY: b.top + 5 })); })()`);
 		await v.waitFor(`[...document.querySelectorAll('.jg-menu *')].some((e) => e.textContent === 'Show Diff (Ctrl+D)')`, 'context menu of the file');
 		await v.eval(`[...document.querySelectorAll('.jg-menu *')].filter((e) => e.textContent.trim() === 'Show Diff (Ctrl+D)').pop().click()`);

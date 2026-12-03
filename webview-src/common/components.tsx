@@ -141,6 +141,8 @@ export function FileTree(props: {
 	highlight?: string;
 	onSelect: (paths: string[]) => void;
 	onOpen: (file: FileItem) => void;
+	/** Enter on a file when it does something else than a double-click (JetBrains' Push dialog: Enter edits the file). */
+	onEnter?: (file: FileItem) => void;
 	context?: (file: FileItem) => Record<string, unknown>;
 	emptyText?: string;
 	checked?: (file: FileItem) => boolean | undefined;
@@ -213,7 +215,7 @@ export function FileTree(props: {
 			anchor.current = next.key;
 			props.onSelect([next.key]);
 		} else if (e.key === 'Enter' && idx >= 0) {
-			props.onOpen(fileRows[idx].file!);
+			(props.onEnter ?? props.onOpen)(fileRows[idx].file!);
 		}
 	};
 

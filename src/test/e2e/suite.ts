@@ -4664,7 +4664,8 @@ test('GitHub login choice without an account, account choice of Share Project, G
 		requests.push({ url: u, method: init?.method ?? 'GET', auth: headers.Authorization ?? headers['PRIVATE-TOKEN'], body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
 		const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
 		if (u === 'https://api.github.com/user') {
-			return json({ login: 'newbie' });
+			const auth = headers.Authorization ?? '';
+			return json({ login: auth === 'Bearer tok-first' ? 'first' : auth === 'Bearer tok-second' ? 'second' : 'newbie' });
 		}
 		if (u.endsWith('/gists')) {
 			return json({ html_url: 'https://gist.github.com/newbie/1' }, 201);
@@ -4726,12 +4727,22 @@ test('GitHub login choice without an account, account choice of Share Project, G
 		}
 		api._test.hosting.forgetHosting();
 		choose = (labels, title) => (title === 'Account for github.com' ? labels.find((l) => l.endsWith('second')) : title === 'Account for gitlab.com' ? labels.find((l) => l.endsWith('gl2')) : undefined);
-		api._test.setDialogResponder(() => undefined);
+		const shareBy: { value: unknown; options: string[] }[] = [];
+		api._test.setDialogResponder((spec) => {
+			if (spec.title !== 'Share Project on GitHub') {
+				return undefined;
+			}
+			const field = spec.fields.find((f) => f.id === 'account');
+			shareBy.push({ value: field?.value, options: (field?.options ?? []).map((o) => o.value) });
+			return shareBy.length === 1 ? { button: 'ok', values: { name: 'shared', private: true, remote: 'github', account: 'first', org: '', ssh: false, description: '' } } : undefined;
+		});
 		await vscode.commands.executeCommand('changeline.github.share');
+		assert.deepEqual(shareBy, [{ value: 'second', options: ['second', 'first'] }, { value: 'first', options: ['first', 'second'] }], 'Share by shows the account and switches to another one');
 		const offered = picks.find((p) => p.title === 'Account for github.com')?.labels ?? [];
 		assert.deepEqual([...offered].sort(), ['$(github) first', '$(github) second'], 'the accounts of the server');
 		assert.equal(offered[0], `$(github) ${api._test.hosting.defaultAccount('github', 'github.com')?.login}`, 'the default account first');
-		assert.equal(requests.filter((r) => r.url.includes('/user/orgs')).at(-1)?.auth, 'Bearer tok-second', 'the chosen account shares the project');
+		assert.deepEqual(requests.filter((r) => r.url.includes('/user/orgs')).map((r) => r.auth).slice(-2), ['Bearer tok-second', 'Bearer tok-first'], 'the organizations of the chosen account, then of the account chosen in Share by');
+		api._test.setDialogResponder(() => undefined);
 		await vscode.commands.executeCommand('changeline.gitlab.share');
 		assert.equal(requests.filter((r) => r.url.includes('/api/v4/namespaces')).at(-1)?.auth, 'gl2-token', 'the chosen GitLab account shares the project');
 
