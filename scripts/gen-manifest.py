@@ -46,6 +46,7 @@ cmd('changeline.pullRequests.create', 'Create Pull Request...', 'git-pull-reques
 cmd('changeline.pullRequests.show', 'View Pull Requests', 'git-pull-request')
 cmd('changeline.pullRequests.refresh', 'Refresh Pull Requests', 'refresh')
 cmd('changeline.hosting.signOut', 'Forget GitLab / GitHub Enterprise Token')
+cmd('changeline.forgetGitPasswords', 'Forget Remembered Git Passwords...', 'key')
 cmd('changeline.github.share', 'Share Project on GitHub...', 'github')
 cmd('changeline.gitlab.share', 'Share Project on GitLab...', 'repo')
 cmd('changeline.github.createGist', 'Create Gist...', 'github')
@@ -734,8 +735,8 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.branches.groupByPrefix', setting('boolean', True, 'Group branches with a prefix (`feature/…`) into folders in the branches popup, like *Group by Prefix* in JetBrains IDEs.')),
     ('changeline.branches.syncControl', setting('boolean', True, 'Synchronous branch control: with several repositories, branch operations from the branches popup are executed on all repositories (*Execute branch operations on all roots*).')),
     ('changeline.push.autoUpdateOnReject', setting('string', 'ask', 'What to do when a push is rejected because the remote has new commits.', enum=['ask', 'merge', 'rebase'], enumDescriptions=['Ask', 'Merge the remote changes and push again', 'Rebase onto the remote changes and push again'])),
-    ('changeline.push.protectedBranches', setting('array', ['master', 'main'], 'Branches that cannot be force-pushed (wildcards allowed).', items=O(type='string'))),
-    ('changeline.push.loadProtectionRules', setting('boolean', False, 'Also treat the branches protected on GitHub or GitLab as protected (*Load branch protection rules from GitHub*).')),
+    ('changeline.push.protectedBranches', setting('array', ['master', 'main'], 'Protected branches: they cannot be force-pushed, and commits pushed to them cannot be rewritten (undo, edit message, squash, drop, interactive rebase). Each entry is a regular expression for the whole branch name, e.g. `release-\\d+`, or a name with `*` wildcards, e.g. `release/*`.', items=O(type='string'))),
+    ('changeline.push.loadProtectionRules', setting('boolean', False, 'Also treat the branches protected on GitHub or GitLab as protected in every repository (*Load branch protection rules from GitHub*). Repositories whose server has an account in *Manage GitHub and GitLab Accounts* load the rules anyway.')),
     ('changeline.cherryPick.addSourceReference', setting('boolean', True, 'Add the "cherry picked from commit ..." suffix (-x) when picking commits pushed to protected branches (`changeline.push.protectedBranches`).')),
     ('changeline.shelf.removeAfterUnshelve', setting('boolean', False, 'Remove successfully applied files from the shelf.')),
     ('changeline.clone.recurseSubmodules', setting('boolean', True, 'Clone submodules recursively by default (*Recursively clone submodules*).')),
@@ -777,6 +778,7 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.gitlab.hosts', setting('array', [], 'Host names of self-managed GitLab servers. Hosts containing "gitlab." are detected automatically.', items=O(type='string'))),
     ('changeline.lineStatus.enabled', setting('string', 'auto', 'Gutter markers for changed lines (with VS Code\'s inline diff to roll back a change). `auto` turns them on when the built-in Git support is disabled.', enum=['auto', 'on', 'off'])),
     ('changeline.askpass.enabled', setting('boolean', True, 'Ask for credentials and SSH passphrases in VS Code input boxes.')),
+    ('changeline.useCredentialHelper', setting('boolean', True, 'Use the credential helpers configured in Git (e.g. the keychain) for fetch, pull and push (*Use credential helper*). Off: remote commands run with `-c credential.helper=`, so the credentials come only from Changeline: the accounts, the passwords remembered with *Remember* and the prompts.')),
     ('changeline.console.showOutput', setting('boolean', True, 'Write git output of operations to the Changeline Console.')),
     ('changeline.jetbrainsKeymap', setting('boolean', False, 'Enable JetBrains Git shortcuts: ⌘K commit, ⇧⌘K push, ⌘T update project, ⌘D diff, ⌥⌘Z rollback, ⌘9 log, ⌘0 commit tool window (Ctrl on Windows/Linux). **Overrides VS Code shortcuts such as the ⌘K chord.**')),
 ]))

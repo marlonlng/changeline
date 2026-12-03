@@ -70,11 +70,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 		const builtinGitPath = vscode.workspace.getConfiguration('git').get<string | string[]>('path');
 		const hints = [config<string>('path', ''), ...(Array.isArray(builtinGitPath) ? builtinGitPath : [builtinGitPath])];
 		found = await findGit(hints);
-	} catch (e) {
-		const choice = await vscode.window.showErrorMessage(vscode.l10n.t('Changeline: {0}', (e as Error).message), vscode.l10n.t('Open Settings'));
-		if (choice) {
-			void vscode.commands.executeCommand('workbench.action.openSettings', 'changeline.path');
-		}
+	} catch {
+		void showGitNotFound();
 		return undefined;
 	}
 	write('info', `Using git ${found.version} at ${found.path}`);
@@ -128,6 +125,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 			}
 		}
 	}, askpassEnv);
+	git.useCredentialHelper = () => config('useCredentialHelper', true);
 
 	const repos = new RepositoryManager(git);
 	const changelists = new ChangelistManager(context.workspaceState);
@@ -333,6 +331,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 		const { newGitHubYamlFile } = await import('./hosting/githubFiles');
 		await newGitHubYamlFile('action', uri instanceof vscode.Uri ? uri : undefined);
 	});
+	ctx.register('changeline.forgetGitPasswords', async () => {
+		const { forgetPasswordsCommand } = await import('./askpass/askpassServer');
+		await forgetPasswordsCommand(context.secrets, context.globalState);
+	});
 	ctx.register('changeline.hosting.signOut', async () => {
 		const { resolveRepo } = await import('./commands/common');
 		const { detectHosting } = await import('./hosting/detect');
@@ -379,6 +381,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 		repositories: () => services().repos.repositories.map((r) => ({ root: r.root, branch: r.state.branch })),
 		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView, revisionTree, worktreesView, statusBar, stagedMarkers, codeAuthor, decorations, changelistContext, handleToolUri, openDiff, requestOffer, logControllers: () => LogController.all(), mergePanel: () => (MergePanel.last && !MergePanel.last.isDisposed ? MergePanel.last : undefined), dirDiffPanel: () => (DirDiffPanel.last && !DirDiffPanel.last.isDisposed ? DirDiffPanel.last : undefined) },
 	};
+}
+
+/** No Git executable found: JetBrains offers to download Git; on macOS the Xcode Command Line Tools bring it too. */
+export async function showGitNotFound(platform: NodeJS.Platform = process.platform): Promise<void> {
+	const download = vscode.l10n.t('Download Git');
+	const settings = vscode.l10n.t('Open Settings');
+	const message = platform === 'darwin'
+		? vscode.l10n.t('Changeline: Git is not installed. Download it, or install the Xcode Command Line Tools with "xcode-select --install". If Git is installed elsewhere, set its path in "changeline.path".')
+		: vscode.l10n.t('Changeline: Git is not installed. Download it, or set the path of the Git executable in "changeline.path".');
+	const choice = await vscode.window.showErrorMessage(message, download, settings);
+	if (choice === download) {
+		await vscode.env.openExternal(vscode.Uri.parse('https://git-scm.com/downloads'));
+	} else if (choice === settings) {
+		await vscode.commands.executeCommand('workbench.action.openSettings', 'changeline.path');
+	}
 }
 
 export function deactivate(): void {

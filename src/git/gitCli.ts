@@ -52,7 +52,27 @@ export interface BufferResult {
 
 export type GitLogger = (line: string, kind: 'command' | 'output' | 'error') => void;
 
+const REMOTE_COMMANDS = new Set(['fetch', 'pull', 'push', 'ls-remote', 'clone', 'submodule', 'remote']);
+
+/**
+ * Arguments of a git call; with `useCredentialHelper` off, commands that talk to a remote get `-c credential.helper=`,
+ * so git's credential helpers are not asked and the credentials come from the askpass prompts.
+ */
+export function credentialArgs(args: string[], useCredentialHelper: boolean): string[] {
+	if (useCredentialHelper) {
+		return args;
+	}
+	let i = 0;
+	while (args[i] === '-c' || args[i] === '-C') {
+		i += 2;
+	}
+	return REMOTE_COMMANDS.has(args[i]) ? ['-c', 'credential.helper=', ...args] : args;
+}
+
 export class GitCli {
+	/** Whether git's credential helpers are used (JetBrains' "Use credential helper"); read on every call. */
+	useCredentialHelper: () => boolean = () => true;
+
 	constructor(
 		readonly path: string,
 		readonly version: string,
@@ -75,7 +95,7 @@ export class GitCli {
 	}
 
 	execBuffer(cwd: string, args: string[], options: ExecOptions = {}): Promise<BufferResult> {
-		const fullArgs = ['-c', 'core.quotepath=false', '-c', 'color.ui=false', ...args];
+		const fullArgs = ['-c', 'core.quotepath=false', '-c', 'color.ui=false', ...credentialArgs(args, this.useCredentialHelper())];
 		const env: NodeJS.ProcessEnv = {
 			...process.env,
 			GIT_PAGER: 'cat',
@@ -149,7 +169,7 @@ export class GitCli {
 	}
 
 	spawn(cwd: string, args: string[], env?: NodeJS.ProcessEnv): cp.ChildProcess {
-		return cp.spawn(this.path, ['-c', 'core.quotepath=false', ...args], {
+		return cp.spawn(this.path, ['-c', 'core.quotepath=false', ...credentialArgs(args, this.useCredentialHelper())], {
 			cwd,
 			env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...this.baseEnv, ...env },
 			windowsHide: true,

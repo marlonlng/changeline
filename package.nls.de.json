@@ -229,7 +229,7 @@
 	"config.push.autoUpdateOnReject.ask": "Nachfragen",
 	"config.push.autoUpdateOnReject.merge": "Remote-Änderungen mergen und erneut pushen",
 	"config.push.autoUpdateOnReject.rebase": "Auf die Remote-Änderungen rebasen und erneut pushen",
-	"config.push.protectedBranches": "Branches, auf die kein Force-Push möglich ist (Platzhalter erlaubt).",
+	"config.push.protectedBranches": "Geschützte Branches: kein Force-Push, und Commits, die dorthin gepusht sind, können nicht umgeschrieben werden (Undo, Commit-Nachricht bearbeiten, Squash, Drop, interaktiver Rebase). Jeder Eintrag ist ein regulärer Ausdruck für den ganzen Branch-Namen, z. B. `release-\\d+`, oder ein Name mit `*`-Platzhaltern, z. B. `release/*`.",
 	"config.cherryPick.addSourceReference": "Den Zusatz „cherry picked from commit …“ (-x) anfügen, wenn Commits aus geschützten Branches (`changeline.push.protectedBranches`) per Cherry-pick übernommen werden.",
 	"config.shelf.removeAfterUnshelve": "Erfolgreich angewendete Dateien aus dem Shelf entfernen.",
 	"config.autoFetch.interval": "Alle Remotes alle N Minuten fetchen (0 = aus).",
@@ -326,7 +326,7 @@
 	"config.clone.recurseSubmodules": "Submodule standardmäßig rekursiv klonen (*Recursively clone submodules*).",
 	"config.update.method.reset": "Auf den Remote-Branch zurücksetzen (verwirft lokale Commits)",
 	"config.update.filterPaths": "Pfade, nach denen die Update-Informationen (*View Commits*, *Show Files*) gefiltert werden (*Filter \"Update Project\" information by paths*).",
-	"config.push.loadProtectionRules": "Auch die auf GitHub oder GitLab geschützten Branches als geschützt behandeln (*Load branch protection rules from GitHub*).",
+	"config.push.loadProtectionRules": "Die auf GitHub oder GitLab geschützten Branches in jedem Repository als geschützt behandeln (*Load branch protection rules from GitHub*). Repositories, für deren Server ein Konto unter *GitHub- und GitLab-Konten verwalten* eingerichtet ist, laden die Regeln ohnehin.",
 	"config.branches.showRecent": "Die zuletzt ausgecheckten Branches im Branches-Popup zeigen (*Show Recent Branches*).",
 	"config.branches.showTags": "Tags im Branches-Popup zeigen (*Show Tags*).",
 	"config.update.checkIncoming": "Branches, für die auf dem Remote noch nicht geholte Commits liegen, im Branches-Popup markieren, über `git ls-remote` (*Check remote for incoming changes*).",
@@ -488,5 +488,7 @@
 	"command.externalDiff.testThreeSide": "Drei-Seiten-Diff testen",
 	"command.installLauncher": "Kommandozeilen-Starter installieren",
 	"command.useAsGitTool": "Als Git-Diff- und -Merge-Tool verwenden...",
-	"config.diff.showInSeparateWindow": "Diffs in einem eigenen Fenster statt in einem Editor-Tab öffnen (*Show Diff in Separate Window*; in JetBrains *Open Diff as Editor Tab* ausgeschaltet). Auch im Menü Diff-Einstellungen des Diff-Viewers."
+	"config.diff.showInSeparateWindow": "Diffs in einem eigenen Fenster statt in einem Editor-Tab öffnen (*Show Diff in Separate Window*; in JetBrains *Open Diff as Editor Tab* ausgeschaltet). Auch im Menü Diff-Einstellungen des Diff-Viewers.",
+	"command.forgetGitPasswords": "Gemerkte Git-Passwörter vergessen…",
+	"config.useCredentialHelper": "Die in Git eingerichteten Credential Helper (z. B. den Schlüsselbund) für Fetch, Pull und Push verwenden (*Use credential helper*). Aus: Remote-Befehle laufen mit `-c credential.helper=`, die Zugangsdaten kommen dann nur von Changeline: aus den Konten, den mit *Merken* gespeicherten Passwörtern und den Abfragen."
 }

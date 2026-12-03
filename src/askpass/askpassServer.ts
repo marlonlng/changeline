@@ -7,9 +7,66 @@ export interface CredentialSource {
 	/** Token and login of a GitHub / GitLab account for a host, if one is signed in. */
 	accountToken(host: string): Promise<{ login: string; token: string } | undefined>;
 	secrets: vscode.SecretStorage;
+	/** Where the list of remembered passwords is kept (the secret storage cannot list its keys). */
+	index?: vscode.Memento;
 }
 
 const passwordKey = (host: string, user: string) => `changeline.gitPassword.${host}.${user}`;
+const INDEX_KEY = 'changeline.gitPasswords';
+
+/** A password remembered for a Git remote. */
+export interface RememberedPassword {
+	host: string;
+	user: string;
+}
+
+/** The passwords remembered with "Remember", by server and user. */
+export function rememberedPasswords(index: vscode.Memento): RememberedPassword[] {
+	return index.get<RememberedPassword[]>(INDEX_KEY, []);
+}
+
+/** Stores a password of a Git remote in the secret storage and adds it to the list of remembered passwords. */
+export async function rememberPassword(secrets: vscode.SecretStorage, index: vscode.Memento | undefined, host: string, user: string, password: string): Promise<void> {
+	await secrets.store(passwordKey(host, user), password);
+	if (index) {
+		const list = rememberedPasswords(index).filter((p) => !(p.host === host && p.user === user));
+		await index.update(INDEX_KEY, [...list, { host, user }]);
+	}
+}
+
+/** Removes remembered passwords from the secret storage and from the list. */
+export async function forgetPasswords(secrets: vscode.SecretStorage, index: vscode.Memento, which: RememberedPassword[]): Promise<void> {
+	for (const p of which) {
+		await secrets.delete(passwordKey(p.host, p.user));
+	}
+	await index.update(INDEX_KEY, rememberedPasswords(index).filter((p) => !which.some((w) => w.host === p.host && w.user === p.user)));
+}
+
+/**
+ * JetBrains' "Clear passwords": lists the remembered Git passwords; one of them or all are removed from the secret
+ * storage, so git asks again.
+ */
+export async function forgetPasswordsCommand(secrets: vscode.SecretStorage, index: vscode.Memento): Promise<void> {
+	const list = rememberedPasswords(index);
+	if (!list.length) {
+		void vscode.window.showInformationMessage(vscode.l10n.t('No Git passwords are remembered.'));
+		return;
+	}
+	const pick = await vscode.window.showQuickPick(
+		[
+			{ label: vscode.l10n.t('$(trash) All Remembered Passwords'), description: String(list.length), which: list },
+			{ label: '', kind: vscode.QuickPickItemKind.Separator, which: [] as RememberedPassword[] },
+			...list.map((p) => ({ label: `$(key) ${p.user ? `${p.user}@` : ''}${p.host}`, which: [p] })),
+		],
+		{ title: vscode.l10n.t('Forget Remembered Git Passwords'), placeHolder: vscode.l10n.t('The password is asked again on the next fetch, pull or push') },
+	);
+	if (!pick?.which.length) {
+		return;
+	}
+	await forgetPasswords(secrets, index, pick.which);
+	failed.clear();
+	void vscode.window.showInformationMessage(pick.which.length === 1 ? vscode.l10n.t('Forgot the Git password for {0}.', `${pick.which[0].user ? `${pick.which[0].user}@` : ''}${pick.which[0].host}`) : vscode.l10n.t('Forgot {0} Git passwords.', pick.which.length));
+}
 const failed = new Set<string>();
 
 /**
@@ -67,7 +124,7 @@ export class AskpassServer implements vscode.Disposable {
 			const remember = vscode.l10n.t('Remember');
 			void Promise.resolve(vscode.window.showInformationMessage(vscode.l10n.t('Remember the password for {0}?', `${user ? `${user}@` : ''}${hostname}`), remember)).then(async (c) => {
 				if (c === remember) {
-					await this.credentials!.secrets.store(passwordKey(hostname, user), value);
+					await rememberPassword(this.credentials!.secrets, this.credentials!.index, hostname, user, value);
 					failed.delete(hostname);
 				}
 			});

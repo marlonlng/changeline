@@ -15,7 +15,8 @@ import { ComparePanel } from '../webviews/comparePanel';
 import { showThreeSide } from '../webviews/mergePanel';
 import { showDialog } from '../webviews/dialogPanel';
 import { renderWebviewHtml, webviewOptions } from '../webviews/host';
-import { matchBranch, PushPanel } from '../webviews/pushPanel';
+import { matchBranch } from '../shared/branchPattern';
+import { protectedBranches, PushPanel } from '../webviews/pushPanel';
 import { RebasePanel } from '../webviews/rebasePanel';
 import { branchActions, newBranch, newTag, resetDialog } from './branches';
 import { automaticChangelist, selectTargetChangelist } from './changelistPicker';
@@ -116,14 +117,14 @@ export async function editCommitMessage(repo: Repository, hash: string): Promise
 	await RebasePanel.show({ repo, base: check.base, commits: await commitsBetween(repo, check.base), preset: { [c.hash]: { action: 'reword', message } }, silent: true, doneMessage: vscode.l10n.t('Commit message changed.') });
 }
 
-/** Whether one of the commits is on a remote branch that `changeline.push.protectedBranches` protects. */
+/** Whether one of the commits is on a protected remote branch (`changeline.push.protectedBranches` and the rules of GitHub / GitLab). */
 async function pushedToProtectedBranch(repo: Repository, hashes: string[]): Promise<boolean> {
 	return !!(await protectedBranchContaining(repo, hashes));
 }
 
-/** The protected remote branch (`changeline.push.protectedBranches`) that contains one of the commits. */
+/** The protected remote branch (`changeline.push.protectedBranches` and the rules of GitHub / GitLab) that contains one of the commits. */
 async function protectedBranchContaining(repo: Repository, hashes: string[]): Promise<string | undefined> {
-	const patterns = config<string[]>('push.protectedBranches', ['master', 'main']);
+	const patterns = await protectedBranches([repo]);
 	for (const hash of hashes) {
 		const out = (await repo.run(['branch', '-r', '--contains', hash, '--format=%(refname:short)'], { acceptExitCodes: [129] })).stdout;
 		const hit = out

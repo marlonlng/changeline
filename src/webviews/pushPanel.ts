@@ -3,6 +3,7 @@ import { commitFileTarget, openDiff, revisionTarget } from '../diff';
 import type { PushParams, Repository } from '../git/repository';
 import { services } from '../services';
 import type { CommitInfo } from '../shared/types';
+import { matchBranch } from '../shared/branchPattern';
 import { config, errorMessage, plural, showError } from '../util';
 import { showDialog } from './dialogPanel';
 import { RpcHandlers, WebviewPanelBase } from './host';
@@ -244,29 +245,28 @@ export class PushPanel extends WebviewPanelBase {
 const loaded = new Map<string, { at: number; names: string[] }>();
 
 /**
- * Protected branches for force push: `changeline.push.protectedBranches` plus, with "Load branch protection rules
- * from GitHub" on, the rules of the hosting service (cached for ten minutes).
+ * Protected branches for force push and history rewrites: `changeline.push.protectedBranches` plus the rules of
+ * GitHub or GitLab (cached for ten minutes), loaded for repositories whose server has an account and for all
+ * repositories with "Load branch protection rules" on.
  */
 export async function protectedBranches(repos: Repository[]): Promise<string[]> {
 	const names = new Set(config<string[]>('push.protectedBranches', ['master', 'main']));
-	if (config('push.loadProtectionRules', false)) {
-		const { hostingFor } = await import('../hosting/service');
-		for (const repo of repos) {
-			let entry = loaded.get(repo.root);
-			if (!entry || Date.now() - entry.at > 600_000) {
-				const hosting = await hostingFor(repo, false).catch(() => undefined);
-				entry = { at: Date.now(), names: hosting ? await hosting.provider.protectedBranches().catch(() => []) : [] };
-				loaded.set(repo.root, entry);
-			}
-			entry.names.forEach((n) => names.add(n));
+	const always = config('push.loadProtectionRules', false);
+	const { accounts, hostingFor } = await import('../hosting/service');
+	for (const repo of repos) {
+		const hosting = await hostingFor(repo, false).catch(() => undefined);
+		if (!hosting || !(always || accounts().some((a) => a.kind === hosting.target.kind && a.host === hosting.target.host))) {
+			continue;
 		}
+		const key = `${repo.root}\n${hosting.target.webUrl}`;
+		let entry = loaded.get(key);
+		if (!entry || Date.now() - entry.at > 600_000) {
+			entry = { at: Date.now(), names: await hosting.provider.protectedBranches().catch(() => []) };
+			loaded.set(key, entry);
+		}
+		entry.names.forEach((n) => names.add(n));
 	}
 	return [...names];
-}
-
-export function matchBranch(pattern: string, name: string): boolean {
-	const re = new RegExp('^' + pattern.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
-	return re.test(name);
 }
 
 /**

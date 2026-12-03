@@ -9,7 +9,8 @@ import { applyLines, chunkKey, chunkLineKey, DiffChunk, diffLines, isBinary, spl
 import { config, pathKey, plural, showError } from './util';
 import type { ChangesView, FileNode } from './views/changesView';
 import { showDialog } from './webviews/dialogPanel';
-import { matchBranch, pushWithProgress } from './webviews/pushPanel';
+import { matchBranch } from './shared/branchPattern';
+import { protectedBranches, pushWithProgress } from './webviews/pushPanel';
 
 export interface CommitOptions {
 	signOff: boolean;
@@ -827,7 +828,7 @@ async function pushWithoutDialog(repo: Repository): Promise<boolean> {
 		return false;
 	}
 	const remoteBranch = upstream.slice(remote.length + 1);
-	const isProtected = config<string[]>('push.protectedBranches', ['master', 'main']).some((p) => matchBranch(p, remoteBranch));
+	const isProtected = (await protectedBranches([repo])).some((p) => matchBranch(p, remoteBranch));
 	if (config('commit.showPushDialog', true) && (!config('commit.showPushDialogOnlyForProtected', false) || isProtected)) {
 		return false;
 	}

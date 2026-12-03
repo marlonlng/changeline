@@ -6,6 +6,7 @@ import type { CommitInfo, FileChange } from '../../src/shared/types';
 import { Checkbox, FileTree, Icon, PopupMenu, useKeys, useSplitter } from '../common/components';
 import { formatDate } from '../common/format';
 import { call } from '../common/rpc';
+import { isProtectedBranch } from '../../src/shared/branchPattern';
 import { plural, t } from '../common/l10n';
 
 interface Target {
@@ -128,7 +129,7 @@ function App() {
 		return <div class="jg-empty">{t('Loading…')}</div>;
 	}
 	const anySelected = targets.some((target) => target.selected && target.remote);
-	const isProtected = (name: string) => data.protectedBranches.some((p) => new RegExp('^' + p.split('*').join('.*') + '$').test(name));
+	const isProtected = (name: string) => isProtectedBranch(data.protectedBranches, name);
 	const forceBlocked = targets.some((target) => target.selected && isProtected(target.remoteBranch));
 
 	return (

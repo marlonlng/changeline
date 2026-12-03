@@ -349,6 +349,12 @@
 				"category": "Changeline"
 			},
 			{
+				"command": "changeline.forgetGitPasswords",
+				"title": "%command.forgetGitPasswords%",
+				"category": "Changeline",
+				"icon": "$(key)"
+			},
+			{
 				"command": "changeline.github.share",
 				"title": "%command.github.share%",
 				"category": "Changeline",
@@ -4751,6 +4757,11 @@
 					"type": "boolean",
 					"default": true,
 					"markdownDescription": "%config.askpass.enabled%"
+				},
+				"changeline.useCredentialHelper": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.useCredentialHelper%"
 				},
 				"changeline.console.showOutput": {
 					"type": "boolean",

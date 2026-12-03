@@ -3002,6 +3002,97 @@ test('history of a protected branch cannot be rewritten', async () => {
 	}
 });
 
+test('Git settings: Download Git, forget remembered passwords, protected branches as regular expressions and from GitLab', async () => {
+	const repo = mainRepo();
+	const s = api._test.services();
+	const w = vscode.window as any;
+	const env = vscode.env as any;
+	const original = { error: w.showErrorMessage, open: env.openExternal, fetch: (globalThis as any).fetch };
+	let errorText = '';
+	let opened = '';
+	w.showErrorMessage = async (m: string, ...items: string[]) => ((errorText = m), items.find((i) => i === 'Download Git'));
+	env.openExternal = async (uri: vscode.Uri) => ((opened = uri.toString()), true);
+	try {
+		const { showGitNotFound } = await import('../../extension');
+		await showGitNotFound('darwin');
+		assert.equal(opened, 'https://git-scm.com/downloads', 'Download Git opens the download page');
+		assert.match(errorText, /xcode-select --install/, 'macOS mentions the Command Line Tools');
+		await showGitNotFound('linux');
+		assert.doesNotMatch(errorText, /xcode-select/);
+	} finally {
+		w.showErrorMessage = original.error;
+		env.openExternal = original.open;
+	}
+
+	const { rememberPassword } = await import('../../askpass/askpassServer');
+	await rememberPassword(s.context.secrets, s.context.globalState, 'git.example.com', 'me', 'pw1');
+	await rememberPassword(s.context.secrets, s.context.globalState, 'other.example.com', '', 'pw2');
+	let offered: string[] = [];
+	let choice = '$(key) me@git.example.com';
+	const restorePick = stubWindow({ quickPick: (items) => ((offered = items.map((i: { label: string }) => i.label)), items.find((i: { label: string }) => i.label === choice)), info: () => undefined });
+	try {
+		await vscode.commands.executeCommand('changeline.forgetGitPasswords');
+		assert.ok(offered.includes('$(key) other.example.com'), offered.join(', '));
+		assert.equal(await s.context.secrets.get('changeline.gitPassword.git.example.com.me'), undefined, 'the chosen password is forgotten');
+		assert.equal(await s.context.secrets.get('changeline.gitPassword.other.example.com.'), 'pw2', 'the other one is kept');
+		choice = '$(trash) All Remembered Passwords';
+		await vscode.commands.executeCommand('changeline.forgetGitPasswords');
+		assert.equal(await s.context.secrets.get('changeline.gitPassword.other.example.com.'), undefined, 'All forgets every remembered password');
+		assert.deepEqual(s.context.globalState.get('changeline.gitPasswords'), []);
+	} finally {
+		restorePick();
+	}
+
+	await vscode.commands.executeCommand('changeline.showLog');
+	const c = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+	const warnings: string[] = [];
+	const restore = stubWindow({ warning: (m) => (warnings.push(m), undefined), info: () => undefined });
+	api._test.setDialogResponder(() => undefined);
+	(globalThis as any).fetch = async (url: string) => {
+		const json = (v: unknown) => new Response(JSON.stringify(v), { status: 200, headers: { 'content-type': 'application/json' } });
+		if (url.endsWith('/api/v4/user')) {
+			return json({ username: 'tester', name: 'Tester' });
+		}
+		if (url.includes('/protected_branches')) {
+			return json([{ name: 'stable-*' }]);
+		}
+		return new Response('{}', { status: 404 });
+	};
+	try {
+		await setting('push.protectedBranches', ['release-\\d+']);
+		const pushed = await commitFile('prot-re.txt', 'r\n', 'pushed to a release branch');
+		await repo.run(['update-ref', 'refs/remotes/protre/release-12', pushed]);
+		await vscode.commands.executeCommand('changeline.log.editMessage', { logId: c.id, hash: pushed });
+		assert.match(warnings.at(-1) ?? '', /pushed to the protected branch protre\/release-12/, 'a regular expression protects release-12');
+		await repo.run(['update-ref', '-d', 'refs/remotes/protre/release-12']);
+		await setting('push.protectedBranches', undefined);
+
+		await repo.addRemote('protgl', 'https://gitlab.example.com/acme/proj.git');
+		await repo.run(['update-ref', 'refs/remotes/protgl/stable-1', pushed]);
+		api._test.hosting.forgetHosting();
+		const before = warnings.length;
+		await vscode.commands.executeCommand('changeline.log.editMessage', { logId: c.id, hash: pushed });
+		assert.equal(warnings.length, before, 'without an account the rules of GitLab are not loaded');
+		const account = await api._test.hosting.addAccount('gitlab', 'gitlab.example.com', 'tok');
+		api._test.hosting.forgetHosting();
+		try {
+			await vscode.commands.executeCommand('changeline.log.editMessage', { logId: c.id, hash: pushed });
+			assert.match(warnings.at(-1) ?? '', /pushed to the protected branch protgl\/stable-1/, 'the rules of GitLab are loaded for a server with an account');
+		} finally {
+			await api._test.hosting.removeAccount(account);
+		}
+	} finally {
+		restore();
+		api._test.setDialogResponder(undefined);
+		(globalThis as any).fetch = original.fetch;
+		await setting('push.protectedBranches', undefined);
+		await repo.run(['update-ref', '-d', 'refs/remotes/protre/release-12']).catch(() => undefined);
+		await repo.removeRemote('protgl').catch(() => undefined);
+		api._test.hosting.forgetHosting();
+		await repo.refresh();
+	}
+});
+
 test('connection timeout, Pull dialog memory and the VCS operations popup', async () => {
 	const repo = mainRepo();
 	const os = await import('os');

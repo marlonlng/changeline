@@ -1703,5 +1703,18 @@
 	"git difftool and git mergetool open Changeline now.": "git difftool und git mergetool öffnen jetzt Changeline.",
 	"Resolve All Simple Conflicts": "Alle einfachen Konflikte auflösen",
 	"Resolve the simple conflicts of all files, without opening the merge window": "Die einfachen Konflikte aller Dateien auflösen, ohne das Merge-Fenster zu öffnen",
-	"Merge in External Tool ({0})": "Im externen Tool mergen ({0})"
+	"Merge in External Tool ({0})": "Im externen Tool mergen ({0})",
+	"Fetching upstream...": "Upstream wird gefetcht…",
+	"Go to hash, branch or tag": "Zu Hash, Branch oder Tag springen",
+	"Revision '{0}' not found.": "Revision „{0}“ nicht gefunden.",
+	"Filter log by users (none selected = all)": "Log nach Benutzern filtern (keine Auswahl = alle)",
+	"No Git passwords are remembered.": "Es sind keine Git-Passwörter gemerkt.",
+	"$(trash) All Remembered Passwords": "$(trash) Alle gemerkten Passwörter",
+	"Forget Remembered Git Passwords": "Gemerkte Git-Passwörter vergessen",
+	"The password is asked again on the next fetch, pull or push": "Das Passwort wird beim nächsten Fetch, Pull oder Push erneut abgefragt",
+	"Forgot the Git password for {0}.": "Das Git-Passwort für {0} wurde vergessen.",
+	"Forgot {0} Git passwords.": "{0} Git-Passwörter wurden vergessen.",
+	"Download Git": "Git herunterladen",
+	"Changeline: Git is not installed. Download it, or install the Xcode Command Line Tools with \"xcode-select --install\". If Git is installed elsewhere, set its path in \"changeline.path\".": "Changeline: Git ist nicht installiert. Laden Sie Git herunter oder installieren Sie die Xcode Command Line Tools mit „xcode-select --install“. Ist Git an einem anderen Ort installiert, tragen Sie den Pfad in „changeline.path“ ein.",
+	"Changeline: Git is not installed. Download it, or set the path of the Git executable in \"changeline.path\".": "Changeline: Git ist nicht installiert. Laden Sie Git herunter oder tragen Sie den Pfad der Git-Programmdatei in „changeline.path“ ein."
 }
