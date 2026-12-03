@@ -315,6 +315,14 @@ test('interactive rebase: todo of git with --rebase-merges edited as text, --ont
 		assert.equal(await repo.revParse('stack-mid'), await repo.revParse('HEAD~1'), 'the branch in the middle moved with --update-refs');
 		assert.equal((await g('log', '-1', '--format=%s', 'stack-mid')).stdout.trim(), 's1 reworded');
 	}
+
+	await g('commit', '-q', '--allow-empty', '-m', 'empty one');
+	await commit('last.txt', 'last');
+	await repo.refresh();
+	const tail = await repo.log({ revisions: ['HEAD~2..HEAD'] });
+	const outcome3 = await repo.rebaseInteractive((await repo.revParse('HEAD~2'))!, [...tail].reverse().map((x) => ({ action: 'pick' as const, hash: x.hash, subject: x.subject })), scripts, undefined, { keepEmpty: true });
+	assert.equal(outcome3.ok, true, outcome3.output);
+	assert.equal((await g('log', '-1', '--format=%s', 'HEAD~1')).stdout.trim(), 'empty one', '--keep-empty keeps the empty commit');
 });
 
 test('.worktreeinclude: untracked, ignored and staged files are copied, committed ones are not', async () => {

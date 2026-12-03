@@ -2864,7 +2864,7 @@ test('directory mappings: unregistered root notification, Add, Remove, None and 
 	const picks: ((items: any[]) => any)[] = [];
 	const shown: string[][] = [];
 	const restore = stubWindow({
-		info: (m, items) => (m.startsWith('Unregistered VCS root') ? (notices.push(m), items.find((i) => i === notice)) : undefined),
+		info: (m, items) => (m.startsWith('Unregistered VCS root') ? (notices.push(m), items.find((i) => i === (m.includes('ignoreme') ? 'Ignore' : notice))) : undefined),
 		quickPick: (items) => (shown.push(items.map((i: { label: string; description?: string }) => `${i.label}${i.description ? ` | ${i.description}` : ''}`)), picks.shift()?.(items)),
 	});
 	const w = vscode.window as any;
@@ -2905,6 +2905,22 @@ test('directory mappings: unregistered root notification, Add, Remove, None and 
 		assert.ok(registered(deep), 'Add maps the chosen folder');
 		assert.deepEqual(roots(), ['missing-dir', 'mapdeep/a/b/repo']);
 
+		picks.push(byLabel('$(error) missing-dir'), byLabel('$(edit) Edit Directory...'));
+		w.showOpenDialog = async () => [vscode.Uri.file(near)];
+		await vscode.commands.executeCommand('changeline.directoryMappings');
+		assert.deepEqual(roots(), ['mapdeep/a/b/repo', 'mapsub'], 'Edit changes the directory of a mapping');
+
+		const ignoreme = path.join(ws, 'mapdeep', 'c', 'd', 'ignoreme');
+		fs.mkdirSync(ignoreme, { recursive: true });
+		await s.git.exec(ignoreme, ['init', '-q']);
+		await s.repos.scan();
+		const key = fs.realpathSync(ignoreme).toLowerCase();
+		await waitFor(() => (s.context.workspaceState.get<string[]>('changeline.unregisteredRoots.ignored') ?? []).some((k) => k.toLowerCase() === key), 'Ignore remembers the root');
+		assert.ok(!registered(ignoreme), 'an ignored root is not registered');
+		const count = notices.length;
+		await s.repos.scan();
+		assert.equal(notices.length, count, 'an ignored root is not offered again');
+
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 		await setting('vcsOperations.items', ['changeline.fetch', '-', '-Custom', 'changeline.showLog', 'changeline.showDiff', '-']);
 		shown.length = 0;
@@ -2920,6 +2936,7 @@ test('directory mappings: unregistered root notification, Add, Remove, None and 
 			fs.rmSync(path.join(ws, '.vscode', 'settings.json'), { force: true });
 		}
 		fs.rmSync(path.join(ws, 'mapdeep'), { recursive: true, force: true });
+		await s.context.workspaceState.update('changeline.unregisteredRoots.ignored', undefined);
 		fs.rmSync(near, { recursive: true, force: true });
 		await s.repos.scan();
 	}
