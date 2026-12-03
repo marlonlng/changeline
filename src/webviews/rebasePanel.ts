@@ -1,5 +1,7 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import * as vscode from 'vscode';
-import type { RebaseTodoEntry, Repository } from '../git/repository';
+import type { InteractiveRebaseOptions, RebaseTodoEntry, Repository } from '../git/repository';
 import { services } from '../services';
 import type { CommitInfo } from '../shared/types';
 import { config, showError } from '../util';
@@ -17,9 +19,11 @@ export interface RebaseRequest {
 	commits: (CommitInfo & { body: string })[];
 	preset?: Record<string, { action: RebaseTodoEntry['action']; message?: string }>;
 	silent?: boolean;
+	/** --update-refs, --rebase-merges and --keep-empty of the Rebase dialog. */
+	options?: InteractiveRebaseOptions;
 }
 
-export async function runInteractiveRebase(repo: Repository, base: string | undefined, entries: RebaseTodoEntry[], onto?: string, doneMessage?: string): Promise<boolean> {
+export async function runInteractiveRebase(repo: Repository, base: string | undefined, entries: RebaseTodoEntry[], onto?: string, doneMessage?: string, options?: InteractiveRebaseOptions): Promise<boolean> {
 	const before = repo.state.head;
 	const shelve = config<'stash' | 'shelve'>('saveChanges', 'shelve') === 'shelve';
 	if (repo.state.changes.length || repo.state.staged.length) {
@@ -32,7 +36,7 @@ export async function runInteractiveRebase(repo: Repository, base: string | unde
 	const saved = repo.state.changes.length || repo.state.staged.length ? await saveLocalChanges(repo, vscode.l10n.t('Rebase'), { includeUntracked: false }) : undefined;
 	try {
 		const outcome = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Rebasing...') }, () =>
-			repo.rebaseInteractive(base, entries, services().scriptsDir, onto),
+			repo.rebaseInteractive(base, entries, services().scriptsDir, onto, options),
 		);
 		await repo.refresh();
 		if (outcome.conflicts) {
@@ -45,9 +49,13 @@ export async function runInteractiveRebase(repo: Repository, base: string | unde
 			return false;
 		}
 		if (repo.state.operation === 'rebase') {
-			const choice = await vscode.window.showInformationMessage(vscode.l10n.t('Rebase stopped for editing. Make your changes, amend the commit, then continue.'), vscode.l10n.t('Continue Rebase'));
-			if (choice) {
+			const go = vscode.l10n.t('Continue Rebase');
+			const abort = vscode.l10n.t('Abort Rebase');
+			const choice = await vscode.window.showInformationMessage(vscode.l10n.t('Rebase stopped for editing. Make your changes, amend the commit, then continue.'), go, abort);
+			if (choice === go) {
 				await vscode.commands.executeCommand('changeline.continueOperation', repo);
+			} else if (choice === abort) {
+				await vscode.commands.executeCommand('changeline.abortOperation', repo);
 			}
 			return true;
 		}
@@ -65,6 +73,36 @@ export async function runInteractiveRebase(repo: Repository, base: string | unde
 	}
 }
 
+/**
+ * Interactive rebase of commits with merges and --rebase-merges: the interactive rebase dialog cannot show label,
+ * reset and merge, so git's todo list opens as text (JetBrains' unstructured editor) and Start Rebasing runs it.
+ */
+export async function editRebaseTodo(repo: Repository, base: string | undefined, onto: string | undefined, options: InteractiveRebaseOptions): Promise<boolean> {
+	const todo = await repo.rebaseTodo(base, onto, options);
+	if (todo === undefined) {
+		void vscode.window.showErrorMessage(vscode.l10n.t('Git did not create a todo list for the rebase.'));
+		return false;
+	}
+	const file = path.join(repo.gitDir, 'changeline-rebase', 'git-rebase-todo');
+	await fs.promises.writeFile(file, todo, 'utf8');
+	const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+	await Promise.resolve(vscode.languages.setTextDocumentLanguage(doc, 'git-rebase')).catch(() => undefined);
+	await vscode.window.showTextDocument(doc, { preview: false });
+	const start = vscode.l10n.t('Start Rebasing');
+	const choice = await vscode.window.showInformationMessage(vscode.l10n.t('The commits contain merges. Edit the todo list of git (pick, edit, fixup, drop, label, reset, merge), then start rebasing.'), start);
+	const edited = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === file);
+	const text = edited?.getText() ?? todo;
+	if (edited?.isDirty) {
+		await edited.save();
+	}
+	const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.input instanceof vscode.TabInputText && t.input.uri.fsPath === file);
+	await vscode.window.tabGroups.close(tabs).then(undefined, () => undefined);
+	if (choice !== start) {
+		return false;
+	}
+	return runInteractiveRebase(repo, base, [], onto, undefined, { ...options, todo: text });
+}
+
 export class RebasePanel extends WebviewPanelBase {
 	static async show(req: RebaseRequest): Promise<void> {
 		if (req.silent && req.preset) {
@@ -74,7 +112,7 @@ export class RebasePanel extends WebviewPanelBase {
 				action: req.preset![c.hash]?.action ?? 'pick',
 				message: req.preset![c.hash]?.message,
 			}));
-			await runInteractiveRebase(req.repo, req.base, entries, req.onto, req.doneMessage);
+			await runInteractiveRebase(req.repo, req.base, entries, req.onto, req.doneMessage, req.options);
 			return;
 		}
 		new RebasePanel(req);
@@ -108,7 +146,7 @@ export class RebasePanel extends WebviewPanelBase {
 			},
 			start: async (p: { entries: RebaseTodoEntry[] }) => {
 				this.dispose();
-				await runInteractiveRebase(this.req.repo, this.req.base, p.entries, this.req.onto);
+				await runInteractiveRebase(this.req.repo, this.req.base, p.entries, this.req.onto, undefined, this.req.options);
 			},
 			cancel: () => this.dispose(),
 		};

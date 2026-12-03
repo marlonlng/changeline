@@ -183,7 +183,7 @@ function App() {
 					icon="discard"
 					title={t('Reset all actions')}
 					onClick={() => {
-						setEntries(data.commits.map((c) => ({ commit: c, action: 'pick' })));
+						setEntries(data.commits.map((c) => ({ commit: c, action: data.preset[c.hash]?.action ?? 'pick', message: data.preset[c.hash]?.message })));
 						setGroupMessages({});
 					}}
 				/>

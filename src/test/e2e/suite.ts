@@ -3144,8 +3144,11 @@ test('Git credentials: account token, remembered password, asking again after a 
 	const { AskpassServer, markAuthenticationFailed } = await import('../../askpass/askpassServer');
 	const store = new Map<string, string>();
 	const secrets = { get: async (k: string) => store.get(k), store: async (k: string, v: string) => void store.set(k, v), delete: async (k: string) => void store.delete(k), onDidChange: () => ({ dispose() {} }) } as any;
+	const memo = new Map<string, unknown>();
+	const index = { get: (k: string, d?: unknown) => memo.get(k) ?? d, update: async (k: string, v: unknown) => void memo.set(k, v), keys: () => [...memo.keys()] } as any;
 	const server = new AskpassServer(path.join(require('os').tmpdir(), 'changeline-askpass-test'), path.resolve(__dirname, '../../..'), {
 		secrets,
+		index,
 		accountToken: async (host: string) => (host === 'github.com' ? { login: 'octo', token: 'gh-token' } : undefined),
 	});
 	const ask = (p: string) => (server as any).prompt(p) as Promise<string | undefined>;
@@ -3160,6 +3163,7 @@ test('Git credentials: account token, remembered password, asking again after a 
 		assert.equal(typed.length, 0, 'nothing asked');
 		assert.equal(await ask("Password for 'https://me@example.com': "), 'typed-secret');
 		await waitFor(() => store.get('changeline.gitPassword.example.com.me') === 'typed-secret', 'password remembered');
+		assert.deepEqual(memo.get('changeline.gitPasswords'), [{ host: 'example.com', user: 'me' }], 'listed for Forget Remembered Git Passwords');
 		assert.equal(await ask("Password for 'https://me@example.com': "), 'typed-secret');
 		assert.equal(typed.length, 1, 'the remembered password is used');
 		assert.equal(markAuthenticationFailed("fatal: Authentication failed for 'https://github.com/acme/site.git/'"), 'github.com');
@@ -3306,6 +3310,44 @@ test('Git settings: Download Git, forget remembered passwords, protected branche
 		await repo.run(['update-ref', '-d', 'refs/remotes/protre/release-12']).catch(() => undefined);
 		await repo.removeRemote('protgl').catch(() => undefined);
 		api._test.hosting.forgetHosting();
+		await repo.refresh();
+	}
+});
+
+test('Rebase dialog with --interactive and --rebase-merges: the todo list of git as text keeps the merges', async () => {
+	const repo = mainRepo();
+	const original = repo.state.branch!;
+	const base = (await repo.revParse('HEAD'))!;
+	let todo = '';
+	const restore = stubWindow({
+		info: (m, items) => (m.startsWith('The commits contain merges') ? ((todo = vscode.window.activeTextEditor?.document.getText() ?? ''), items.find((i) => i === 'Start Rebasing')) : undefined),
+		warning: () => undefined,
+	});
+	try {
+		await repo.run(['checkout', '-q', '-b', 'rm-onto']);
+		await commitFile('rm-onto.txt', 'o\n', 'rm onto');
+		await repo.run(['checkout', '-q', '-b', 'rm-side', base]);
+		await commitFile('rm-side.txt', 's\n', 'rm side');
+		await repo.run(['checkout', '-q', '-b', 'rm-feat', base]);
+		await commitFile('rm-feat.txt', 'f\n', 'rm feat');
+		await repo.run(['merge', '-q', '--no-ff', 'rm-side', '-m', 'rm merge']);
+		await commitFile('rm-after.txt', 'a\n', 'rm after');
+		await repo.refresh();
+		api._test.setDialogResponder((spec) => (spec.title === 'Rebase rm-feat' ? { button: 'ok', values: { onto: 'rm-onto', interactive: true, rebaseMerges: true } } : undefined));
+		await vscode.commands.executeCommand('changeline.rebase', repo);
+		assert.match(todo, /^merge -C [0-9a-f]+ .*rm merge/m, `the todo list of git opens as text: ${todo}`);
+		await waitFor(async () => (await repo.run(['merge-base', '--is-ancestor', 'rm-onto', 'HEAD']).then(() => true, () => false)), 'rebased onto rm-onto');
+		assert.equal((await repo.getCommit('HEAD~1')).subject, 'rm merge');
+		assert.equal((await repo.getCommit('HEAD~1')).parents.length, 2, 'the merge commit is kept');
+		assert.ok(!vscode.window.tabGroups.all.some((g) => g.tabs.some((t) => t.label === 'git-rebase-todo')), 'the todo list is closed');
+	} finally {
+		restore();
+		api._test.setDialogResponder(undefined);
+		if (repo.state.operation !== 'none') {
+			await repo.run(['rebase', '--abort']).catch(() => undefined);
+		}
+		await repo.run(['checkout', '-q', original]);
+		await repo.run(['branch', '-D', 'rm-onto', 'rm-side', 'rm-feat']).catch(() => undefined);
 		await repo.refresh();
 	}
 });

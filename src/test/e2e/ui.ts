@@ -1831,6 +1831,65 @@ test('Rebase dialog with --interactive opens the interactive rebase onto the cho
 	}
 });
 
+test('Rebase dialog with --interactive: autosquash, --update-refs, --onto with old and new base; Abort Rebase after a stop', async () => {
+	const r = repo();
+	const original = r.state.branch!;
+	const w = vscode.window as any;
+	const shown = { info: w.showInformationMessage, warning: w.showWarningMessage };
+	let stopped = '';
+	w.showInformationMessage = async (m: string, ...items: unknown[]) => (m.startsWith('Rebase stopped for editing') ? ((stopped = m), items.find((i) => i === 'Abort Rebase')) : undefined);
+	w.showWarningMessage = async (m: string, ...items: unknown[]) => (m.startsWith('Abort rebase?') ? items.find((i) => i === 'Abort') : undefined);
+	try {
+		await r.checkout(original, { newBranch: 'ias-onto' });
+		await commitFile('ias-onto.txt', 'o\n', 'ias onto commit');
+		await r.checkout(original, { newBranch: 'ias-onto2' });
+		await commitFile('ias-onto2.txt', 'o2\n', 'ias second onto commit');
+		await r.checkout(original, { newBranch: 'ias-work' });
+		await commitFile('ias-target.txt', 't\n', 'ias target');
+		await r.run(['branch', 'ias-mid']);
+		await commitFile('ias-other.txt', 'x\n', 'ias other');
+		await commitFile('ias-target.txt', 't2\n', 'fixup! ias target');
+		api._test.setDialogResponder((spec) => (spec.title === 'Rebase ias-work' ? { button: 'ok', values: { onto: 'ias-onto', interactive: true, autosquash: true, updateRefs: true } } : undefined));
+		await vscode.commands.executeCommand('changeline.rebase', r);
+		let v = await webview('Rebasing ias-work');
+		await v.waitFor(`[...document.querySelectorAll('.entry .name')].map((e) => e.textContent).join('|') === 'ias other|fixup! ias target|ias target'`, 'the fixup! commit is moved after its target', 10000, `[...document.querySelectorAll('.entry .name')].map((e) => e.textContent).join('|')`);
+		assert.ok(await v.eval(`[...document.querySelectorAll('.entry')].find((e) => e.textContent.includes('fixup! ias target')).classList.contains('action-fixup')`), 'with the fixup action');
+		await v.clickText('.footer .jg-btn.primary', 'Start Rebasing');
+		await waitFor(async () => (await r.getCommit('HEAD')).subject === 'ias other', 'rebased');
+		assert.equal((await r.getCommit('HEAD~1')).subject, 'ias target');
+		assert.equal((await r.getContent('HEAD~1', 'ias-target.txt')).toString(), 't2\n', 'the fixup was squashed into its target');
+		assert.equal((await r.getCommit('HEAD~2')).subject, 'ias onto commit', 'onto the chosen branch');
+		if (api._test.services().git.versionAtLeast(2, 38)) {
+			assert.equal(await r.revParse('ias-mid'), await r.revParse('HEAD~1'), '--update-refs moved the branch at the rewritten commit');
+		}
+
+		const oldBase = (await r.revParse('HEAD~1'))!;
+		const before = await r.revParse('HEAD');
+		api._test.setDialogResponder((spec) => (spec.title === 'Rebase ias-work' ? { button: 'ok', values: { onto: oldBase, interactive: true, useOnto: true, newBase: 'ias-onto2' } } : undefined));
+		await vscode.commands.executeCommand('changeline.rebase', r);
+		v = await webview('Rebasing ias-work');
+		await v.waitFor(`document.querySelector('.base-row')?.textContent === 'onto ias-onto2' && document.querySelectorAll('.entry').length === 1`, 'only the commits after the old base, onto the new base');
+		await v.clickText('.entry .name', 'ias other');
+		await v.key('e');
+		await v.waitFor(`document.querySelector('.entry').classList.contains('action-edit')`, 'stop to edit');
+		await v.clickText('.footer .jg-btn.primary', 'Start Rebasing');
+		await waitFor(() => stopped, 'the rebase stops for editing');
+		await waitFor(async () => (await r.refresh(), r.state.operation === 'none'), 'Abort Rebase in the notification aborts the rebase');
+		assert.equal(await r.revParse('HEAD'), before, 'back where the rebase started');
+	} finally {
+		w.showInformationMessage = shown.info;
+		w.showWarningMessage = shown.warning;
+		api._test.setDialogResponder(undefined);
+		if (r.state.operation !== 'none') {
+			await r.run(['rebase', '--abort']).catch(() => undefined);
+		}
+		await r.checkout(original);
+		await r.run(['branch', '-D', 'ias-onto', 'ias-onto2', 'ias-work', 'ias-mid']).catch(() => undefined);
+		await r.refresh();
+		await closeAll();
+	}
+});
+
 test('push dialog: commits to push, new branch marker, push to a remote', async () => {
 	const r = repo();
 	const remote = fs.mkdtempSync(path.join(os.tmpdir(), 'jg-remote-'));

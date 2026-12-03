@@ -17,7 +17,8 @@ import { showDialog } from '../webviews/dialogPanel';
 import { renderWebviewHtml, webviewOptions } from '../webviews/host';
 import { matchBranch } from '../shared/branchPattern';
 import { protectedBranches, PushPanel } from '../webviews/pushPanel';
-import { RebasePanel } from '../webviews/rebasePanel';
+import { editRebaseTodo, RebasePanel } from '../webviews/rebasePanel';
+import { autosquash } from '../shared/rebaseTodo';
 import { branchActions, newBranch, newTag, resetDialog } from './branches';
 import { automaticChangelist, selectTargetChangelist } from './changelistPicker';
 import { CommandContext, confirm, handleOutcome, notifyWithUndo, resolveRepo, savePatch, uriOf, withSmartStash } from './common';
@@ -215,6 +216,19 @@ async function replaceCommit(repo: Repository, c: CommitInfo, replacement: strin
 		return true;
 	}
 	return handleOutcome(repo, await withSmartStash(repo, label, () => repo.rebase(c.hash, { newBase: replacement })), label);
+}
+
+/**
+ * The commits of the interactive rebase dialog with `--autosquash` (from the Rebase dialog, or `rebase.autoSquash` of the
+ * git configuration): fixup! and squash! commits moved after their target with the fixup or squash action.
+ */
+async function arrangeAutosquash(repo: Repository, commits: (CommitInfo & { body: string })[], requested: boolean | undefined): Promise<{ commits: (CommitInfo & { body: string })[]; preset?: Record<string, { action: 'fixup' | 'squash' }> }> {
+	const enabled = requested ?? (await repo.getConfig('rebase.autoSquash'))?.toLowerCase() === 'true';
+	if (!enabled) {
+		return { commits };
+	}
+	const { order, actions } = autosquash([...commits].reverse());
+	return { commits: order.reverse(), preset: Object.fromEntries(Object.entries(actions).map(([hash, action]) => [hash, { action }])) };
 }
 
 async function commitsBetween(repo: Repository, base: string | undefined): Promise<(CommitInfo & { body: string })[]> {
@@ -755,10 +769,11 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		const oldest = sel.commits[sel.commits.length - 1];
 		const check = await checkRewritable(sel.repo, [oldest], vscode.l10n.t('Interactive Rebase'));
 		if (check) {
-			await RebasePanel.show({ repo: sel.repo, base: check.base, commits: await commitsBetween(sel.repo, check.base) });
+			const arranged = await arrangeAutosquash(sel.repo, await commitsBetween(sel.repo, check.base), undefined);
+			await RebasePanel.show({ repo: sel.repo, base: check.base, ...arranged });
 		}
 	});
-	ctx.register('changeline.interactiveRebase', async (arg?: { repo?: string; base?: string; onto?: string; root?: boolean }) => {
+	ctx.register('changeline.interactiveRebase', async (arg?: { repo?: string; base?: string; onto?: string; root?: boolean; autosquash?: boolean; updateRefs?: boolean; rebaseMerges?: boolean; keepEmpty?: boolean }) => {
 		const repo = await resolveRepo(arg);
 		if (!repo) {
 			return;
@@ -776,11 +791,18 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 			void vscode.window.showInformationMessage(vscode.l10n.t('No commits to rebase.'));
 			return;
 		}
+		const onto = arg?.onto && (!base || (await repo.revParse(arg.onto)) !== base) ? arg.onto : undefined;
+		const options = { updateRefs: arg?.updateRefs, rebaseMerges: arg?.rebaseMerges, keepEmpty: arg?.keepEmpty };
 		if (commits.some((c) => c.parents.length > 1)) {
-			void vscode.window.showWarningMessage(vscode.l10n.t('Interactive rebase is not possible: the range contains merge commits, which would be flattened. Rebase from a commit after the last merge.'));
+			if (!arg?.rebaseMerges) {
+				void vscode.window.showWarningMessage(vscode.l10n.t('Interactive rebase is not possible: the range contains merge commits, which would be flattened. Rebase from a commit after the last merge, or keep the merges with --rebase-merges.'));
+				return;
+			}
+			await editRebaseTodo(repo, base, onto, options);
 			return;
 		}
-		await RebasePanel.show({ repo, base, commits, onto: arg?.onto && base && (await repo.revParse(arg.onto)) !== base ? arg.onto : undefined });
+		const arranged = await arrangeAutosquash(repo, commits, arg?.autosquash);
+		await RebasePanel.show({ repo, base, onto, options, ...arranged });
 	});
 	ctx.register('changeline.log.pushUpToHere', async (arg?: LogArg) => {
 		const sel = await selectedCommits(arg);

@@ -88,6 +88,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 		try {
 			const askpass = new AskpassServer(scriptsDir, context.extensionPath, {
 				secrets: context.secrets,
+				index: context.globalState,
 				accountToken: async (host) => {
 					const { accountToken, defaultAccount } = await import('./hosting/service');
 					for (const kind of ['github', 'gitlab'] as const) {

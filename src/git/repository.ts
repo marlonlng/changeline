@@ -127,6 +127,14 @@ export interface RebaseOptions {
 	autosquash?: boolean;
 }
 
+/** Options of an interactive rebase from the Rebase dialog; `todo` is a todo list of git edited as text. */
+export interface InteractiveRebaseOptions {
+	updateRefs?: boolean;
+	rebaseMerges?: boolean;
+	keepEmpty?: boolean;
+	todo?: string;
+}
+
 export interface OperationOutcome {
 	ok: boolean;
 	conflicts: boolean;
@@ -1145,7 +1153,7 @@ export class Repository {
 	 * dialog. Reworded and squashed messages are applied with `exec git
 	 * commit --amend` so git never needs an interactive editor.
 	 */
-	async rebaseInteractive(base: string | undefined, entries: RebaseTodoEntry[], scriptsDir: string, onto?: string): Promise<OperationOutcome> {
+	async rebaseInteractive(base: string | undefined, entries: RebaseTodoEntry[], scriptsDir: string, onto?: string, opts: InteractiveRebaseOptions = {}): Promise<OperationOutcome> {
 		const lines: string[] = [];
 		const msgDir = path.join(this.gitDir, 'changeline-rebase');
 		await fs.promises.mkdir(msgDir, { recursive: true });
@@ -1156,6 +1164,8 @@ export class Repository {
 			return shellPath(file);
 		};
 		const amendExec = (file: string) => `exec git commit --amend --allow-empty --no-verify --cleanup=strip -F "${file.replace(/"/g, '\\"')}"`;
+		const updateRefs = opts.updateRefs && !opts.todo && this.git.versionAtLeast(2, 38) ? await this.refsToUpdate() : undefined;
+		let groupRefs: string[] = [];
 		for (let i = 0; i < entries.length; i++) {
 			const e = entries[i];
 			const subject = e.subject.replace(/\r?\n/g, ' ');
@@ -1174,6 +1184,7 @@ export class Repository {
 				default:
 					lines.push(`${e.action} ${e.hash} ${subject}`);
 			}
+			groupRefs.push(...(updateRefs?.get(e.hash) ?? []));
 			const next = entries[i + 1];
 			const groupEnds = !next || (next.action !== 'squash' && next.action !== 'fixup');
 			if (groupEnds && (e.action === 'squash' || e.action === 'fixup')) {
@@ -1189,25 +1200,74 @@ export class Repository {
 					lines.push(amendExec(await writeMsg(groupMessage)));
 				}
 			}
+			if (groupEnds) {
+				lines.push(...groupRefs.map((ref) => `update-ref ${ref}`));
+				groupRefs = [];
+			}
 		}
 		const todoFile = path.join(msgDir, 'todo.txt');
-		await fs.promises.writeFile(todoFile, lines.join('\n') + '\n', 'utf8');
+		await fs.promises.writeFile(todoFile, opts.todo ?? lines.join('\n') + '\n', 'utf8');
 		const seqEditor = path.join(scriptsDir, 'sequence-editor.sh');
 		const env = {
 			GIT_SEQUENCE_EDITOR: `"${shellPath(seqEditor)}"`,
 			GIT_EDITOR: 'true',
 			CHANGELINE_REBASE_TODO: todoFile,
 		};
+		return this.runOutcome(this.interactiveRebaseArgs(base, onto, opts, !!updateRefs), { env });
+	}
+
+	private interactiveRebaseArgs(base: string | undefined, onto: string | undefined, opts: InteractiveRebaseOptions, updateRefs: boolean): string[] {
 		const args = ['rebase', '--interactive', '--no-autosquash'];
-		if (onto && base) {
+		if (opts.rebaseMerges) {
+			args.push('--rebase-merges');
+		}
+		if (opts.keepEmpty) {
+			args.push('--keep-empty');
+		}
+		if (updateRefs || (opts.updateRefs && opts.todo !== undefined && this.git.versionAtLeast(2, 38))) {
+			args.push('--update-refs');
+		}
+		if (onto) {
 			args.push('--onto', onto);
 		}
-		if (base) {
-			args.push(base);
-		} else {
-			args.push('--root');
+		args.push(base ?? '--root');
+		return args;
+	}
+
+	/** Local branches by the commit they point to, which `--update-refs` moves along: not the current branch and not the ones of other worktrees. */
+	private async refsToUpdate(): Promise<Map<string, string[]>> {
+		const current = this._state.branch ? `refs/heads/${this._state.branch}` : undefined;
+		const busy = new Set((await this.listWorktrees().catch(() => [])).map((w) => w.branch && `refs/heads/${w.branch}`).filter(Boolean));
+		const out = (await this.run(['for-each-ref', '--format=%(objectname) %(refname)', 'refs/heads'])).stdout;
+		const map = new Map<string, string[]>();
+		for (const line of out.split('\n')) {
+			const [hash, ref] = line.trim().split(' ');
+			if (hash && ref && ref !== current && !busy.has(ref)) {
+				map.set(hash, [...(map.get(hash) ?? []), ref]);
+			}
 		}
-		return this.runOutcome(args, { env });
+		return map;
+	}
+
+	/**
+	 * The todo list git would edit for an interactive rebase (e.g. with `--rebase-merges` it has label, reset and merge
+	 * lines): the sequence editor copies it and fails, so git stops before rebasing anything.
+	 */
+	async rebaseTodo(base: string | undefined, onto: string | undefined, opts: InteractiveRebaseOptions = {}): Promise<string | undefined> {
+		const msgDir = path.join(this.gitDir, 'changeline-rebase');
+		await fs.promises.mkdir(msgDir, { recursive: true });
+		const capture = path.join(msgDir, 'captured-todo.txt');
+		const script = path.join(msgDir, 'capture-todo.sh');
+		await fs.promises.writeFile(script, '#!/bin/sh\ncp "$1" "$CHANGELINE_REBASE_CAPTURE"\nexit 1\n', { mode: 0o755 });
+		await fs.promises.chmod(script, 0o755);
+		await fs.promises.rm(capture, { force: true });
+		const env = { GIT_SEQUENCE_EDITOR: `"${shellPath(script)}"`, GIT_EDITOR: 'true', CHANGELINE_REBASE_CAPTURE: capture };
+		await this.run(this.interactiveRebaseArgs(base, onto, { ...opts, todo: '' }, false), { env, acceptExitCodes: [1, 128] }).catch(() => undefined);
+		if (fs.existsSync(path.join(this.gitDir, 'rebase-merge'))) {
+			await this.run(['rebase', '--abort']).catch(() => undefined);
+		}
+		await this.refresh();
+		return fs.existsSync(capture) ? fs.promises.readFile(capture, 'utf8') : undefined;
 	}
 
 	async continueOperation(): Promise<OperationOutcome> {

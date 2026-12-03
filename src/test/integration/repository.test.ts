@@ -269,6 +269,54 @@ test('worktrees can be listed, added and removed', async () => {
 	assert.equal(list.length, 1);
 });
 
+test('interactive rebase: todo of git with --rebase-merges edited as text, --onto, --update-refs', async () => {
+	const repo = await newRepo('rbmerges');
+	const g = (...args: string[]) => git.exec(repo.root, args);
+	const commit = async (file: string, message: string) => {
+		write(repo, file, `${file}\n`);
+		await repo.stage([file]);
+		await repo.commit({ message });
+	};
+	await commit('base.txt', 'base');
+	const base = (await repo.revParse('HEAD'))!;
+	await g('checkout', '-q', '-b', 'side');
+	await commit('side.txt', 'side');
+	await g('checkout', '-q', '-b', 'feat', base);
+	await commit('feat1.txt', 'feat1');
+	await g('merge', '-q', '--no-ff', 'side', '-m', 'merge side');
+	await commit('feat2.txt', 'feat2');
+	await g('checkout', '-q', 'main');
+	await commit('main2.txt', 'main2');
+	await g('checkout', '-q', 'feat');
+	await repo.refresh();
+	const before = await repo.revParse('HEAD');
+	const todo = await repo.rebaseTodo(base, 'main', { rebaseMerges: true });
+	assert.ok(todo && /^merge -C [0-9a-f]+ .*side/m.test(todo) && /^label /m.test(todo), `todo of git with merges: ${todo}`);
+	assert.equal(await repo.revParse('HEAD'), before, 'nothing rebased while the todo list is read');
+	assert.equal(repo.state.operation, 'none');
+	const outcome = await repo.rebaseInteractive(base, [], scripts, 'main', { rebaseMerges: true, todo });
+	assert.equal(outcome.ok, true, outcome.output);
+	assert.equal((await g('log', '-1', '--format=%s', 'HEAD~1')).stdout.trim(), 'merge side', 'the merge commit is kept');
+	assert.equal((await g('log', '-1', '--format=%P', 'HEAD~1')).stdout.trim().split(' ').length, 2);
+	assert.equal((await g('merge-base', '--is-ancestor', 'main', 'HEAD').then(() => true, () => false)), true, 'rebased onto main');
+
+	if (git.versionAtLeast(2, 38)) {
+		await g('checkout', '-q', '-b', 'stack', 'main');
+		await commit('s1.txt', 's1');
+		await g('branch', 'stack-mid');
+		await commit('s2.txt', 's2');
+		await repo.refresh();
+		const log = await repo.log({ revisions: ['main..HEAD'] });
+		const outcome2 = await repo.rebaseInteractive((await repo.revParse('main'))!, [
+			{ action: 'reword', hash: log[1].hash, subject: log[1].subject, message: 's1 reworded' },
+			{ action: 'pick', hash: log[0].hash, subject: log[0].subject },
+		], scripts, undefined, { updateRefs: true });
+		assert.equal(outcome2.ok, true, outcome2.output);
+		assert.equal(await repo.revParse('stack-mid'), await repo.revParse('HEAD~1'), 'the branch in the middle moved with --update-refs');
+		assert.equal((await g('log', '-1', '--format=%s', 'stack-mid')).stdout.trim(), 's1 reworded');
+	}
+});
+
 test('.worktreeinclude: untracked, ignored and staged files are copied, committed ones are not', async () => {
 	const repo = await newRepo('wtinclude');
 	write(repo, '.gitignore', '.env\n');

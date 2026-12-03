@@ -945,8 +945,18 @@ export async function rebaseDialog(repo: Repository): Promise<void> {
 		if (branch && branch !== repo.state.branch && !(await checkoutRef(repo, branch))) {
 			return;
 		}
-		const base = v.root ? undefined : await repo.mergeBase('HEAD', onto);
-		await vscode.commands.executeCommand('changeline.interactiveRebase', { repo: repo.root, base, onto: v.root ? undefined : onto, root: v.root === true });
+		const newBase = v.useOnto ? String(v.newBase ?? '').trim() || undefined : undefined;
+		const base = v.root ? undefined : newBase ? (await repo.revParse(onto)) ?? onto : await repo.mergeBase('HEAD', onto);
+		await vscode.commands.executeCommand('changeline.interactiveRebase', {
+			repo: repo.root,
+			base,
+			onto: v.root ? newBase ?? (onto || undefined) : newBase ?? onto,
+			root: v.root === true,
+			autosquash: v.autosquash === true ? true : undefined,
+			updateRefs: v.updateRefs === true,
+			rebaseMerges: v.rebaseMerges === true,
+			keepEmpty: v.keepEmpty === true,
+		});
 		return;
 	}
 	const outcome = await withSmartStash(repo, vscode.l10n.t('Rebase'), () =>

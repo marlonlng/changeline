@@ -1725,7 +1725,6 @@
 	"Unregistered roots": "Nicht registrierte Wurzelverzeichnisse",
 	"unregistered": "nicht registriert",
 	"No version control": "Keine Versionskontrolle",
-	"None": "Keine",
 	"Select a directory to change its mapping": "Verzeichnis wählen, um seine Zuordnung zu ändern",
 	"Add VCS Directory Mapping": "VCS-Verzeichniszuordnung hinzufügen",
 	"$(edit) Edit Directory...": "$(edit) Verzeichnis bearbeiten…",
@@ -1747,5 +1746,9 @@
 	"Pull Changes": "Änderungen pullen",
 	"Git root:": "Git-Wurzelverzeichnis:",
 	"The main worktree and the worktree open in this window cannot be locked.": "Der Haupt-Worktree und der in diesem Fenster geöffnete Worktree können nicht gesperrt werden.",
-	"The main worktree and the worktree open in this window cannot be deleted.": "Der Haupt-Worktree und der in diesem Fenster geöffnete Worktree können nicht gelöscht werden."
+	"The main worktree and the worktree open in this window cannot be deleted.": "Der Haupt-Worktree und der in diesem Fenster geöffnete Worktree können nicht gelöscht werden.",
+	"Interactive rebase is not possible: the range contains merge commits, which would be flattened. Rebase from a commit after the last merge, or keep the merges with --rebase-merges.": "Ein interaktiver Rebase ist nicht möglich: Der Bereich enthält Merge-Commits, die dabei verloren gingen. Starten Sie den Rebase ab einem Commit nach dem letzten Merge, oder behalten Sie die Merges mit --rebase-merges.",
+	"Abort Rebase": "Rebase abbrechen",
+	"Git did not create a todo list for the rebase.": "Git hat keine Todo-Liste für den Rebase erstellt.",
+	"The commits contain merges. Edit the todo list of git (pick, edit, fixup, drop, label, reset, merge), then start rebasing.": "Die Commits enthalten Merges. Bearbeiten Sie die Todo-Liste von Git (pick, edit, fixup, drop, label, reset, merge) und starten Sie dann den Rebase."
 }
