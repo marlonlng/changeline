@@ -234,7 +234,7 @@
 	"config.shelf.removeAfterUnshelve": "Erfolgreich angewendete Dateien aus dem Shelf entfernen.",
 	"config.autoFetch.interval": "Alle Remotes alle N Minuten fetchen (0 = aus).",
 	"config.statusBar.showBranch": "Aktuellen Branch in der Statusleiste anzeigen.",
-	"config.decorations.explorer": "Dateien im Explorer nach ihrem Git-Status einfärben (JetBrains-Statusfarben). Meist erledigt das bereits die eingebaute Git-Erweiterung.",
+	"config.decorations.explorer": "Dateien im Explorer nach ihrem Git-Status einfärben (JetBrains-Statusfarben), ignorierte Dateien eingeschlossen. Meist erledigt das bereits die eingebaute Git-Erweiterung.",
 	"config.github.enterpriseHosts": "Hostnamen von GitHub-Enterprise-Servern (z. B. `git.example.com`) für die Ansicht „Pull Requests“.",
 	"config.gitlab.hosts": "Hostnamen selbst betriebener GitLab-Server. Hosts mit „gitlab.“ im Namen werden automatisch erkannt.",
 	"config.lineStatus.enabled": "Markierungen am Rand für geänderte Zeilen (mit dem Inline-Diff von VS Code, um eine Änderung zurückzunehmen). `auto` schaltet sie ein, wenn die eingebaute Git-Unterstützung deaktiviert ist.",
@@ -298,7 +298,6 @@
 	"config.changelists.removeEmptyInactive.ask": "Fragen, ob sie gelöscht werden soll",
 	"config.changelists.removeEmptyInactive.silently": "Ohne Nachfrage löschen",
 	"config.changelists.removeEmptyInactive.never": "Behalten",
-	"color.inactiveChangelistForeground": "Dateien aus Changelists, die nicht aktiv sind.",
 	"command.lineStatus.stage": "Stagen",
 	"command.shelf.showDiffWithLocal": "Diff mit lokaler Version anzeigen",
 	"command.shelf.changeLocation": "Shelf-Speicherort ändern...",
@@ -503,5 +502,11 @@
 	"config.commit.copyrightScope": "Dateien, für die *Update copyright* gilt: Glob-Muster relativ zum Repository, getrennt durch `,` oder `;`, z. B. `src/**/*.ts`. Leer: jede Datei mit bekannter Kommentarsyntax.",
 	"config.commit.checkMaliciousDependencies": "Voreinstellung für „Schädliche Abhängigkeiten prüfen“ vor dem Commit: Die in package.json, requirements*.txt und pyproject.toml hinzugefügten Abhängigkeiten werden bei OSV.dev nachgeschlagen; Meldungen zu schädlichen Paketen (MAL-…) fragen, ob trotzdem committet werden soll. Ohne Verbindung zu OSV.dev entfällt die Prüfung.",
 	"command.rollbackLines": "Zeilen-Rollback",
-	"command.moveLinesToChangelist": "Zeilen in andere Changelist verschieben…"
+	"command.moveLinesToChangelist": "Zeilen in andere Changelist verschieben…",
+	"color.addedInactiveChangelistForeground": "Hinzugefügte Dateien aus Changelists, die nicht aktiv sind (*Added in not active changelist*, `changeline.changelists.highlightInactive`).",
+	"color.modifiedInactiveChangelistForeground": "Geänderte Dateien aus Changelists, die nicht aktiv sind (*Modified in not active changelist*, `changeline.changelists.highlightInactive`).",
+	"color.gutterStagedAdded": "Markierung im Gutter für gestagte hinzugefügte Zeilen (die hohle Markierung bei eingeschalteter Staging-Area).",
+	"color.gutterStagedModified": "Markierung im Gutter für gestagte geänderte Zeilen (die hohle Markierung bei eingeschalteter Staging-Area).",
+	"color.gutterStagedDeleted": "Markierung im Gutter für gestagte gelöschte Zeilen (die hohle Markierung bei eingeschalteter Staging-Area).",
+	"color.gutterWhitespaceModified": "Markierung im Gutter für Zeilen, deren Änderungen nur Leerraum betreffen (`changeline.gutter.whitespaceOnlyColor`)."
 }

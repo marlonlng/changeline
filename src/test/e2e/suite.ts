@@ -5286,6 +5286,66 @@ test('parity: changelists created automatically for Revert Commit and a conflict
 	}
 });
 
+test('parity: gutter colors from the color customizations, added and modified files of inactive changelists, ignored files in the Explorer', async () => {
+	const repo = mainRepo();
+	const cl = api._test.services().changelists;
+	const deco = api._test.decorations;
+	const workbenchCfg = () => vscode.workspace.getConfiguration('workbench');
+	const theme = workbenchCfg().get<string>('colorTheme', '');
+	const colorOf = (abs: string) => ((deco.provideFileDecoration(vscode.Uri.file(abs)) as vscode.FileDecoration | undefined)?.color as { id?: string } | undefined)?.id;
+	const list = cl.create('Inactive colors');
+	const gitignore = path.join(ws, '.gitignore');
+	const ignoreBefore = fs.existsSync(gitignore) ? fs.readFileSync(gitignore, 'utf8') : undefined;
+	try {
+		const before = await api._test.stagedMarkers.colors();
+		await workbenchCfg().update('colorCustomizations', { 'changeline.gutterStagedModified': '#123456', [`[${theme}]`]: { 'changeline.gutterWhitespaceModified': '#654321' } }, vscode.ConfigurationTarget.Global);
+		const after = await api._test.stagedMarkers.colors();
+		assert.equal(after.modified, '#123456', 'the customized staged marker color');
+		assert.equal(after.whitespace, '#654321', 'the color customized for the active theme');
+		assert.equal(after.added, before.added, 'other markers keep their color');
+
+		await commitFile('inactive-mod.txt', 'a\n', 'inactive base');
+		fs.writeFileSync(repo.absolutePath('inactive-mod.txt'), 'b\n');
+		fs.writeFileSync(repo.absolutePath('inactive-add.txt'), 'new\n');
+		await repo.add(['inactive-add.txt']);
+		await repo.refresh();
+		await setting('changelists.highlightInactive', true);
+		cl.move([repo.absolutePath('inactive-mod.txt'), repo.absolutePath('inactive-add.txt')], list.id);
+		await waitFor(() => colorOf(repo.absolutePath('inactive-add.txt')) === 'changeline.addedInactiveChangelistForeground', 'added in not active changelist');
+		assert.equal(colorOf(repo.absolutePath('inactive-mod.txt')), 'changeline.modifiedInactiveChangelistForeground', 'modified in not active changelist');
+
+		fs.writeFileSync(gitignore, `${ignoreBefore ?? ''}\n*.parity-log\nparity-ignored-dir/\n`);
+		fs.mkdirSync(path.join(ws, 'parity-ignored-dir', 'sub'), { recursive: true });
+		fs.writeFileSync(path.join(ws, 'parity-ignored-dir', 'sub', 'x.txt'), 'x\n');
+		fs.writeFileSync(path.join(ws, 'build.parity-log'), 'log\n');
+		await repo.refresh();
+		await deco.updateIgnored();
+		assert.equal(colorOf(path.join(ws, 'build.parity-log')), undefined, 'off without Explorer decorations');
+		await setting('decorations.explorer', true);
+		await deco.updateIgnored();
+		await waitFor(() => colorOf(path.join(ws, 'build.parity-log')) === 'changeline.ignoredForeground', 'an ignored file');
+		assert.equal(colorOf(path.join(ws, 'parity-ignored-dir', 'sub', 'x.txt')), 'changeline.ignoredForeground', 'a file in an ignored folder');
+		assert.equal(colorOf(path.join(ws, 'parity-ignored-dir')), 'changeline.ignoredForeground', 'the ignored folder');
+		assert.notEqual(colorOf(path.join(ws, 'a.txt')), 'changeline.ignoredForeground', 'a tracked file is not ignored');
+	} finally {
+		await workbenchCfg().update('colorCustomizations', undefined, vscode.ConfigurationTarget.Global);
+		await setting('changelists.highlightInactive', undefined);
+		await setting('decorations.explorer', undefined);
+		cl.remove(list.id);
+		if (ignoreBefore === undefined) {
+			fs.rmSync(gitignore, { force: true });
+		} else {
+			fs.writeFileSync(gitignore, ignoreBefore);
+		}
+		fs.rmSync(path.join(ws, 'parity-ignored-dir'), { recursive: true, force: true });
+		fs.rmSync(path.join(ws, 'build.parity-log'), { force: true });
+		await repo.run(['rm', '-q', '-f', '--cached', '--ignore-unmatch', 'inactive-add.txt']);
+		fs.rmSync(repo.absolutePath('inactive-add.txt'), { force: true });
+		await repo.run(['checkout', '--', 'inactive-mod.txt']);
+		await repo.refresh();
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

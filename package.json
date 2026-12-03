@@ -4994,13 +4994,23 @@
 				}
 			},
 			{
-				"id": "changeline.inactiveChangelistForeground",
-				"description": "%color.inactiveChangelistForeground%",
+				"id": "changeline.addedInactiveChangelistForeground",
+				"description": "%color.addedInactiveChangelistForeground%",
 				"defaults": {
-					"dark": "#9E9E9E",
-					"light": "#7A7A7A",
-					"highContrast": "#9E9E9E",
-					"highContrastLight": "#7A7A7A"
+					"dark": "#7E9F76",
+					"light": "#4E8A48",
+					"highContrast": "#7E9F76",
+					"highContrastLight": "#4E8A48"
+				}
+			},
+			{
+				"id": "changeline.modifiedInactiveChangelistForeground",
+				"description": "%color.modifiedInactiveChangelistForeground%",
+				"defaults": {
+					"dark": "#7C98B3",
+					"light": "#4B6A9B",
+					"highContrast": "#7C98B3",
+					"highContrastLight": "#4B6A9B"
 				}
 			},
 			{
@@ -5151,6 +5161,46 @@
 					"light": "#e0a03a",
 					"highContrast": "#e0a03a",
 					"highContrastLight": "#e0a03a"
+				}
+			},
+			{
+				"id": "changeline.gutterStagedAdded",
+				"description": "%color.gutterStagedAdded%",
+				"defaults": {
+					"dark": "#81B88B",
+					"light": "#48985D",
+					"highContrast": "#81B88B",
+					"highContrastLight": "#48985D"
+				}
+			},
+			{
+				"id": "changeline.gutterStagedModified",
+				"description": "%color.gutterStagedModified%",
+				"defaults": {
+					"dark": "#1B81A8",
+					"light": "#2090D3",
+					"highContrast": "#1B81A8",
+					"highContrastLight": "#2090D3"
+				}
+			},
+			{
+				"id": "changeline.gutterStagedDeleted",
+				"description": "%color.gutterStagedDeleted%",
+				"defaults": {
+					"dark": "#CA4B51",
+					"light": "#E51400",
+					"highContrast": "#CA4B51",
+					"highContrastLight": "#E51400"
+				}
+			},
+			{
+				"id": "changeline.gutterWhitespaceModified",
+				"description": "%color.gutterWhitespaceModified%",
+				"defaults": {
+					"dark": "#6E6E6E",
+					"light": "#A0A0A0",
+					"highContrast": "#6E6E6E",
+					"highContrastLight": "#A0A0A0"
 				}
 			},
 			{

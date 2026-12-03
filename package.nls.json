@@ -471,7 +471,7 @@
 	"config.changelists.removeEmptyInactive.never": "Keep it",
 	"config.gutter.whitespaceOnlyColor": "Mark lines with whitespace-only modifications in a different color in the gutter (*Show whitespace-only modifications in a different color*), next to the change markers of VS Code.",
 	"config.decorations.recentDays": "Highlight files committed in the last N days on the current branch in the Explorer (*Highlight files changed in the last N days*). 0 = off.",
-	"config.decorations.explorer": "Color files in the Explorer by their Git status (JetBrains file status colors). Usually the built-in Git extension already does this.",
+	"config.decorations.explorer": "Color files in the Explorer by their Git status (JetBrains file status colors), ignored files included. Usually the built-in Git extension already does this.",
 	"config.issueNavigation": "Issue navigation like in JetBrains IDEs: issue IDs in commit messages that match `pattern` (a regular expression) link to `link`, where `$0` is the whole match and `$1`… its groups. `#123` links to GitHub and GitLab issues automatically.",
 	"config.github.enterpriseHosts": "Host names of GitHub Enterprise servers (e.g. `git.example.com`) for the Pull Requests tool window.",
 	"config.gitlab.hosts": "Host names of self-managed GitLab servers. Hosts containing \"gitlab.\" are detected automatically.",
@@ -487,7 +487,8 @@
 	"color.unversionedForeground": "Unversioned files.",
 	"color.conflictForeground": "Files with merge conflicts.",
 	"color.ignoredForeground": "Ignored files.",
-	"color.inactiveChangelistForeground": "Files from changelists that are not active.",
+	"color.addedInactiveChangelistForeground": "Added files from changelists that are not active (*Added in not active changelist*, `changeline.changelists.highlightInactive`).",
+	"color.modifiedInactiveChangelistForeground": "Modified files from changelists that are not active (*Modified in not active changelist*, `changeline.changelists.highlightInactive`).",
 	"color.immediateChangedChildrenForeground": "Folders that directly contain changed files (`changeline.decorations.highlightDirectories`, *Have immediate changed children*).",
 	"color.changedDescendantsForeground": "Folders with changed files further below (`changeline.decorations.highlightDirectories`, *Have changed descendants*).",
 	"color.recentlyChangedForeground": "Files changed in the last days (`changeline.decorations.recentDays`).",
@@ -503,5 +504,9 @@
 	"color.logRoot10": "Color 10 of the repositories in the log of all repositories (the color stripe of the commits and Go to Hash/Branch/Tag).",
 	"color.logRoot11": "Color 11 of the repositories in the log of all repositories (the color stripe of the commits and Go to Hash/Branch/Tag).",
 	"color.logRoot12": "Color 12 of the repositories in the log of all repositories (the color stripe of the commits and Go to Hash/Branch/Tag).",
+	"color.gutterStagedAdded": "Gutter marker of staged added lines (the hollow marker while the staging area is on).",
+	"color.gutterStagedModified": "Gutter marker of staged modified lines (the hollow marker while the staging area is on).",
+	"color.gutterStagedDeleted": "Gutter marker of staged deleted lines (the hollow marker while the staging area is on).",
+	"color.gutterWhitespaceModified": "Gutter marker of lines with whitespace-only modifications (`changeline.gutter.whitespaceOnlyColor`).",
 	"color.reviewModeForeground": "Gutter and overview ruler markers of Review Mode: lines that differ from the base of the pull or merge request."
 }

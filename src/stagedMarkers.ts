@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { services } from './services';
 import { StagedMarks, stagedMarks, unstageAt, whitespaceOnlyLines } from './shared/stagedMarks';
+import { affectsColors, resolveColor } from './themeColors';
 import { config } from './util';
 
 const svg = (color: string, shape: 'bar' | 'triangle') =>
@@ -35,7 +36,14 @@ export class StagedMarkers implements vscode.Disposable {
 				this.disposeTypes();
 				this.schedule();
 			}),
-			vscode.workspace.onDidChangeConfiguration((e) => (e.affectsConfiguration('changeline.commit.useStagingArea') || e.affectsConfiguration('changeline.gutter.whitespaceOnlyColor')) && this.schedule()),
+			vscode.workspace.onDidChangeConfiguration((e) => {
+				if (affectsColors(e)) {
+					this.disposeTypes();
+					this.schedule();
+				} else if (e.affectsConfiguration('changeline.commit.useStagingArea') || e.affectsConfiguration('changeline.gutter.whitespaceOnlyColor')) {
+					this.schedule();
+				}
+			}),
 		);
 		this.schedule();
 	}
@@ -47,21 +55,42 @@ export class StagedMarkers implements vscode.Disposable {
 		this.timer = setTimeout(() => void this.renderAll(), delay);
 	}
 
-	private ensureTypes() {
-		if (!this.types) {
-			const kind = vscode.window.activeColorTheme.kind;
-			const light = kind === vscode.ColorThemeKind.Light || kind === vscode.ColorThemeKind.HighContrastLight;
-			const added = light ? '#48985D' : '#81B88B';
-			const modified = light ? '#2090D3' : '#1B81A8';
-			const deleted = light ? '#E51400' : '#CA4B51';
-			this.types = {
-				added: vscode.window.createTextEditorDecorationType({ gutterIconPath: svg(added, 'bar'), gutterIconSize: 'contain' }),
-				modified: vscode.window.createTextEditorDecorationType({ gutterIconPath: svg(modified, 'bar'), gutterIconSize: 'contain' }),
-				deleted: vscode.window.createTextEditorDecorationType({ gutterIconPath: svg(deleted, 'triangle'), gutterIconSize: 'contain' }),
-				whitespace: vscode.window.createTextEditorDecorationType({ gutterIconPath: filled(light ? '#A0A0A0' : '#6E6E6E'), gutterIconSize: 'contain', overviewRulerColor: light ? '#A0A0A0' : '#6E6E6E', overviewRulerLane: vscode.OverviewRulerLane.Left }),
-			};
+	private typesPromise?: Promise<NonNullable<StagedMarkers['types']>>;
+
+	/**
+	 * The colors of the markers: the contributed colors changeline.gutterStagedAdded / …Modified / …Deleted and
+	 * changeline.gutterWhitespaceModified, as customized in the settings or the color theme.
+	 */
+	async colors(): Promise<{ added: string; modified: string; deleted: string; whitespace: string }> {
+		const [added, modified, deleted, whitespace] = await Promise.all([
+			resolveColor('changeline.gutterStagedAdded', { dark: '#81B88B', light: '#48985D' }),
+			resolveColor('changeline.gutterStagedModified', { dark: '#1B81A8', light: '#2090D3' }),
+			resolveColor('changeline.gutterStagedDeleted', { dark: '#CA4B51', light: '#E51400' }),
+			resolveColor('changeline.gutterWhitespaceModified', { dark: '#6E6E6E', light: '#A0A0A0' }),
+		]);
+		return { added, modified, deleted, whitespace };
+	}
+
+	private ensureTypes(): Promise<NonNullable<StagedMarkers['types']>> {
+		if (this.types) {
+			return Promise.resolve(this.types);
 		}
-		return this.types;
+		if (!this.typesPromise) {
+			const pending = this.colors().then((c) => {
+				if (this.typesPromise !== pending) {
+					return this.ensureTypes();
+				}
+				this.types = {
+					added: vscode.window.createTextEditorDecorationType({ gutterIconPath: svg(c.added, 'bar'), gutterIconSize: 'contain' }),
+					modified: vscode.window.createTextEditorDecorationType({ gutterIconPath: svg(c.modified, 'bar'), gutterIconSize: 'contain' }),
+					deleted: vscode.window.createTextEditorDecorationType({ gutterIconPath: svg(c.deleted, 'triangle'), gutterIconSize: 'contain' }),
+					whitespace: vscode.window.createTextEditorDecorationType({ gutterIconPath: filled(c.whitespace), gutterIconSize: 'contain', overviewRulerColor: new vscode.ThemeColor('changeline.gutterWhitespaceModified'), overviewRulerLane: vscode.OverviewRulerLane.Left }),
+				};
+				return this.types;
+			});
+			this.typesPromise = pending;
+		}
+		return this.typesPromise;
 	}
 
 	private async renderAll(): Promise<void> {
@@ -86,7 +115,7 @@ export class StagedMarkers implements vscode.Disposable {
 			return lines;
 		}
 		this.lastWhitespace.set(editor, lines.length);
-		editor.setDecorations(this.ensureTypes().whitespace, lines.map((l) => new vscode.Range(l, 0, l, 0)));
+		editor.setDecorations((await this.ensureTypes()).whitespace, lines.map((l) => new vscode.Range(l, 0, l, 0)));
 		return lines;
 	}
 
@@ -110,7 +139,7 @@ export class StagedMarkers implements vscode.Disposable {
 			return marks;
 		}
 		this.last.set(editor, marks);
-		const types = this.ensureTypes();
+		const types = await this.ensureTypes();
 		const options = (lines: number[]): vscode.DecorationOptions[] =>
 			lines.map((l) => {
 				const args = (cmd: string) => `command:${cmd}?${encodeURIComponent(JSON.stringify([doc.uri.toString(), l]))}`;
@@ -145,6 +174,7 @@ export class StagedMarkers implements vscode.Disposable {
 	}
 
 	private disposeTypes(): void {
+		this.typesPromise = undefined;
 		if (this.types) {
 			this.types.added.dispose();
 			this.types.modified.dispose();
