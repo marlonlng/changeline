@@ -261,6 +261,28 @@ export async function shelveDialog(
 	}
 }
 
+/**
+ * JetBrains' Add for files git ignores: asks whether to add them anyway (git add --force); Cancel skips only the
+ * ignored files. `ignored` are the paths known to be ignored, else git check-ignore finds them.
+ */
+export async function addWithIgnored(repo: Repository, paths: string[], ignored?: string[]): Promise<void> {
+	const skip = new Set(ignored ?? (await repo.ignoredPaths(paths).catch(() => [])));
+	const plain = paths.filter((p) => !skip.has(p));
+	let force: string[] = [];
+	if (skip.size) {
+		const list = [...skip];
+		const add = vscode.l10n.t('Add Anyway');
+		const choice = await vscode.window.showWarningMessage(
+			plural(list.length, '{0} file is ignored by Git. Add it anyway?', '{0} files are ignored by Git. Add them anyway?'),
+			{ modal: true, detail: list.slice(0, 15).join('\n') + (list.length > 15 ? '\n…' : '') },
+			add,
+		);
+		force = choice === add ? list : [];
+	}
+	await repo.add(plain);
+	await repo.add(force, { force: true });
+}
+
 async function addToGitignore(files: FileNode[]): Promise<void> {
 	for (const [repo, list] of groupByRepo(files)) {
 		if (!(await ignoreInRepository(repo, list.map((f) => ({ rel: f.change.path, isDir: false }))))) {
@@ -516,7 +538,11 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 	});
 	ctx.register('changeline.changes.addToVcs', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
 		for (const [repo, list] of groupByRepo(sel(node, nodes).filter((f) => f.group === 'unversioned' || f.group === 'ignored'))) {
-			await repo.add(list.map((f) => f.change.path), { force: list.some((f) => f.group === 'ignored') });
+			await addWithIgnored(
+				repo,
+				list.map((f) => f.change.path),
+				list.filter((f) => f.group === 'ignored').map((f) => f.change.path),
+			);
 		}
 	});
 	ctx.register('changeline.changes.ignore', async (node?: ChangeNode, nodes?: ChangeNode[]) => addToGitignore(sel(node, nodes)));

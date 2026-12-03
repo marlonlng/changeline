@@ -1812,5 +1812,8 @@
 	"Add JIRA Pattern": "JIRA-Muster hinzufügen",
 	"Add YouTrack Pattern": "YouTrack-Muster hinzufügen",
 	"$(edit) Edit...": "$(edit) Bearbeiten...",
-	"$(trash) Remove": "$(trash) Entfernen"
+	"$(trash) Remove": "$(trash) Entfernen",
+	"Add Anyway": "Trotzdem hinzufügen",
+	"{0} file is ignored by Git. Add it anyway?": "{0} Datei wird von Git ignoriert. Trotzdem hinzufügen?",
+	"{0} files are ignored by Git. Add them anyway?": "{0} Dateien werden von Git ignoriert. Trotzdem hinzufügen?"
 }

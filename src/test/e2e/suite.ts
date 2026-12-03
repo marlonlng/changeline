@@ -5576,6 +5576,75 @@ test('parity: Configure Issue Navigation lists the links, adds JIRA and YouTrack
 	}
 });
 
+test('parity: Add asks to force-add ignored files (Cancel skips only them), from the Explorer and Local Changes; Ctrl+Alt+A in the Explorer', async () => {
+	const repo = mainRepo();
+	const view = api._test.changesView;
+	const exclude = path.join(repo.commonDir, 'info', 'exclude');
+	const excludeBefore = fs.existsSync(exclude) ? fs.readFileSync(exclude, 'utf8') : undefined;
+	const asked: string[] = [];
+	let answer: string | undefined;
+	const restore = stubWindow({ warning: (m) => (asked.push(m), answer) });
+	const files = ['add-plain.txt', 'add-one.parity-ign', 'add-two.parity-ign', 'add-three.parity-ign', 'add-keyed.txt'];
+	const staged = async () => (await repo.run(['diff', '--cached', '--name-only'])).stdout.split('\n').filter(Boolean);
+	try {
+		fs.mkdirSync(path.dirname(exclude), { recursive: true });
+		fs.writeFileSync(exclude, `${excludeBefore ?? ''}\n*.parity-ign\n`);
+		for (const f of files) {
+			fs.writeFileSync(repo.absolutePath(f), `${f}\n`);
+		}
+		await repo.refresh();
+		answer = undefined;
+		await vscode.commands.executeCommand('changeline.addFile', vscode.Uri.file(repo.absolutePath('add-plain.txt')), [vscode.Uri.file(repo.absolutePath('add-plain.txt')), vscode.Uri.file(repo.absolutePath('add-one.parity-ign'))]);
+		assert.ok(asked.some((m) => /1 file is ignored by Git\. Add it anyway\?/.test(m)), asked.join(' | '));
+		assert.deepEqual((await staged()).filter((f) => files.includes(f)), ['add-plain.txt'], 'Cancel skipped only the ignored file');
+		answer = 'Add Anyway';
+		await vscode.commands.executeCommand('changeline.addFile', vscode.Uri.file(repo.absolutePath('add-one.parity-ign')), [vscode.Uri.file(repo.absolutePath('add-one.parity-ign'))]);
+		assert.ok((await staged()).includes('add-one.parity-ign'), 'Add Anyway force-added the ignored file');
+
+		await setting('changes.showIgnored', true);
+		for (const r of api._test.services().repos.repositories) {
+			r.showIgnored = true;
+		}
+		await repo.refresh();
+		const two = await waitFor(() => view.allFiles().find((f) => f.group === 'ignored' && f.change.path === 'add-two.parity-ign'), 'ignored file listed');
+		const three = await waitFor(() => view.allFiles().find((f) => f.group === 'ignored' && f.change.path === 'add-three.parity-ign'), 'second ignored file listed');
+		asked.length = 0;
+		answer = undefined;
+		await vscode.commands.executeCommand('changeline.changes.addToVcs', two, [two]);
+		assert.ok(asked.some((m) => /1 file is ignored by Git/.test(m)), 'Local Changes asks too');
+		assert.ok(!(await staged()).includes('add-two.parity-ign'));
+		answer = 'Add Anyway';
+		await vscode.commands.executeCommand('changeline.changes.addToVcs', two, [two, three]);
+		assert.ok(asked.some((m) => /2 files are ignored by Git\. Add them anyway\?/.test(m)), asked.join(' | '));
+		assert.deepEqual((await staged()).filter((f) => f.endsWith('.parity-ign')).sort(), ['add-one.parity-ign', 'add-three.parity-ign', 'add-two.parity-ign']);
+
+		const bindings = vscode.extensions.getExtension(EXTENSION_ID)!.packageJSON.contributes.keybindings as { command: string; key: string; when: string; args?: { explorerSelection?: boolean } }[];
+		assert.ok(bindings.some((k) => k.command === 'changeline.addFile' && k.key === 'ctrl+alt+a' && /filesExplorerFocus/.test(k.when) && k.args?.explorerSelection), 'Ctrl+Alt+A in the Explorer');
+		await vscode.env.clipboard.writeText('kept clipboard');
+		await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(repo.absolutePath('add-keyed.txt')));
+		await vscode.commands.executeCommand('workbench.files.action.focusFilesExplorer');
+		await vscode.commands.executeCommand('changeline.addFile', { explorerSelection: true });
+		assert.ok((await staged()).includes('add-keyed.txt'), 'the file selected in the Explorer was added');
+		assert.equal(await vscode.env.clipboard.readText(), 'kept clipboard', 'the clipboard is restored');
+	} finally {
+		restore();
+		await setting('changes.showIgnored', undefined);
+		for (const r of api._test.services().repos.repositories) {
+			r.showIgnored = false;
+		}
+		await repo.run(['rm', '-q', '-f', '--cached', '--ignore-unmatch', ...files]).catch(() => undefined);
+		for (const f of files) {
+			fs.rmSync(repo.absolutePath(f), { force: true });
+		}
+		if (excludeBefore === undefined) {
+			fs.rmSync(exclude, { force: true });
+		} else {
+			fs.writeFileSync(exclude, excludeBefore);
+		}
+		await repo.refresh();
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

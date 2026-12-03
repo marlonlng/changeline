@@ -14,7 +14,7 @@ import { showDialog } from '../webviews/dialogPanel';
 import type { Repository } from '../git/repository';
 import { formatPatchInfo, isPatch, patchFiles, rewritePatchPaths } from '../shared/patch';
 import { showThreeSide } from '../webviews/mergePanel';
-import { changedFilesUnder, ignoreInRepository, rollbackDialog } from './changes';
+import { addWithIgnored, changedFilesUnder, ignoreInRepository, rollbackDialog } from './changes';
 import { changelistTargetFields, resolveChangelistTarget } from './changelistPicker';
 import { CommandContext, confirm, handleOutcome, resolveRepo, uriOf } from './common';
 import { openInBrowser } from './history';
@@ -108,6 +108,23 @@ function repoFile(arg: unknown) {
 	const rel = repo.relativePath(uri.fsPath);
 	const isDir = fs.existsSync(uri.fsPath) && fs.statSync(uri.fsPath).isDirectory();
 	return { uri, repo, rel, isDir };
+}
+
+/**
+ * The files selected in the Explorer, for keybindings there (VS Code passes them only to menu commands): read
+ * through the Explorer's Copy Path, the clipboard is restored afterwards. Falls back to the active editor.
+ */
+async function explorerSelection(): Promise<vscode.Uri[]> {
+	const previous = await vscode.env.clipboard.readText();
+	await vscode.env.clipboard.writeText('');
+	try {
+		await vscode.commands.executeCommand('copyFilePath');
+		const paths = (await vscode.env.clipboard.readText()).split(/\r?\n/).filter((p) => p && path.isAbsolute(p) && fs.existsSync(p));
+		const editor = vscode.window.activeTextEditor?.document.uri;
+		return paths.length ? paths.map((p) => vscode.Uri.file(p)) : editor ? [editor] : [];
+	} finally {
+		await vscode.env.clipboard.writeText(previous);
+	}
 }
 
 function currentChange(repo: ReturnType<typeof repoFile> & object): FileChange {
@@ -295,12 +312,17 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 		await rollbackDialog(view, files);
 	});
 	ctx.register('changeline.addFile', async (arg?: unknown, args?: unknown[]) => {
-		const uris = (Array.isArray(args) && args.length ? args : [arg]).map(uriOf).filter((u): u is vscode.Uri => !!u);
+		const fromExplorer = !!arg && typeof arg === 'object' && (arg as { explorerSelection?: unknown }).explorerSelection === true;
+		const uris = fromExplorer ? await explorerSelection() : (Array.isArray(args) && args.length ? args : [arg]).map(uriOf).filter((u): u is vscode.Uri => !!u);
+		const byRepo = new Map<Repository, string[]>();
 		for (const u of uris) {
 			const repo = services().repos.getRepository(u);
 			if (repo) {
-				await repo.add([repo.relativePath(u.fsPath) || '.']);
+				byRepo.set(repo, [...(byRepo.get(repo) ?? []), repo.relativePath(u.fsPath) || '.']);
 			}
+		}
+		for (const [repo, rels] of byRepo) {
+			await addWithIgnored(repo, rels);
 		}
 	});
 	ctx.register('changeline.addToGitignore', async (arg?: unknown) => {
