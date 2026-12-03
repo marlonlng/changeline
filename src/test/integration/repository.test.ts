@@ -269,6 +269,21 @@ test('worktrees can be listed, added and removed', async () => {
 	assert.equal(list.length, 1);
 });
 
+test('.worktreeinclude: untracked, ignored and staged files are copied, committed ones are not', async () => {
+	const repo = await newRepo('wtinclude');
+	write(repo, '.gitignore', '.env\n');
+	write(repo, 'config/committed.local', 'c\n');
+	await repo.stage(['.']);
+	await repo.commit({ message: 'base' });
+	write(repo, '.worktreeinclude', '.env\n*.local\n');
+	write(repo, '.env', 'secret\n');
+	write(repo, 'config/staged.local', 's\n');
+	write(repo, 'config/untracked.local', 'u\n');
+	write(repo, 'config/committed.local', 'changed\n');
+	await repo.stage(['config/staged.local', 'config/committed.local']);
+	assert.deepEqual((await repo.worktreeIncludes()).sort(), ['.env', 'config/staged.local', 'config/untracked.local']);
+});
+
 test('creating a stash fires onDidChangeRefs so stash views refresh', async () => {
 	const repo = await newRepo('stashrefs');
 	write(repo, 'a.txt', 'a\n');

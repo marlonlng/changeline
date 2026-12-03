@@ -1506,14 +1506,19 @@ export class Repository {
 		await this.runOp(['worktree', 'prune']);
 	}
 
-	/** Untracked and ignored files matching the patterns of `.worktreeinclude`, which are copied into new worktrees. */
+	/**
+	 * Files matching the patterns of `.worktreeinclude` that a new worktree does not get from the commit: untracked,
+	 * ignored, and staged but not committed yet. They are copied into new worktrees.
+	 */
 	async worktreeIncludes(): Promise<string[]> {
 		const file = path.join(this.root, '.worktreeinclude');
 		if (!fs.existsSync(file)) {
 			return [];
 		}
-		const r = await this.run(['ls-files', '--others', '--ignored', `--exclude-from=${file}`, '-z']);
-		return r.stdout.split('\0').filter(Boolean);
+		const others = (await this.run(['ls-files', '--others', '--ignored', `--exclude-from=${file}`, '-z'])).stdout.split('\0').filter(Boolean);
+		const tracked = new Set((await this.run(['ls-files', '--cached', '--ignored', `--exclude-from=${file}`, '-z'])).stdout.split('\0').filter(Boolean));
+		const staged = tracked.size ? (await this.run(['diff', '--cached', '--name-only', '--diff-filter=A', '-z'], { acceptExitCodes: [128] })).stdout.split('\0').filter((p) => tracked.has(p)) : [];
+		return [...new Set([...others, ...staged])];
 	}
 
 

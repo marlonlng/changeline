@@ -216,7 +216,7 @@
 	"command.revision.close": "Close",
 	"command.searchCommits": "Search Commits...",
 	"command.worktree.new": "New Worktree...",
-	"command.worktree.open": "Open in New Window",
+	"command.worktree.open": "Open Worktree",
 	"command.worktree.lock": "Lock",
 	"command.worktree.unlock": "Unlock",
 	"command.worktree.remove": "Delete",

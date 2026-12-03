@@ -217,6 +217,12 @@ export async function handleOutcome(repo: Repository, outcome: OperationOutcome 
 	return false;
 }
 
+/** Opens a worktree like JetBrains opens a project: in a new window, or in this one with `window.openFoldersInNewWindow` set to "off". */
+export async function openWorktree(dir: string): Promise<void> {
+	const mode = vscode.workspace.getConfiguration('window').get<string>('openFoldersInNewWindow', 'default');
+	await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(dir), { forceNewWindow: mode !== 'off', forceReuseWindow: mode === 'off' });
+}
+
 export async function withProgress<T>(title: string, fn: (report: (msg: string) => void, token: vscode.CancellationToken) => Promise<T>, cancellable = false): Promise<T> {
 	return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title, cancellable }, (progress, token) =>
 		fn((msg) => progress.report({ message: msg }), token),

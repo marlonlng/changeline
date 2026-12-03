@@ -198,51 +198,79 @@ export async function updateProject(repos: readonly Repository[]): Promise<void>
 	}
 }
 
+/**
+ * Git › Pull: the Pull Changes dialog. With several repositories it has JetBrains' Git root field; remote, branch and
+ * the options start with the values of the last pull of the branch.
+ */
 export async function pullDialog(repo: Repository): Promise<void> {
-	const remotes = await repo.getRemotes();
-	if (!remotes.length) {
+	const registered = services().repos.repositories;
+	const all = registered.length > 1 ? (registered.includes(repo) ? [...registered] : [repo, ...registered]) : [repo];
+	const selected = all.indexOf(repo);
+	type Last = { remote: string; branch: string; options: Record<string, boolean> };
+	const per = await Promise.all(
+		all.map(async (r) => {
+			const remotes = await r.getRemotes();
+			const upstream = r.state.upstream;
+			const memoryKey = `changeline.pull.last.${r.root}.${r.state.branch ?? 'HEAD'}`;
+			const last = services().context.workspaceState.get<Last>(memoryKey);
+			const lastRemote = last && remotes.some((x) => x.name === last.remote) ? last : undefined;
+			const remote = lastRemote?.remote ?? upstream?.split('/')[0] ?? remotes[0]?.name ?? '';
+			const branch = lastRemote?.branch ?? (upstream ? upstream.slice(remote.length + 1) : r.state.branch ?? '');
+			return { remotes, memoryKey, last, remote, branch };
+		}),
+	);
+	const multi = all.length > 1;
+	if (!multi && !per[0].remotes.length) {
 		void vscode.window.showWarningMessage(vscode.l10n.t('No remotes configured. Add one via "Manage Remotes".'));
 		return;
 	}
-	const upstream = repo.state.upstream;
-	const memoryKey = `changeline.pull.last.${repo.root}.${repo.state.branch ?? 'HEAD'}`;
-	const last = services().context.workspaceState.get<{ remote: string; branch: string; options: Record<string, boolean> }>(memoryKey);
-	const lastRemote = last && remotes.some((r) => r.name === last.remote) ? last : undefined;
-	const defRemote = lastRemote?.remote ?? upstream?.split('/')[0] ?? remotes[0].name;
-	const remoteBranches = repo.refs.filter((r) => r.type === 'remote');
-	const option = (id: string, fallback = false) => last?.options[id] ?? fallback;
-	const result = await showDialog({
-		title: vscode.l10n.t('Pull to {0}', repo.state.branch ?? 'HEAD'),
-		fields: [
-			{ id: 'remote', type: 'select', label: vscode.l10n.t('Remote:'), value: defRemote, options: remotes.map((r) => ({ value: r.name, label: `${r.name} (${r.fetchUrl ?? ''})` })) },
-			{
-				id: 'branch',
-				type: 'combo',
-				label: vscode.l10n.t('Branch:'),
-				value: lastRemote?.branch ?? (upstream ? upstream.slice(defRemote.length + 1) : repo.state.branch ?? ''),
-				options: remoteBranches.map((b) => ({ value: b.shortName.slice((b.remote?.length ?? 0) + 1), label: b.shortName })),
-				required: true,
-				focus: true,
-			},
-			{ id: 'rebase', type: 'checkbox', label: vscode.l10n.t('Rebase (--rebase)'), value: option('rebase', (await repo.getConfig('pull.rebase')) === 'true') },
-			{ id: 'ffonly', type: 'checkbox', label: vscode.l10n.t('Fast-forward only (--ff-only)'), value: option('ffonly') },
-			{ id: 'noff', type: 'checkbox', label: vscode.l10n.t('Create a merge commit (--no-ff)'), value: option('noff') },
-			{ id: 'squash', type: 'checkbox', label: vscode.l10n.t('Squash commits (--squash)'), value: option('squash') },
-			{ id: 'nocommit', type: 'checkbox', label: vscode.l10n.t('Do not commit (--no-commit)'), value: option('nocommit') },
-			{ id: 'noverify', type: 'checkbox', label: vscode.l10n.t('Bypass hooks (--no-verify)'), value: option('noverify') },
-		],
-		okLabel: vscode.l10n.t('Pull'),
-	});
+	const id = (base: string, i: number) => (i === selected ? base : `${base}@${i}`);
+	const last = per[selected].last;
+	const option = (key: string, fallback = false) => last?.options[key] ?? fallback;
+	const result = await showDialog(
+		{
+			title: multi ? vscode.l10n.t('Pull Changes') : vscode.l10n.t('Pull to {0}', repo.state.branch ?? 'HEAD'),
+			fields: [
+				...(multi ? [{ id: 'repo', type: 'select' as const, label: vscode.l10n.t('Git root:'), value: String(selected), options: all.map((r, i) => ({ value: String(i), label: `${r.name} (${r.state.branch ?? 'HEAD'})` })) }] : []),
+				...all.flatMap((r, i) => [
+					{ id: id('remote', i), type: 'select' as const, label: vscode.l10n.t('Remote:'), value: per[i].remote, options: per[i].remotes.map((x) => ({ value: x.name, label: `${x.name} (${x.fetchUrl ?? ''})` })), visibleWhen: multi ? `repo=${i}` : undefined },
+					{
+						id: id('branch', i),
+						type: 'combo' as const,
+						label: vscode.l10n.t('Branch:'),
+						value: per[i].branch,
+						options: r.refs.filter((b) => b.type === 'remote').map((b) => ({ value: b.shortName.slice((b.remote?.length ?? 0) + 1), label: b.shortName })),
+						required: true,
+						focus: i === selected,
+						visibleWhen: multi ? `repo=${i}` : undefined,
+					},
+				]),
+				{ id: 'rebase', type: 'checkbox', label: vscode.l10n.t('Rebase (--rebase)'), value: option('rebase', (await repo.getConfig('pull.rebase')) === 'true') },
+				{ id: 'ffonly', type: 'checkbox', label: vscode.l10n.t('Fast-forward only (--ff-only)'), value: option('ffonly') },
+				{ id: 'noff', type: 'checkbox', label: vscode.l10n.t('Create a merge commit (--no-ff)'), value: option('noff') },
+				{ id: 'squash', type: 'checkbox', label: vscode.l10n.t('Squash commits (--squash)'), value: option('squash') },
+				{ id: 'nocommit', type: 'checkbox', label: vscode.l10n.t('Do not commit (--no-commit)'), value: option('nocommit') },
+				{ id: 'noverify', type: 'checkbox', label: vscode.l10n.t('Bypass hooks (--no-verify)'), value: option('noverify') },
+			],
+			okLabel: vscode.l10n.t('Pull'),
+		},
+		(v) => {
+			const i = v.repo !== undefined ? Number(v.repo) : selected;
+			return String(v[id('remote', i)] ?? '').trim() ? {} : { [id('remote', i)]: vscode.l10n.t('No remotes configured. Add one via "Manage Remotes".') };
+		},
+	);
 	if (!result) {
 		return;
 	}
 	const v = result.values;
-	const remote = String(v.remote);
-	const branch = String(v.branch).trim();
-	await services().context.workspaceState.update(memoryKey, { remote, branch, options: Object.fromEntries(['rebase', 'ffonly', 'noff', 'squash', 'nocommit', 'noverify'].map((k) => [k, v[k] === true])) });
+	const chosen = v.repo !== undefined ? Number(v.repo) : selected;
+	const target = all[chosen] ?? repo;
+	const remote = String(v[id('remote', chosen)]);
+	const branch = String(v[id('branch', chosen)]).trim();
+	await services().context.workspaceState.update(per[chosen].memoryKey, { remote, branch, options: Object.fromEntries(['rebase', 'ffonly', 'noff', 'squash', 'nocommit', 'noverify'].map((k) => [k, v[k] === true])) });
 	const outcome = await withProgress(vscode.l10n.t('Pulling {0}...', `${remote}/${branch}`), (report) =>
-		withSmartStash(repo, vscode.l10n.t('Pull'), () =>
-			repo.pull(remote, [branch], {
+		withSmartStash(target, vscode.l10n.t('Pull'), () =>
+			target.pull(remote, [branch], {
 				rebase: v.rebase === true,
 				ffOnly: v.ffonly === true,
 				noFf: v.noff === true,
@@ -253,7 +281,7 @@ export async function pullDialog(repo: Repository): Promise<void> {
 			}),
 		),
 	);
-	await handleOutcome(repo, outcome, vscode.l10n.t('Pulled {0}/{1}', remote, branch));
+	await handleOutcome(target, outcome, vscode.l10n.t('Pulled {0}/{1}', remote, branch));
 }
 
 /** Edit Remote dialog (name and URL), from Manage Remotes, the Push dialog and the remote nodes of the log's branches pane; returns the name of the remote after editing. */

@@ -1741,5 +1741,11 @@
 	"Unregistered VCS roots detected: {0} are roots of Git repositories, but they are not registered.": "Nicht registrierte VCS-Wurzelverzeichnisse erkannt: {0} sind Wurzelverzeichnisse von Git-Repositorys, aber nicht registriert.",
 	"{0} does not exist in the working tree.": "{0} existiert im Arbeitsverzeichnis nicht.",
 	"Edit Remote '{0}'...": "Remote „{0}“ bearbeiten…",
-	"Define Remote...": "Remote festlegen…"
+	"Define Remote...": "Remote festlegen…",
+	"Updated {0} in {1} worktrees": "{0} in {1} Worktrees aktualisiert",
+	"'{0}' cannot be fast-forwarded in the worktrees {1}. Open them and update the branch there.": "„{0}“ kann in den Worktrees {1} nicht vorgespult werden (Fast-Forward). Öffnen Sie sie und aktualisieren Sie den Branch dort.",
+	"Pull Changes": "Änderungen pullen",
+	"Git root:": "Git-Wurzelverzeichnis:",
+	"The main worktree and the worktree open in this window cannot be locked.": "Der Haupt-Worktree und der in diesem Fenster geöffnete Worktree können nicht gesperrt werden.",
+	"The main worktree and the worktree open in this window cannot be deleted.": "Der Haupt-Worktree und der in diesem Fenster geöffnete Worktree können nicht gelöscht werden."
 }

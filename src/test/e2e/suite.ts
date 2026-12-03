@@ -2580,6 +2580,149 @@ test('update: Update info opened right away, branch of another worktree fast-for
 	}
 });
 
+test('pull and update: Git root field of the Pull dialog, a branch fast-forwarded in every worktree that has it', async () => {
+	const s = api._test.services();
+	const repo = mainRepo();
+	const os = await import('os');
+	const base = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-pull2-'));
+	const sub = path.join(ws, 'pullsub');
+	const bare = path.join(base, 'sub.git');
+	const clone = path.join(base, 'clone');
+	const id = ['-c', 'user.name=Remote', '-c', 'user.email=r@example.com'];
+	const git = (dir: string, ...args: string[]) => s.git.exec(dir, args);
+	const warnings: string[] = [];
+	const restore = stubWindow({ info: () => undefined, warning: (m) => (warnings.push(m), undefined) });
+	const trees = ['wt-a', 'wt-b', 'wt-c'].map((d) => path.join(base, d));
+	const wtBare = path.join(base, 'wt.git');
+	try {
+		fs.mkdirSync(sub, { recursive: true });
+		await git(sub, 'init', '-q', '-b', 'main');
+		fs.writeFileSync(path.join(sub, 's.txt'), 's\n');
+		await git(sub, 'add', 's.txt');
+		await git(sub, ...id, 'commit', '-q', '-m', 'sub base');
+		await git(base, 'init', '-q', '--bare', bare);
+		await git(sub, 'remote', 'add', 'origin', bare);
+		await git(sub, 'push', '-q', 'origin', 'main');
+		await git(base, 'clone', '-q', bare, clone);
+		fs.writeFileSync(path.join(clone, 'r.txt'), 'r\n');
+		await git(clone, 'add', 'r.txt');
+		await git(clone, ...id, 'commit', '-q', '-m', 'remote sub change');
+		await git(clone, 'push', '-q', 'origin', 'HEAD:main');
+		await s.repos.scan();
+		const subRepo = await waitFor(() => s.repos.repositories.find((r) => fs.realpathSync(r.root) === fs.realpathSync(sub)), 'second repository registered');
+		await subRepo.getRefs();
+		let shown: any;
+		api._test.setDialogResponder((spec) => {
+			if (!/^Pull/.test(spec.title)) {
+				return undefined;
+			}
+			shown = spec;
+			const options = spec.fields.find((f) => f.id === 'repo')!.options!;
+			const i = options.findIndex((o) => o.label.startsWith('pullsub'));
+			return { button: 'ok', values: { repo: String(i), [`remote@${i}`]: 'origin', [`branch@${i}`]: 'main', rebase: false, ffonly: true, noff: false, squash: false, nocommit: false, noverify: false } };
+		});
+		await vscode.commands.executeCommand('changeline.pull', repo);
+		assert.equal(shown.title, 'Pull Changes');
+		const repoField = shown.fields.find((f: { id: string }) => f.id === 'repo');
+		assert.equal(repoField.options[Number(repoField.value)].label.startsWith(path.basename(ws)), true, 'the repository of the command is preselected');
+		assert.ok(shown.fields.some((f: { id: string; visibleWhen?: string }) => f.id === 'remote' && f.visibleWhen === `repo=${repoField.value}`), 'remote and branch fields per repository');
+		await waitFor(async () => (await subRepo.getCommit('HEAD')).subject === 'remote sub change', 'pulled into the repository chosen in the dialog');
+
+		await git(base, 'init', '-q', '--bare', wtBare);
+		await repo.addRemote('wtff', wtBare);
+		await repo.run(['branch', 'wt-ff', 'HEAD']);
+		await repo.run(['push', '-q', 'wtff', 'wt-ff']);
+		await repo.run(['fetch', '-q', 'wtff']);
+		await repo.run(['branch', '--set-upstream-to', 'wtff/wt-ff', 'wt-ff']);
+		await repo.run(['worktree', 'add', '-q', trees[0], 'wt-ff']);
+		await repo.run(['worktree', 'add', '-q', '--force', trees[1], 'wt-ff']);
+		await repo.run(['worktree', 'add', '-q', '--force', trees[2], 'wt-ff']);
+		fs.writeFileSync(path.join(trees[2], 'incoming.txt'), 'local untracked\n');
+		const other = path.join(base, 'other');
+		await git(base, 'clone', '-q', '-b', 'wt-ff', wtBare, other);
+		fs.writeFileSync(path.join(other, 'incoming.txt'), 'incoming\n');
+		await git(other, 'add', 'incoming.txt');
+		await git(other, ...id, 'commit', '-q', '-m', 'incoming for every worktree');
+		await git(other, 'push', '-q', 'origin', 'wt-ff');
+		await repo.getRefs();
+		await vscode.commands.executeCommand('changeline.showLog');
+		const c = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+		await vscode.commands.executeCommand('changeline.logBranch.update', { logId: c.id, ref: 'wt-ff', refType: 'head' });
+		for (const dir of trees.slice(0, 2)) {
+			assert.equal(fs.readFileSync(path.join(dir, 'incoming.txt'), 'utf8'), 'incoming\n', `fast-forwarded in ${dir}`);
+			assert.equal((await git(dir, 'status', '--porcelain')).stdout.trim(), '', `${dir} has no local changes afterwards`);
+		}
+		assert.ok(warnings.some((w) => w.includes(path.basename(trees[2])) && /cannot be fast-forwarded/.test(w)), `the worktree that cannot be updated is reported: ${warnings.join(' | ')}`);
+	} finally {
+		restore();
+		api._test.setDialogResponder(undefined);
+		for (const dir of trees) {
+			await repo.run(['worktree', 'remove', '--force', dir]).catch(() => undefined);
+		}
+		await repo.run(['branch', '-D', 'wt-ff']).catch(() => undefined);
+		await repo.removeRemote('wtff').catch(() => undefined);
+		fs.rmSync(sub, { recursive: true, force: true });
+		await s.repos.scan();
+		fs.rmSync(base, { recursive: true, force: true });
+	}
+});
+
+test('worktrees: directory in the label, last location remembered, current worktree not locked or deleted, window setting', async () => {
+	const repo = mainRepo();
+	const view = api._test.worktreesView;
+	const os = await import('os');
+	const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-wtloc-'));
+	const dir = path.join(parent, 'wt-loc');
+	const cmds = vscode.commands as any;
+	const exec = cmds.executeCommand;
+	const opened: { dir: string; options: any }[] = [];
+	const warnings: string[] = [];
+	const restore = stubWindow({ info: () => undefined, warning: (m) => (warnings.push(m), undefined) });
+	try {
+		api._test.setDialogResponder((spec) => (spec.title === 'Create Worktree' ? { button: 'ok', values: { ref: repo.state.branch!, createBranch: true, branch: 'wt-loc', dir, copyIncludes: false, runScript: false } } : undefined));
+		await vscode.commands.executeCommand('changeline.worktree.new', { type: 'repo', repo });
+		assert.ok(fs.existsSync(dir), 'worktree created');
+		let spec: any;
+		api._test.setDialogResponder((sp) => ((spec = sp), undefined));
+		await vscode.commands.executeCommand('changeline.worktree.new', { type: 'repo', repo });
+		assert.equal(path.dirname(spec.fields.find((f: { id: string }) => f.id === 'dir').value), parent, 'the next worktree is suggested in the last used location');
+
+		const roots = await view.getChildren();
+		const level = roots.some((n) => n.type === 'repo') ? await view.getChildren(roots.find((n) => n.type === 'repo' && n.repo === repo)) : roots;
+		const linked = level.find((n) => n.type === 'worktree' && n.worktree.branch === 'wt-loc')!;
+		const main = level.find((n) => n.type === 'worktree' && n.main)!;
+		assert.equal(view.getTreeItem(linked).label, `wt-loc · wt-loc`, 'directory and branch in the label, so type-to-find finds both');
+		assert.match(String(view.getTreeItem(main).contextValue), /;current/);
+		await vscode.commands.executeCommand('changeline.worktree.lock', main, [main]);
+		await vscode.commands.executeCommand('changeline.worktree.remove', main, [main]);
+		assert.ok(!(await repo.listWorktrees())[0].locked, 'the worktree open in this window is not locked');
+		assert.equal(warnings.length, 2, warnings.join(' | '));
+
+		const pkg = vscode.extensions.getExtension(EXTENSION_ID)!.packageJSON;
+		const menu = pkg.contributes.menus['view/item/context'] as { command: string; when: string }[];
+		for (const id of ['changeline.worktree.lock', 'changeline.worktree.remove']) {
+			assert.match(menu.find((m) => m.command === id)!.when, /current/, `${id} hidden for the current worktree`);
+		}
+		assert.deepEqual(pkg.contributes.menus.commandPalette.filter((m: { command: string }) => m.command === 'changeline.worktree.new').map((m: { when: string }) => m.when), ['changeline.hasRepository'], 'New Worktree in the Command Palette');
+
+		cmds.executeCommand = async (id: string, ...rest: unknown[]) => (id === 'vscode.openFolder' ? void opened.push({ dir: (rest[0] as vscode.Uri).fsPath, options: rest[1] }) : exec.call(cmds, id, ...rest));
+		await vscode.workspace.getConfiguration('window').update('openFoldersInNewWindow', 'off', vscode.ConfigurationTarget.Global);
+		await vscode.commands.executeCommand('changeline.worktree.open', linked, [linked]);
+		await vscode.workspace.getConfiguration('window').update('openFoldersInNewWindow', 'on', vscode.ConfigurationTarget.Global);
+		await vscode.commands.executeCommand('changeline.worktree.open', linked, [linked]);
+		assert.deepEqual(opened.map((o) => [o.options.forceReuseWindow, o.options.forceNewWindow]), [[true, false], [false, true]], 'this window with "off", a new one otherwise');
+	} finally {
+		restore();
+		cmds.executeCommand = exec;
+		api._test.setDialogResponder(undefined);
+		await vscode.workspace.getConfiguration('window').update('openFoldersInNewWindow', undefined, vscode.ConfigurationTarget.Global);
+		await repo.run(['worktree', 'remove', '--force', dir]).catch(() => undefined);
+		await repo.run(['branch', '-D', 'wt-loc']).catch(() => undefined);
+		await repo.refresh();
+		fs.rmSync(parent, { recursive: true, force: true });
+	}
+});
+
 test('submodules: registered below the scan depth, on a branch or detached', async () => {
 	const s = api._test.services();
 	const git = s.git;
@@ -3190,7 +3333,7 @@ test('connection timeout, Pull dialog memory and the VCS operations popup', asyn
 		await repo.run(['push', '-q', 'pullremote', 'HEAD:refs/heads/pulled']);
 		await repo.run(['fetch', '-q', 'pullremote']);
 		await repo.refresh();
-		api._test.setDialogResponder((spec) => (spec.title.startsWith('Pull to') ? { button: 'ok', values: { remote: 'pullremote', branch: 'pulled', rebase: false, ffonly: true, noff: false, squash: false, nocommit: false, noverify: false } } : undefined));
+		api._test.setDialogResponder((spec) => (/^Pull (to|Changes)/.test(spec.title) ? { button: 'ok', values: { remote: 'pullremote', branch: 'pulled', rebase: false, ffonly: true, noff: false, squash: false, nocommit: false, noverify: false } } : undefined));
 		await vscode.commands.executeCommand('changeline.pull', repo);
 		let shown: any;
 		api._test.setDialogResponder((spec) => ((shown = spec), undefined));

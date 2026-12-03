@@ -2167,10 +2167,6 @@
 					"when": "false"
 				},
 				{
-					"command": "changeline.worktree.new",
-					"when": "false"
-				},
-				{
 					"command": "changeline.worktree.open",
 					"when": "false"
 				},
@@ -2317,6 +2313,10 @@
 				{
 					"command": "changeline.annotate.close",
 					"when": "changeline.annotateActive"
+				},
+				{
+					"command": "changeline.worktree.new",
+					"when": "changeline.hasRepository"
 				},
 				{
 					"command": "changeline.pr.submitReview",
@@ -2826,7 +2826,7 @@
 				},
 				{
 					"command": "changeline.worktree.lock",
-					"when": "view == changeline.worktrees && viewItem =~ /^changeline:worktree(;|$)/ && viewItem =~ /^(?!.*(locked|main))/",
+					"when": "view == changeline.worktrees && viewItem =~ /^changeline:worktree(;|$)/ && viewItem =~ /^(?!.*(locked|main|current))/",
 					"group": "2_lock@1"
 				},
 				{
@@ -2836,7 +2836,7 @@
 				},
 				{
 					"command": "changeline.worktree.remove",
-					"when": "view == changeline.worktrees && viewItem =~ /^changeline:worktree(;|$)/ && viewItem =~ /^(?!.*main)/",
+					"when": "view == changeline.worktrees && viewItem =~ /^changeline:worktree(;|$)/ && viewItem =~ /^(?!.*(main|current))/",
 					"group": "3_delete@1"
 				},
 				{

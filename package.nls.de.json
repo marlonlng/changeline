@@ -401,7 +401,7 @@
 	"view.revision": "Repository bei Revision",
 	"view.revision.contextualTitle": "Git",
 	"command.worktree.new": "Neuer Worktree...",
-	"command.worktree.open": "In neuem Fenster öffnen",
+	"command.worktree.open": "Worktree öffnen",
 	"command.worktree.lock": "Sperren",
 	"command.worktree.unlock": "Entsperren",
 	"command.worktree.remove": "Löschen",

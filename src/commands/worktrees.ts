@@ -9,7 +9,7 @@ import { config, isValidBranchName, shortHash } from '../util';
 import type { DialogValues } from '../shared/types';
 import { showDialog } from '../webviews/dialogPanel';
 import type { WorktreeNode, WorktreesView } from '../views/worktreesView';
-import { CommandContext, confirm, resolveRepo } from './common';
+import { CommandContext, confirm, openWorktree, resolveRepo } from './common';
 
 /** Patterns Create .worktreeinclude suggests: local configuration files and the editor settings of the project. */
 export const WORKTREE_INCLUDE_SUGGESTIONS = ['.env', '.env.local', '.env.*.local', '.vscode/settings.json', '.vscode/launch.json', '.vscode/tasks.json', '*.code-workspace'];
@@ -25,6 +25,8 @@ export async function newWorktree(repo: Repository, ref?: string, local = false,
 	const hasIncludeFile = fs.existsSync(includeFile);
 	const state = services().context.workspaceState;
 	const script = String(previous?.script ?? state.get<string>('changeline.worktrees.lastScript') ?? config('worktrees.setupScript', '')).trim();
+	const lastParent = state.get<string>('changeline.worktrees.lastParent');
+	const parent = lastParent && fs.existsSync(lastParent) ? lastParent : path.dirname(repo.root);
 	const result = await showDialog(
 		{
 			title: vscode.l10n.t('Create Worktree'),
@@ -32,7 +34,7 @@ export async function newWorktree(repo: Repository, ref?: string, local = false,
 				{ id: 'ref', type: 'combo', label: vscode.l10n.t('Branch, tag or revision:'), value: previous?.ref ?? ref, options: branches.map((b) => ({ value: b.type === 'tag' ? `refs/tags/${b.shortName}` : b.shortName, label: b.type === 'tag' ? `${b.shortName} (${vscode.l10n.t('tag')})` : b.shortName })), required: true, focus: !ref },
 				{ id: 'createBranch', type: 'checkbox', label: vscode.l10n.t('Create a new branch'), value: previous?.createBranch ?? !local },
 				{ id: 'branch', type: 'text', label: vscode.l10n.t('New branch name:'), visibleWhen: 'createBranch', value: previous?.branch ?? (ref && !local ? ref.replace(/^[^/]+\//, '') : undefined) },
-				{ id: 'dir', type: 'text', label: vscode.l10n.t('Directory:'), value: previous?.dir ?? path.join(path.dirname(repo.root), `${repo.name}-${(ref ?? 'worktree').replace(/[^\w.-]+/g, '-')}`), required: true, focus: !!ref },
+				{ id: 'dir', type: 'text', label: vscode.l10n.t('Directory:'), value: previous?.dir ?? path.join(parent, `${repo.name}-${(ref ?? 'worktree').replace(/[^\w.-]+/g, '-')}`), required: true, focus: !!ref },
 				{ id: 'setup', type: 'label', label: vscode.l10n.t('Copy local project setup') },
 				{ id: 'copyIncludes', type: 'checkbox', label: includes.length ? vscode.l10n.t('Copy files listed in .worktreeinclude ({0})', includes.length) : vscode.l10n.t('Copy files listed in .worktreeinclude (none found)'), value: previous?.copyIncludes ?? includes.length > 0 },
 				{ id: 'runScript', type: 'checkbox', label: vscode.l10n.t('Run setup script'), value: previous?.runScript ?? !!script },
@@ -70,7 +72,7 @@ export async function newWorktree(repo: Repository, ref?: string, local = false,
 		const anyway = vscode.l10n.t('Create Anyway');
 		const choice = await vscode.window.showWarningMessage(vscode.l10n.t('\'{0}\' is already checked out in the worktree {1}.', target, elsewhere.path), { modal: true }, open, anyway);
 		if (choice === open) {
-			await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(elsewhere.path), true);
+			await openWorktree(elsewhere.path);
 			return;
 		}
 		if (choice !== anyway) {
@@ -79,14 +81,15 @@ export async function newWorktree(repo: Repository, ref?: string, local = false,
 		force = true;
 	}
 	await repo.addWorktree(dir, target, newBranch, force);
+	await state.update('changeline.worktrees.lastParent', path.dirname(path.resolve(dir)));
 	const scriptPath = String(v.script ?? '').trim();
 	if (v.runScript === true && scriptPath) {
 		await state.update('changeline.worktrees.lastScript', scriptPath);
 	}
 	await setUpWorktree(repo, dir, v.copyIncludes !== false, v.runScript === true ? scriptPath : undefined);
-	const choice = await vscode.window.showInformationMessage(vscode.l10n.t('Created worktree in {0}.', dir), vscode.l10n.t('Open in New Window'), vscode.l10n.t('Add to Workspace'));
-	if (choice === vscode.l10n.t('Open in New Window')) {
-		await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(dir), true);
+	const choice = await vscode.window.showInformationMessage(vscode.l10n.t('Created worktree in {0}.', dir), vscode.l10n.t('Open Worktree'), vscode.l10n.t('Add to Workspace'));
+	if (choice === vscode.l10n.t('Open Worktree')) {
+		await openWorktree(dir);
 	} else if (choice === vscode.l10n.t('Add to Workspace')) {
 		vscode.workspace.updateWorkspaceFolders(vscode.workspace.workspaceFolders?.length ?? 0, 0, { uri: vscode.Uri.file(dir) });
 	}
@@ -183,14 +186,14 @@ export async function openWorktreeOf(repo: Repository, branch: string): Promise<
 		dir = pick?.dir;
 	}
 	if (dir) {
-		await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(dir), true);
+		await openWorktree(dir);
 	}
 }
 
 export async function manageWorktrees(repo: Repository): Promise<void> {
 	for (;;) {
 		const worktrees = await repo.listWorktrees();
-		const open = { iconPath: new vscode.ThemeIcon('empty-window'), tooltip: vscode.l10n.t('Open in New Window') };
+		const open = { iconPath: new vscode.ThemeIcon('empty-window'), tooltip: vscode.l10n.t('Open Worktree') };
 		const remove = { iconPath: new vscode.ThemeIcon('trash'), tooltip: vscode.l10n.t('Remove Worktree') };
 		const lock = { iconPath: new vscode.ThemeIcon('lock'), tooltip: vscode.l10n.t('Lock') };
 		const unlock = { iconPath: new vscode.ThemeIcon('unlock'), tooltip: vscode.l10n.t('Unlock') };
@@ -199,7 +202,7 @@ export async function manageWorktrees(repo: Repository): Promise<void> {
 			description: w.path,
 			detail: [i === 0 ? 'main worktree' : '', w.locked ? 'locked' : '', w.prunable ? 'prunable (directory missing)' : ''].filter(Boolean).join(' · ') || undefined,
 			dir: w.path,
-			buttons: i === 0 ? [open] : [open, w.locked ? unlock : lock, remove],
+			buttons: i === 0 || isOpenWorktree(w.path) ? [open] : [open, w.locked ? unlock : lock, remove],
 		}));
 		items.push({ label: vscode.l10n.t('$(add) New Worktree...'), add: true });
 		if (worktrees.some((w) => w.prunable)) {
@@ -238,7 +241,7 @@ export async function manageWorktrees(repo: Repository): Promise<void> {
 			continue;
 		}
 		if (action.type === 'open' && action.dir) {
-			await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(action.dir), true);
+			await openWorktree(action.dir);
 			return;
 		}
 		if (action.type === 'remove' && action.dir) {
@@ -258,6 +261,11 @@ export async function manageWorktrees(repo: Repository): Promise<void> {
 			}
 		}
 	}
+}
+
+/** Whether the worktree is open in this window: a registered repository has it as its root. */
+export function isOpenWorktree(dir: string): boolean {
+	return services().repos.repositories.some((r) => path.normalize(r.root) === path.normalize(dir));
 }
 
 /** Removes worktrees after asking, with Force Remove for worktrees that have local changes. */
@@ -298,19 +306,28 @@ export function registerWorktreeCommands(ctx: CommandContext, view?: WorktreesVi
 	ctx.register('changeline.worktree.open', async (node?: WorktreeNode, nodes?: WorktreeNode[]) => {
 		const w = view?.selected(node, nodes)[0];
 		if (w) {
-			await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(w.worktree.path), true);
+			await openWorktree(w.worktree.path);
 		}
 	});
 	for (const lock of [true, false]) {
 		ctx.register(lock ? 'changeline.worktree.lock' : 'changeline.worktree.unlock', async (node?: WorktreeNode, nodes?: WorktreeNode[]) => {
-			for (const w of view?.selected(node, nodes) ?? []) {
+			const selected = view?.selected(node, nodes) ?? [];
+			const list = lock ? selected.filter((w) => !w.main && !isOpenWorktree(w.worktree.path)) : selected;
+			if (lock && selected.length && !list.length) {
+				void vscode.window.showWarningMessage(vscode.l10n.t('The main worktree and the worktree open in this window cannot be locked.'));
+			}
+			for (const w of list) {
 				await w.repo.lockWorktree(w.worktree.path, lock);
 			}
 			after();
 		});
 	}
 	ctx.register('changeline.worktree.remove', async (node?: WorktreeNode, nodes?: WorktreeNode[]) => {
-		const list = (view?.selected(node, nodes) ?? []).filter((w) => !w.main);
+		const selected = view?.selected(node, nodes) ?? [];
+		const list = selected.filter((w) => !w.main && !isOpenWorktree(w.worktree.path));
+		if (selected.length && !list.length) {
+			void vscode.window.showWarningMessage(vscode.l10n.t('The main worktree and the worktree open in this window cannot be deleted.'));
+		}
 		const byRepo = new Map<Repository, string[]>();
 		for (const w of list) {
 			byRepo.set(w.repo, [...(byRepo.get(w.repo) ?? []), w.worktree.path]);

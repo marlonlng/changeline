@@ -11,7 +11,7 @@ import { showDialog } from '../webviews/dialogPanel';
 import { favoriteBranches, LogController, toggleFavoriteBranch } from '../views/logController';
 import { groupByPrefix } from '../shared/branchTree';
 import { newWorktree, openWorktreeOf } from './worktrees';
-import { CommandContext, confirm, handleOutcome, resolveRepo, withSmartStash } from './common';
+import { CommandContext, confirm, handleOutcome, openWorktree, resolveRepo, withSmartStash } from './common';
 
 interface BranchItem extends vscode.QuickPickItem {
 	action?: string;
@@ -215,7 +215,7 @@ export async function showBranchesPopup(arg?: unknown, singleRepository = false)
 		}
 		if (item.worktree) {
 			qp.hide();
-			await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(item.worktree), true);
+			await openWorktree(item.worktree);
 			return;
 		}
 		if (item.action === 'switchRepo') {
@@ -466,7 +466,7 @@ export async function checkoutRef(repo: Repository, ref: string, opts: { detach?
 			const open = vscode.l10n.t('Open Existing Worktree');
 			const choice = await vscode.window.showWarningMessage(vscode.l10n.t('{0} is already checked out in the worktree {1}.', ref, worktree[1]), { modal: true }, open, anyway);
 			if (choice === open) {
-				await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(worktree[1]), { forceNewWindow: true });
+				await openWorktree(worktree[1]);
 			} else if (choice === anyway) {
 				await repo.checkout(ref, { ...opts, ignoreOtherWorktrees: true });
 				return true;
@@ -820,22 +820,37 @@ async function updateBranch(repo: Repository, ref: RefInfo): Promise<void> {
 	}
 	const [remote, ...rest] = ref.upstream!.split('/');
 	const remoteBranch = rest.join('/');
-	const elsewhere = (await repo.listWorktrees().catch(() => [])).find((w) => w.branch === ref.shortName);
-	if (elsewhere) {
-		const updated = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Updating {0}...', ref.shortName) }, async () => {
+	const elsewhere = (await repo.listWorktrees().catch(() => [])).filter((w) => w.branch === ref.shortName && path.normalize(repo.root) !== w.path);
+	if (elsewhere.length) {
+		const failed: string[] = [];
+		const updated: string[] = [];
+		await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Updating {0}...', ref.shortName) }, async () => {
 			await repo.fetch(remote);
-			return services().git.exec(elsewhere.path, ['merge', '--ff-only', ref.upstream!], { log: true }).then(
-				() => true,
-				() => false,
-			);
+			const before = await repo.revParse(`refs/heads/${ref.shortName}`);
+			const after = await repo.revParse(ref.upstream!);
+			const git = services().git;
+			for (const w of elsewhere) {
+				const head = (await git.exec(w.path, ['rev-parse', 'HEAD']).catch(() => undefined))?.stdout.trim();
+				const ok = head && before && after && head === after && before !== after
+					? await git.exec(w.path, ['read-tree', '-m', '-u', before, after], { log: true }).then(() => true, () => false)
+					: await git.exec(w.path, ['merge', '--ff-only', ref.upstream!], { log: true }).then(() => true, () => false);
+				(ok ? updated : failed).push(w.path);
+			}
 		});
 		await repo.refresh();
-		if (updated) {
-			void vscode.window.showInformationMessage(vscode.l10n.t('Updated {0} in the worktree {1}', ref.shortName, elsewhere.path));
-		} else {
+		if (updated.length) {
+			void vscode.window.showInformationMessage(updated.length === 1 ? vscode.l10n.t('Updated {0} in the worktree {1}', ref.shortName, updated[0]) : vscode.l10n.t('Updated {0} in {1} worktrees', ref.shortName, updated.length));
+		}
+		if (failed.length) {
 			const open = vscode.l10n.t('Open Worktree');
-			if ((await vscode.window.showWarningMessage(vscode.l10n.t('\'{0}\' is checked out in the worktree {1} and cannot be fast-forwarded there. Open the worktree and update it.', ref.shortName, elsewhere.path), open)) === open) {
-				await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(elsewhere.path), true);
+			const message = failed.length === 1
+				? vscode.l10n.t('\'{0}\' is checked out in the worktree {1} and cannot be fast-forwarded there. Open the worktree and update it.', ref.shortName, failed[0])
+				: vscode.l10n.t('\'{0}\' cannot be fast-forwarded in the worktrees {1}. Open them and update the branch there.', ref.shortName, failed.join(', '));
+			if ((await vscode.window.showWarningMessage(message, open)) === open) {
+				const dir = failed.length === 1 ? failed[0] : (await vscode.window.showQuickPick(failed.map((d) => ({ label: `$(folder) ${path.basename(d)}`, description: d, dir: d })), { title: vscode.l10n.t('Choose Worktree to Open') }))?.dir;
+				if (dir) {
+					await openWorktree(dir);
+				}
 			}
 		}
 		return;

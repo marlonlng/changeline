@@ -85,10 +85,11 @@ export class WorktreesView implements vscode.TreeDataProvider<WorktreeNode>, vsc
 		}
 		const w = node.worktree;
 		const current = path.normalize(node.repo.root) === w.path;
-		const label = w.branch ?? (w.head ? vscode.l10n.t('detached at {0}', shortHash(w.head)) : vscode.l10n.t('bare'));
+		const branch = w.branch ?? (w.head ? vscode.l10n.t('detached at {0}', shortHash(w.head)) : vscode.l10n.t('bare'));
+		const label = `${path.basename(w.path)} · ${branch}`;
 		const item = new vscode.TreeItem(node.main ? { label, highlights: [[0, label.length]] } : label, vscode.TreeItemCollapsibleState.None);
 		item.id = `worktree:${w.path}`;
-		item.description = [node.pr?.title ?? '', path.basename(w.path), w.locked ? vscode.l10n.t('locked') : '', w.prunable ? vscode.l10n.t('prunable') : ''].filter(Boolean).join(' · ');
+		item.description = [node.pr?.title ?? '', w.locked ? vscode.l10n.t('locked') : '', w.prunable ? vscode.l10n.t('prunable') : ''].filter(Boolean).join(' · ');
 		item.tooltip = [
 			w.path,
 			node.main ? vscode.l10n.t('Main worktree') : vscode.l10n.t('Linked worktree'),
