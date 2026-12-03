@@ -1080,6 +1080,37 @@ test('log: highlight not cherry-picked commits of a filtered branch', async () =
 	await closeAll();
 });
 
+test('compare panel: Show Diff and Ctrl+D for the selected file, Swap Branches for Show Diff with Working Tree', async () => {
+	const r = repo();
+	await closeAll();
+	await commitFile('cmp-main.txt', 'main only\n', 'compare main only');
+	await vscode.commands.executeCommand('changeline.showLog');
+	const lc = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+	await lc.ready;
+	try {
+		await vscode.commands.executeCommand('changeline.logBranch.diffWorking', { logId: lc.id, ref: 'feature', refType: 'head' });
+		const v = await webview('Diff between feature and working tree');
+		const row = `[...document.querySelectorAll('.files-only .jg-row')].find((e) => e.querySelector('.name')?.textContent === 'cmp-main.txt')`;
+		await v.waitFor(`!!${row}?.querySelector('.name.st-A')`, 'a file of the working tree that feature does not have is added');
+		await v.click('button[title="Swap Branches"]');
+		await waitFor(() => vscode.window.tabGroups.all.some((g) => g.tabs.some((x) => x.label === 'Compare Working Tree with feature')), 'the panel title follows the swap');
+		await v.waitFor(`!!${row}?.querySelector('.name.st-D') && document.querySelector('.files-head').textContent.startsWith('Working Tree')`, 'swapped: the working tree on the left, the file is deleted towards feature');
+		assert.equal(await v.eval<boolean>(`document.querySelector('button[title="Show Diff (Ctrl+D)"]').disabled`), true, 'Show Diff needs a selected file');
+		await v.eval(`${row}.click()`);
+		await v.waitFor(`!document.querySelector('button[title="Show Diff (Ctrl+D)"]').disabled`, 'Show Diff enabled');
+		await v.click('button[title="Show Diff (Ctrl+D)"]');
+		await waitFor(() => vscode.window.tabGroups.all.some((g) => g.tabs.some((t) => t.label === 'Diff: cmp-main.txt')), 'diff of the selected file from the toolbar');
+		const d = await webview('Diff: cmp-main.txt');
+		await d.waitFor(`document.querySelector('.titles .title.l')?.textContent.includes('Working Tree')`, 'the working tree on the left of the swapped diff', 10000, `document.querySelector('.titles')?.textContent`);
+		await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+		await waitFor(() => !vscode.window.tabGroups.all.some((g) => g.tabs.some((t) => t.label === 'Diff: cmp-main.txt')), 'diff closed');
+		await v.key('d', process.platform === 'darwin' ? { meta: true } : { ctrl: true });
+		await waitFor(() => vscode.window.tabGroups.all.some((g) => g.tabs.some((t) => t.label === 'Diff: cmp-main.txt')), 'Ctrl/Cmd+D opens the diff too');
+	} finally {
+		await closeAll();
+	}
+});
+
 test('dialogs: New Branch validates the name and creates the branch without checkout', async () => {
 	void vscode.commands.executeCommand('changeline.newBranch', repo());
 	const d = await webview(/^Create New Branch from /);

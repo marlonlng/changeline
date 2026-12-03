@@ -1,7 +1,7 @@
 import '../common/base.css';
 import './style.css';
 import { render } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CommitInfo, FileChange } from '../../src/shared/types';
 import { FileTree, Icon, IconButton, useSplitter } from '../common/components';
 import { formatDate } from '../common/format';
@@ -39,6 +39,32 @@ function App() {
 		setCommitFiles(await call<FileChange[]>('commitFiles', { hash }));
 	};
 
+	/** Show Diff (Ctrl+D) for the selected files: of the selected commit on the Commits tab, else between the two sides. */
+	const showDiff = () => {
+		if (!data || !selFiles.length) {
+			return;
+		}
+		if (tab === 'commits') {
+			if (commit) {
+				void call('openCommitDiff', { hash: commit, path: selFiles[0], files: commitFiles });
+			}
+			return;
+		}
+		void call('openDiff', { path: selFiles[0], files: data.files });
+	};
+	const showDiffRef = useRef(showDiff);
+	showDiffRef.current = showDiff;
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => {
+			if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'd') {
+				e.preventDefault();
+				showDiffRef.current();
+			}
+		};
+		window.addEventListener('keydown', onKey);
+		return () => window.removeEventListener('keydown', onKey);
+	}, []);
+
 	if (!data) {
 		return <div class="jg-empty">{t('Loading…')}</div>;
 	}
@@ -48,6 +74,7 @@ function App() {
 				<span class="title">{data.title}</span>
 				{data.swappable && <IconButton icon="arrow-swap" title={t('Swap Branches')} onClick={async () => setData(await call<Data>('swap'))} />}
 				<IconButton icon="refresh" title={t('Refresh')} onClick={async () => setData(await call<Data>('refresh'))} />
+				<IconButton icon="diff" title={t('Show Diff (Ctrl+D)')} disabled={!selFiles.length || (tab === 'commits' && !commit)} onClick={showDiff} />
 				<span class="spacer" />
 				{data.sections.length > 0 && (
 					<div class="tabs">

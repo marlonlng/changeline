@@ -378,7 +378,7 @@ export async function runBranchAction(repo: Repository, ref: RefInfo, id: string
 		case 'compare':
 			return ComparePanel.show({ repo, title: vscode.l10n.t('Compare {0} with {1}', current, ref.shortName), left: 'HEAD', right: name, leftLabel: current, rightLabel: ref.shortName, swappable: true, withCommits: true });
 		case 'diffWorking':
-			return ComparePanel.show({ repo, title: vscode.l10n.t('Diff between {0} and working tree', ref.shortName), left: name, right: undefined, leftLabel: ref.shortName, rightLabel: vscode.l10n.t('Working Tree') });
+			return ComparePanel.show({ repo, title: vscode.l10n.t('Diff between {0} and working tree', ref.shortName), left: name, right: undefined, leftLabel: ref.shortName, rightLabel: vscode.l10n.t('Working Tree'), swappable: true });
 		case 'rebaseOnto': {
 			const outcome = await withSmartStash(repo, vscode.l10n.t('Rebase'), () => repo.rebase(name));
 			await handleOutcome(repo, outcome, vscode.l10n.t('Rebased {0} onto {1}', current, ref.shortName));
