@@ -1632,5 +1632,12 @@
 	"File name": "Dateiname",
 	"Enter a file name": "Geben Sie einen Dateinamen ein",
 	"The name must not contain a path": "Der Name darf keinen Pfad enthalten",
-	"{0} already exists.": "{0} existiert bereits."
+	"{0} already exists.": "{0} existiert bereits.",
+	"Upload File and Comment": "Datei hochladen und kommentieren",
+	"Restored branch {0}.": "Branch {0} wiederhergestellt.",
+	"Base repository:": "Basis-Repository:",
+	"View Merge Request": "Merge Request anzeigen",
+	"View Pull Request": "Pull Request anzeigen",
+	"Push the head commit of the request back to the deleted branch {0}": "Den Head-Commit des Requests wieder in den gelöschten Branch {0} pushen",
+	"Restore Branch": "Branch wiederherstellen"
 }

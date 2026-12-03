@@ -1,3 +1,4 @@
+import * as path from 'path';
 import * as vscode from 'vscode';
 import type { Repository } from '../git/repository';
 import type { HostingProvider, LineCommentParams, PrDetails, PrTimelineItem } from '../hosting/types';
@@ -9,6 +10,10 @@ export interface PrEditorReview {
 	provider: HostingProvider;
 	pending: () => LineCommentParams[];
 	addPending: (c: LineCommentParams) => Promise<void>;
+	/** Changes the text of the pending comment at `index` of the pending review. */
+	editPending?: (index: number, body: string) => Promise<void>;
+	/** Takes the pending comment at `index` out of the pending review. */
+	removePending?: (index: number) => Promise<void>;
 	reload: () => Promise<void>;
 	/** Login of the signed in user: own comments can be edited and deleted. */
 	me?: string;
@@ -26,6 +31,13 @@ function emojiIcon(emoji: string): vscode.Uri {
 export interface PrEditorComment extends vscode.Comment {
 	item?: PrTimelineItem;
 	thread?: vscode.CommentThread;
+	/** Index in the pending review of a comment that is not submitted yet. */
+	pendingIndex?: number;
+}
+
+/** Whether two comments of the editor stand for the same review comment (a posted one or a pending one). */
+function sameComment(a: PrEditorComment, b: PrEditorComment): boolean {
+	return b.item ? a.item?.id === b.item.id : b.pendingIndex !== undefined && a.pendingIndex === b.pendingIndex;
 }
 
 /**
@@ -59,6 +71,7 @@ export class PrEditorComments implements vscode.Disposable {
 
 	show(review: PrEditorReview): void {
 		this.review = review;
+		void vscode.commands.executeCommand('setContext', 'changeline.prCanUpload', !!review.provider.uploadFile);
 		const controller = this.ensureController();
 		this.clearThreads();
 		if (this.commentFilter === 'none') {
@@ -93,18 +106,44 @@ export class PrEditorComments implements vscode.Disposable {
 			this.ids.set(thread, id);
 			this.threads.push(thread);
 		}
-		for (const c of review.pending()) {
-			const thread = controller.createCommentThread(this.uri(c.path), this.lineRange(c.line), [this.comment(vscode.l10n.t('Pending'), c.body)]);
+		review.pending().forEach((c, i) => {
+			const thread = controller.createCommentThread(this.uri(c.path), this.lineRange(c.line), []);
+			const comment: PrEditorComment = {
+				...this.comment(review.me ?? vscode.l10n.t('Pending'), c.body),
+				label: vscode.l10n.t('Pending'),
+				pendingIndex: i,
+				thread,
+				contextValue: review.editPending && review.removePending ? 'changeline-own;changeline-pending' : 'changeline-pending',
+			};
+			thread.comments = [comment];
 			thread.canReply = false;
 			thread.contextValue = 'changeline-pending';
 			thread.label = vscode.l10n.t('Pending review comment');
 			this.threads.push(thread);
-		}
+		});
 	}
 
 	hide(): void {
 		this.review = undefined;
+		void vscode.commands.executeCommand('setContext', 'changeline.prCanUpload', false);
 		this.clearThreads();
+	}
+
+	/**
+	 * GitLab's Upload File in a comment box of the editor: uploads a picked file and posts the typed text with the
+	 * Markdown link of the file, as a reply or a new single comment.
+	 */
+	async uploadAndComment(reply: vscode.CommentReply): Promise<void> {
+		const r = this.review;
+		if (!r?.provider.uploadFile) {
+			return;
+		}
+		const picked = await vscode.window.showOpenDialog({ canSelectMany: false, title: vscode.l10n.t('Upload File and Comment') });
+		if (!picked?.[0]) {
+			return;
+		}
+		const markdown = await r.provider.uploadFile(path.basename(picked[0].fsPath), await vscode.workspace.fs.readFile(picked[0]));
+		await this.submit({ thread: reply.thread, text: [reply.text.trim(), markdown].filter(Boolean).join('\n') }, 'single');
 	}
 
 	/** Posts the text of a reply box: a reply to an existing thread, or a new single comment or review comment. */
@@ -132,21 +171,25 @@ export class PrEditorComments implements vscode.Disposable {
 	startEdit(comment: PrEditorComment): void {
 		const thread = comment.thread;
 		if (thread) {
-			thread.comments = thread.comments.map((c) => ((c as PrEditorComment).item?.id === comment.item?.id ? { ...c, mode: vscode.CommentMode.Editing } : c));
+			thread.comments = thread.comments.map((c) => (sameComment(c as PrEditorComment, comment) ? { ...c, mode: vscode.CommentMode.Editing } : c));
 		}
 	}
 
 	cancelEdit(comment: PrEditorComment): void {
 		const thread = comment.thread;
 		if (thread) {
-			thread.comments = thread.comments.map((c) => ((c as PrEditorComment).item?.id === comment.item?.id ? { ...c, body: new vscode.MarkdownString(comment.item?.body ?? ''), mode: vscode.CommentMode.Preview } : c));
+			const original = comment.pendingIndex !== undefined ? this.review?.pending()[comment.pendingIndex]?.body : comment.item?.body;
+			thread.comments = thread.comments.map((c) => (sameComment(c as PrEditorComment, comment) ? { ...c, body: new vscode.MarkdownString(original ?? ''), mode: vscode.CommentMode.Preview } : c));
 		}
 	}
 
 	async saveEdit(comment: PrEditorComment): Promise<void> {
 		const r = this.review;
 		const text = typeof comment.body === 'string' ? comment.body : comment.body.value;
-		if (r && comment.item && text.trim()) {
+		if (r && comment.pendingIndex !== undefined && r.editPending && text.trim()) {
+			await r.editPending(comment.pendingIndex, text);
+			await r.reload();
+		} else if (r && comment.item && text.trim()) {
 			await r.provider.editComment(r.n, comment.item, text);
 			await r.reload();
 		}
@@ -154,8 +197,13 @@ export class PrEditorComments implements vscode.Disposable {
 
 	async delete(comment: PrEditorComment): Promise<void> {
 		const r = this.review;
-		if (r && comment.item && (await vscode.window.showWarningMessage(vscode.l10n.t('Delete this comment?'), { modal: true }, vscode.l10n.t('Delete'))) === vscode.l10n.t('Delete')) {
-			await r.provider.deleteComment(r.n, comment.item);
+		const pending = comment.pendingIndex !== undefined && !!r?.removePending;
+		if (r && (comment.item || pending) && (await vscode.window.showWarningMessage(vscode.l10n.t('Delete this comment?'), { modal: true }, vscode.l10n.t('Delete'))) === vscode.l10n.t('Delete')) {
+			if (pending) {
+				await r.removePending!(comment.pendingIndex!);
+			} else {
+				await r.provider.deleteComment(r.n, comment.item!);
+			}
 			await r.reload();
 		}
 	}

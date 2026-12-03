@@ -46,10 +46,11 @@ import type { PrEditorComment } from './views/prEditorComments';
 import { WorktreesView } from './views/worktreesView';
 import { ShelfView } from './views/shelfView';
 import { StashView } from './views/stashView';
+import { requestOffer } from './webviews/pushPanel';
 
 export interface ChangelineApi {
 	readonly repositories: () => { root: string; branch?: string }[];
-	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView; revisionTree: RevisionTreeView; worktreesView: WorktreesView; statusBar: StatusBar; stagedMarkers: StagedMarkers; codeAuthor: CodeAuthorLens; decorations: StatusDecorationProvider; changelistContext: ChangelistContext; handleToolUri: typeof handleToolUri; openDiff: typeof openDiff };
+	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView; revisionTree: RevisionTreeView; worktreesView: WorktreesView; statusBar: StatusBar; stagedMarkers: StagedMarkers; codeAuthor: CodeAuthorLens; decorations: StatusDecorationProvider; changelistContext: ChangelistContext; handleToolUri: typeof handleToolUri; openDiff: typeof openDiff; requestOffer: typeof requestOffer };
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<ChangelineApi | undefined> {
@@ -269,14 +270,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 		vscode.languages.registerCompletionItemProvider(
 			{ scheme: 'comment' },
 			{
-				provideCompletionItems: async (doc, pos) => {
-					const word = /@([\w.-]*)$/.exec(doc.lineAt(pos.line).text.slice(0, pos.character));
-					if (!word || !pullRequests.editorComments.active) {
-						return undefined;
-					}
-					const range = new vscode.Range(pos.line, pos.character - word[1].length, pos.line, pos.character);
-					return (await pullRequests.mentionCandidates()).map((u) => Object.assign(new vscode.CompletionItem(u, vscode.CompletionItemKind.User), { range }));
-				},
+				provideCompletionItems: (doc, pos) => pullRequests.mentionCompletions(doc.lineAt(pos.line).text.slice(0, pos.character), pos.line),
 			},
 			'@',
 		),
@@ -316,6 +310,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	ctx.register('changeline.pr.cancelEditComment', (comment: PrEditorComment) => pullRequests.editorComments.cancelEdit(comment));
 	ctx.register('changeline.pr.deleteComment', (comment: PrEditorComment) => pullRequests.editorComments.delete(comment));
 	ctx.register('changeline.pr.unresolveThread', (thread: vscode.CommentThread) => pullRequests.editorComments.resolve(thread, false));
+	ctx.register('changeline.pr.uploadAndComment', (reply: vscode.CommentReply) => pullRequests.editorComments.uploadAndComment(reply));
 	ctx.register('changeline.github.newWorkflow', async (uri?: vscode.Uri) => {
 		const { newGitHubYamlFile } = await import('./hosting/githubFiles');
 		await newGitHubYamlFile('workflow', uri instanceof vscode.Uri ? uri : undefined);
@@ -368,7 +363,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 
 	return {
 		repositories: () => services().repos.repositories.map((r) => ({ root: r.root, branch: r.state.branch })),
-		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView, revisionTree, worktreesView, statusBar, stagedMarkers, codeAuthor, decorations, changelistContext, handleToolUri, openDiff },
+		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView, revisionTree, worktreesView, statusBar, stagedMarkers, codeAuthor, decorations, changelistContext, handleToolUri, openDiff, requestOffer },
 	};
 }
 

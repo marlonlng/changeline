@@ -8,6 +8,7 @@ import { formatDate } from '../common/format';
 import { linkMentions } from '../common/diffRender';
 import { call, on } from '../common/rpc';
 import { plural, t, tx } from '../common/l10n';
+import { filterMentions, mergeMentions, MentionUser } from '../../src/shared/mentions';
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
 
@@ -75,6 +76,9 @@ interface Details extends PullRequest {
 	pending: number;
 	checks?: { state: string; total?: number; pipeline?: string };
 	commentsHidden?: boolean;
+	canMerge?: boolean;
+	canUpdate?: boolean;
+	headBranchExists?: boolean;
 }
 
 interface Init {
@@ -154,17 +158,24 @@ function App() {
 	const [deleteWorktree, setDeleteWorktree] = useState(false);
 	const [listMenu, setListMenu] = useState<{ x: number; y: number; kind: 'filter' | 'sort' | 'item'; pr?: PullRequest } | null>(null);
 	const [reactMenu, setReactMenu] = useState<{ x: number; y: number; id: string } | null>(null);
-	const [users, setUsers] = useState<string[] | undefined>(undefined);
+	const [users, setUsers] = useState<MentionUser[] | undefined>(undefined);
+	const searchedMentions = useRef(new Set<string>());
 	const [mention, setMention] = useState<{ start: number; word: string } | null>(null);
 	const onComposerInput = (e: Event) => {
 		const ta = e.target as HTMLTextAreaElement;
 		setComment(ta.value);
 		const before = ta.value.slice(0, ta.selectionStart);
-		const m = /(^|\s)@([\w.-]*)$/.exec(before);
+		const m = /(^|\s)@([\w./-]*)$/.exec(before);
 		if (m) {
-			setMention({ start: before.length - m[2].length, word: m[2].toLowerCase() });
+			const word = m[2].toLowerCase();
+			setMention({ start: before.length - m[2].length, word });
 			if (!users) {
-				call<string[]>('mentionCandidates').then(setUsers, () => setUsers([]));
+				call<MentionUser[]>('mentionCandidates', { number: selectedRef.current }).then((list) => setUsers((prev) => mergeMentions(prev ?? [], list)), () => setUsers((prev) => prev ?? []));
+			}
+			const key = `${selectedRef.current}:${word}`;
+			if (word.length >= 3 && !searchedMentions.current.has(key)) {
+				searchedMentions.current.add(key);
+				void call<MentionUser[]>('mentionCandidates', { number: selectedRef.current, term: word }).then((list) => setUsers((prev) => mergeMentions(prev ?? [], list)), () => undefined);
 			}
 		} else {
 			setMention(null);
@@ -555,7 +566,7 @@ function App() {
 									<button class="jg-btn" onClick={() => call('open', { url: details.url })}>
 										<Icon name="link-external" /> {t('Open in Browser')}
 									</button>
-									{details.state === 'open' && (
+									{details.state === 'open' && details.canMerge !== false && (
 										<span class="jg-split-btn">
 											<button class="jg-btn primary" disabled={busy || details.draft} title={details.mergeable === false ? t('Not mergeable (conflicts?)') : undefined} onClick={() => act('merge', { number: details.number, method: 'merge' })}>
 												<Icon name="git-merge" /> {t('Merge')}
@@ -587,7 +598,7 @@ function App() {
 											<Icon name="refresh" /> {t('Re-request Review')}
 										</button>
 									)}
-									{details.state === 'open' ? (
+									{details.canUpdate === false && me !== details.author.login ? null : details.state === 'open' ? (
 										<button class="jg-btn" disabled={busy} onClick={() => act('setState', { number: details.number, state: 'closed' })}>
 											{t('Close')}
 										</button>
@@ -596,9 +607,14 @@ function App() {
 											{t('Reopen')}
 										</button>
 									) : null}
-									{details.state === 'merged' && !details.headRepoUrl && (
+									{details.state === 'merged' && !details.headRepoUrl && details.headBranchExists !== false && (
 										<button class="jg-btn" disabled={busy} title={t('Delete the source branch {0} on the remote and locally', details.headRef)} onClick={() => act('deleteBranch', { number: details.number })}>
 											<Icon name="trash" /> {t('Delete Branch')}
+										</button>
+									)}
+									{details.state !== 'open' && !details.headRepoUrl && details.headBranchExists === false && (
+										<button class="jg-btn restore-branch" disabled={busy} title={t('Push the head commit of the request back to the deleted branch {0}', details.headRef)} onClick={() => act('restoreBranch', { number: details.number })}>
+											<Icon name="history" /> {t('Restore Branch')}
 										</button>
 									)}
 									<IconButton icon="refresh" title={t('Refresh')} onClick={() => loadDetails(details.number)} />
@@ -796,16 +812,14 @@ function App() {
 													}
 												}}
 											/>
-											{mention && users && users.some((u) => u.toLowerCase().startsWith(mention.word)) && (
+											{mention && users && filterMentions(users, mention.word).length > 0 && (
 												<div class="mentions">
-													{users
-														.filter((u) => u.toLowerCase().startsWith(mention.word))
-														.slice(0, 8)
-														.map((u) => (
-															<div class="jg-row" onMouseDown={(e) => (e.preventDefault(), insertMention(u))}>
-																<Icon name="account" /> {u}
-															</div>
-														))}
+													{filterMentions(users, mention.word).map((u) => (
+														<div class="jg-row" title={u.name ? `${u.login} (${u.name})` : u.login} onMouseDown={(e) => (e.preventDefault(), insertMention(u.login))}>
+															<Icon name="account" /> {u.login}
+															{u.name && <span class="mention-name">{u.name}</span>}
+														</div>
+													))}
 												</div>
 											)}
 											{reviewWorktree && (

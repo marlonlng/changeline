@@ -243,6 +243,7 @@
 	"command.pr.deleteComment": "Delete Comment",
 	"command.pr.unresolveThread": "Unresolve",
 	"command.pr.submitReview": "Submit Review...",
+	"command.pr.uploadAndComment": "Upload File and Comment...",
 	"command.branches.copyName": "Copy Branch Name",
 	"command.stagedMarkers.unstage": "Unstage Change",
 	"command.stagedMarkers.showDiff": "Show Staged Diff",

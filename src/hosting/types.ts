@@ -87,6 +87,12 @@ export interface PrDetails extends PullRequest {
 	files: PrFile[];
 	checks?: { state: 'success' | 'failure' | 'pending' | 'none'; total?: number; pipeline?: string };
 	commentsHidden?: boolean;
+	/** Whether the signed in user may merge the request (GitHub push access, GitLab `user.can_merge`); undefined when unknown. */
+	canMerge?: boolean;
+	/** Whether the signed in user may close or reopen the request (GitHub `viewerCanUpdate`); undefined when unknown. */
+	canUpdate?: boolean;
+	/** Whether the head branch still exists on the remote, for Restore Branch of merged and closed requests. */
+	headBranchExists?: boolean;
 }
 
 export interface CreatePrParams {
@@ -168,6 +174,15 @@ export interface HostingProvider {
 	setViewed(n: number, path: string, viewed: boolean): Promise<boolean>;
 	/** User names that can be reviewers or assignees, or the labels of the project. */
 	candidates(kind: 'users' | 'labels'): Promise<string[]>;
+	/**
+	 * Users (and GitLab groups) for @-mentions with their full names: the participants of request `n` first, then the
+	 * users of the project; `term` searches on the server.
+	 */
+	mentionCandidates(n?: number, term?: string): Promise<PrUser[]>;
+	/** Whether a branch exists in the repository of the provider. */
+	branchExists(branch: string): Promise<boolean>;
+	/** The open request whose head is `branch` (of the fork of `headOwner` on GitHub), if there is one. */
+	findOpen(branch: string, headOwner?: string): Promise<PullRequest | undefined>;
 	/** Ref name that contains the head of the request on the base remote. */
 	headRefSpec(n: number): string;
 }

@@ -1558,6 +1558,12 @@
 				"icon": "$(comment-discussion)"
 			},
 			{
+				"command": "changeline.pr.uploadAndComment",
+				"title": "%command.pr.uploadAndComment%",
+				"category": "Changeline",
+				"icon": "$(cloud-upload)"
+			},
+			{
 				"command": "changeline.branches.copyName",
 				"title": "%command.branches.copyName%",
 				"category": "Changeline",
@@ -2200,6 +2206,10 @@
 				},
 				{
 					"command": "changeline.pr.unresolveThread",
+					"when": "false"
+				},
+				{
+					"command": "changeline.pr.uploadAndComment",
 					"when": "false"
 				},
 				{
@@ -3480,6 +3490,11 @@
 					"command": "changeline.pr.addComment",
 					"when": "commentController == changeline.pr",
 					"group": "inline@2"
+				},
+				{
+					"command": "changeline.pr.uploadAndComment",
+					"when": "commentController == changeline.pr && changeline.prCanUpload",
+					"group": "inline@3"
 				}
 			],
 			"comments/comment/title": [

@@ -3624,6 +3624,236 @@ async function hostingServer(root: string, api: (method: string, url: URL, body:
 	return { port: (server.address() as { port: number }).port, close: () => server.close() };
 }
 
+test('merge requests: base repository choice, offer after a push, delete and restore the head branch, Open in Worktree (GitLab API mock + git server)', async () => {
+	const cp = await import('child_process');
+	const os = await import('os');
+	const s = api._test.services();
+	const repo = mainRepo();
+	const view = api._test.pullRequests as any;
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-glhost-'));
+	const up = path.join(root, 'group', 'project.git');
+	const fork = path.join(root, 'me', 'project.git');
+	for (const b of [up, fork]) {
+		fs.mkdirSync(b, { recursive: true });
+		cp.execFileSync('git', ['init', '-q', '--bare', b]);
+		cp.execFileSync('git', ['--git-dir', b, 'symbolic-ref', 'HEAD', 'refs/heads/main']);
+	}
+	const bareHas = (b: string, ref: string) => {
+		try {
+			cp.execFileSync('git', ['--git-dir', b, 'rev-parse', '--verify', '-q', ref], { stdio: 'pipe' });
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	const head = (await repo.revParse('HEAD'))!;
+	await repo.run(['push', '-q', up, 'HEAD:refs/heads/main', `${head}:refs/merge-requests/3/head`]);
+	await repo.run(['push', '-q', fork, 'HEAD:refs/heads/main', 'HEAD:refs/heads/dev']);
+	const mr = (iid: number, branch: string, state: string) => ({ iid, title: `MR ${iid}`, state, author: { username: 'rev' }, created_at: '2026-11-01T10:00:00Z', updated_at: '2026-11-01T10:00:00Z', web_url: `http://x/${iid}`, source_branch: branch, target_branch: 'main', sha: head, labels: [], description: '', diff_refs: { base_sha: head, start_sha: head, head_sha: head } });
+	const created: any[] = [];
+	const server = await hostingServer(root, (method, url, body) => {
+		const p = url.pathname;
+		if (method === 'POST' && p === '/api/v4/projects/me%2Fproject/merge_requests') {
+			created.push(body);
+			return mr(7, body.source_branch, 'opened');
+		}
+		const branch = /^\/api\/v4\/projects\/group%2Fproject\/repository\/branches\/(.+)$/.exec(p);
+		if (branch) {
+			return bareHas(up, `refs/heads/${decodeURIComponent(branch[1])}`) ? { name: decodeURIComponent(branch[1]) } : undefined;
+		}
+		const routes: Record<string, unknown> = {
+			'/api/v4/projects/group%2Fproject/merge_requests': url.searchParams.get('source_branch') === 'has-mr' ? [mr(5, 'has-mr', 'opened')] : [],
+			'/api/v4/projects/group%2Fproject/merge_requests/3': mr(3, 'gone-branch', 'merged'),
+			'/api/v4/projects/group%2Fproject/merge_requests/3/commits': [],
+			'/api/v4/projects/group%2Fproject/merge_requests/3/changes': { changes: [] },
+			'/api/v4/projects/group%2Fproject/merge_requests/3/notes': [],
+			'/api/v4/projects/group%2Fproject/merge_requests/3/approvals': { approved_by: [] },
+			'/api/v4/projects/group%2Fproject/merge_requests/3/discussions': [],
+			'/api/v4/projects/group%2Fproject/merge_requests/3/reviewers': [],
+			'/api/v4/projects/group%2Fproject/members/all': [],
+			'/api/v4/projects/group%2Fproject/labels': [],
+			'/api/v4/user': { username: 'me' },
+		};
+		return method === 'GET' ? routes[p] : undefined;
+	});
+	const original = { root: view.repoRoot, show: s.showPullRequest };
+	const cmds = vscode.commands as any;
+	const exec = cmds.executeCommand;
+	const infos: string[] = [];
+	let answer: (message: string, items: string[]) => string | undefined = () => undefined;
+	const restore = stubWindow({ info: (m, items) => (infos.push(m), answer(m, items)), warning: () => undefined });
+	try {
+		await setting('gitlab.hosts', ['127.0.0.1']);
+		await s.context.secrets.store('changeline.token.gitlab.127.0.0.1', 'e2e-token');
+		await repo.addRemote('upstream', `http://127.0.0.1:${server.port}/group/project.git`);
+		await repo.addRemote('glfork', `http://127.0.0.1:${server.port}/me/project.git`);
+		await repo.run(['branch', 'gone-branch', head]);
+		await repo.run(['push', '-q', '-u', 'upstream', 'gone-branch']);
+		await repo.fetch('upstream');
+		await repo.fetch('glfork');
+		await repo.getRefs();
+		api._test.hosting.forgetHosting();
+		view.repoRoot = repo.root;
+		view.details.clear();
+
+		const offer = (branch: string) => api._test.requestOffer(repo, { remote: 'upstream', source: 'HEAD', remoteBranch: branch });
+		const view5 = await offer('has-mr');
+		assert.equal(view5?.label, 'View Merge Request', 'a pushed branch with an open request');
+		assert.equal((await offer('gone-branch'))?.label, 'Create Merge Request...', 'a branch that already existed on the remote, without a request');
+		assert.equal(await offer('main'), undefined, 'nothing for the default branch');
+		const shown: number[] = [];
+		s.showPullRequest = async (_r, n) => void shown.push(n);
+		await view5!.run();
+		assert.deepEqual(shown, [5], 'View Merge Request shows the request');
+
+		await repo.run(['branch', 'mr-feature', head]);
+		let fields: any[] = [];
+		api._test.setDialogResponder((spec) => {
+			if (spec.title !== 'Create Merge Request') {
+				return undefined;
+			}
+			fields = spec.fields;
+			return { button: 'ok', values: { baseRemote: 'glfork', 'base:upstream': 'main', 'base:glfork': 'dev', head: 'mr-feature', pushRemote: 'glfork', title: 'Into the fork', body: '', reviewers: '', assignees: '', draft: false, squash: false, removeSource: false } };
+		});
+		await vscode.commands.executeCommand('changeline.pullRequests.create', repo);
+		const options = (id: string) => (fields.find((f) => f.id === id)?.options ?? []).map((o: { value: string }) => o.value);
+		assert.deepEqual(options('baseRemote'), ['upstream', 'glfork'], 'the remotes on the server are the base repositories');
+		assert.ok(options('base:glfork').includes('dev') && !options('base:upstream').includes('dev'), 'base branches of each remote');
+		assert.equal(fields.find((f) => f.id === 'base:glfork')?.visibleWhen, 'baseRemote=glfork');
+		assert.deepEqual([created[0]?.target_branch, created[0]?.source_branch, created[0]?.target_project_id], ['dev', 'mr-feature', undefined], 'created in the chosen base repository');
+		assert.ok(bareHas(fork, 'refs/heads/mr-feature'), 'the head branch was pushed');
+
+		answer = (m, items) => (m === 'Deleted branch gone-branch.' ? items.find((i) => i === 'Restore') : undefined);
+		await view.deleteHeadBranch(3, false);
+		await waitFor(() => infos.includes('Restored branch gone-branch.'), 'Restore after Delete Branch');
+		assert.ok(bareHas(up, 'refs/heads/gone-branch'), 'the branch is back on the remote');
+		await repo.getRefs();
+		assert.equal(repo.refs.find((r) => r.type === 'head' && r.shortName === 'gone-branch')?.upstream, 'upstream/gone-branch', 'the deleted local branch is back with its upstream');
+
+		answer = () => undefined;
+		await view.deleteHeadBranch(3, false);
+		assert.ok(!bareHas(up, 'refs/heads/gone-branch'), 'deleted on the remote');
+		assert.equal((await view.loadDetails(3)).headBranchExists, false, 'the details know the head branch is gone');
+		await view.restoreHeadBranch(3);
+		assert.ok(bareHas(up, 'refs/heads/gone-branch'), 'Restore Branch from the details');
+		await repo.getRefs();
+		assert.ok(!repo.refs.some((r) => r.type === 'head' && r.shortName === 'gone-branch'), 'no local branch without one deleted before');
+		assert.equal((await view.loadDetails(3)).headBranchExists, true);
+
+		const opened: string[] = [];
+		cmds.executeCommand = async (id: string, ...rest: any[]) => (id === 'vscode.openFolder' ? void opened.push(rest[0].fsPath) : exec.call(cmds, id, ...rest));
+		await view.openInWorktree(3);
+		const wt = (await repo.listWorktrees()).find((w) => w.branch === 'pr/3-gone-branch');
+		assert.ok(wt, 'worktree of the request');
+		assert.equal(path.dirname(wt!.path), path.join(fs.realpathSync(os.tmpdir()), 'changeline-worktrees'), 'in the temp directory');
+		assert.deepEqual(opened, [wt!.path], 'opened in a new window');
+		assert.deepEqual(s.context.globalState.get('changeline.pullRequests.openOnStart'), { path: wt!.path, number: 3 });
+		const wtRepo = (await s.repos.openRepository(wt!.path))!;
+		const reviews: [string, number, boolean][] = [];
+		view.showReview = async (r: { root: string }, n: number, composer: boolean) => void reviews.push([r.root, n, composer]);
+		await view.openPendingReview();
+		assert.deepEqual(reviews, [[wtRepo.root, 3, false]], 'the new window shows the request');
+		assert.equal(s.context.globalState.get('changeline.pullRequests.openOnStart'), undefined);
+	} finally {
+		restore();
+		cmds.executeCommand = exec;
+		delete view.showReview;
+		view.repoRoot = original.root;
+		s.showPullRequest = original.show;
+		api._test.setDialogResponder(undefined);
+		await s.context.globalState.update('changeline.pullRequests.openOnStart', undefined);
+		for (const w of await repo.listWorktrees()) {
+			if (w.branch === 'pr/3-gone-branch') {
+				await repo.run(['worktree', 'remove', '--force', w.path]).catch(() => undefined);
+			}
+		}
+		await repo.run(['branch', '-D', 'pr/3-gone-branch', 'gone-branch', 'mr-feature']).catch(() => undefined);
+		await repo.removeRemote('upstream').catch(() => undefined);
+		await repo.removeRemote('glfork').catch(() => undefined);
+		await setting('gitlab.hosts', undefined);
+		await s.context.secrets.delete('changeline.token.gitlab.127.0.0.1');
+		api._test.hosting.forgetHosting();
+		server.close();
+		await s.repos.scan();
+		await repo.refresh();
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('editor review threads: edit and delete pending comments, Upload File and Comment, @-mention completion by full name', async () => {
+	const { PrEditorComments } = await import('../../views/prEditorComments');
+	const os = await import('os');
+	const repo = mainRepo();
+	const calls: string[] = [];
+	let pending: any[] = [{ body: 'Draft', path: 'b.txt', line: 1, side: 'RIGHT', commitSha: 'h', baseSha: 'b' }];
+	const editor = new PrEditorComments();
+	const details = { number: 6, title: 'Pending', state: 'open', draft: false, author: { login: 'a' }, createdAt: '', updatedAt: '', url: '', headRef: 'x', headSha: 'h', baseRef: 'main', labels: [], body: '', baseSha: 'b', reviewers: [], assignees: [], commits: [], files: [{ path: 'b.txt', status: 'M', additions: 1, deletions: 0 }], timeline: [] } as any;
+	const provider = { lineComment: async (_n: number, p: { body: string }) => void calls.push(`comment:${p.body}`), uploadFile: async (name: string, data: Uint8Array) => `![${name}](/uploads/${data.length})` } as any;
+	const review: any = {
+		n: 6, repo, details, provider, me: 'max',
+		pending: () => pending,
+		addPending: async (c: any) => void (pending = [...pending, c]),
+		editPending: async (i: number, body: string) => void (pending = pending.map((c, j) => (j === i ? { ...c, body } : c))),
+		removePending: async (i: number) => void (pending = pending.filter((_, j) => j !== i)),
+		reload: async () => editor.show(review),
+	};
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-upload-'));
+	fs.writeFileSync(path.join(tmp, 'shot.png'), Buffer.from([1, 2, 3]));
+	const w = vscode.window as any;
+	const openDialog = w.showOpenDialog;
+	const pr = api._test.pullRequests as any;
+	const previousReview = pr.editorComments.review;
+	try {
+		editor.show(review);
+		const pendingThread = () => ((editor as any).threads as vscode.CommentThread[]).find((t) => t.contextValue === 'changeline-pending');
+		const first = pendingThread()!.comments[0] as any;
+		assert.equal(first.contextValue, 'changeline-own;changeline-pending', 'Edit and Delete for a pending comment');
+		assert.equal(first.label, 'Pending');
+		editor.startEdit(first);
+		assert.equal(pendingThread()!.comments[0].mode, vscode.CommentMode.Editing);
+		editor.cancelEdit(pendingThread()!.comments[0] as any);
+		assert.equal(pendingThread()!.comments[0].mode, vscode.CommentMode.Preview);
+		await editor.saveEdit({ ...pendingThread()!.comments[0], body: 'Draft, edited' } as any);
+		assert.equal(pending[0].body, 'Draft, edited', 'saved in the pending review');
+		assert.equal((pendingThread()!.comments[0].body as vscode.MarkdownString).value, 'Draft, edited');
+		const restore = stubWindow({ warning: (_m, items) => items.find((i) => i === 'Delete') });
+		try {
+			await editor.delete(pendingThread()!.comments[0] as any);
+		} finally {
+			restore();
+		}
+		assert.deepEqual(pending, [], 'deleted from the pending review');
+		assert.equal(pendingThread(), undefined);
+
+		w.showOpenDialog = async () => [vscode.Uri.file(path.join(tmp, 'shot.png'))];
+		const fresh = vscode.comments.createCommentController('changeline.e2e.upload', 'e2e').createCommentThread(vscode.Uri.file(repo.absolutePath('b.txt')), new vscode.Range(0, 0, 0, 0), []);
+		await editor.uploadAndComment({ thread: fresh, text: 'See the screenshot' });
+		assert.deepEqual(calls, ['comment:See the screenshot\n![shot.png](/uploads/3)'], 'the text with the Markdown of the uploaded file');
+		const menus = vscode.extensions.getExtension(EXTENSION_ID)!.packageJSON.contributes.menus['comments/commentThread/context'] as { command: string; when: string }[];
+		assert.match(menus.find((m) => m.command === 'changeline.pr.uploadAndComment')?.when ?? '', /changeline\.prCanUpload/);
+
+		pr.editorComments.review = { n: 6 };
+		const terms: (string | undefined)[] = [];
+		pr.mentionCandidates = async (_n: number, term?: string) => (terms.push(term), [{ login: 'lea', name: 'Lea Mayer' }, { login: 'max' }]);
+		const list = await pr.mentionCompletions('Ask @le', 0);
+		const item = list.items[0] as vscode.CompletionItem;
+		assert.deepEqual([item.label, item.detail, item.filterText, item.insertText], [{ label: 'lea', description: 'Lea Mayer' }, 'Lea Mayer', 'lea Lea Mayer', 'lea']);
+		assert.equal((item.range as vscode.Range).start.character, 5);
+		assert.equal(list.isIncomplete, true, 'asked again once three characters are typed');
+		const byName = await pr.mentionCompletions('@mayer', 0);
+		assert.deepEqual(byName.items.map((i: vscode.CompletionItem) => i.insertText), ['lea'], 'found by the full name');
+		assert.equal(byName.isIncomplete, false);
+		assert.deepEqual(terms, ['le', 'mayer']);
+		assert.equal(await pr.mentionCompletions('no mention', 0), undefined);
+	} finally {
+		w.showOpenDialog = openDialog;
+		pr.editorComments.review = previousReview;
+		delete pr.mentionCandidates;
+		editor.dispose();
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
 test('Sync Fork: refuses another upstream, reuses the remote of the original, rebases onto the default branch of the API (GitHub API mock)', async () => {
 	const cp = await import('child_process');
 	const os = await import('os');

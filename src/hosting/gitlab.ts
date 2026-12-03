@@ -287,6 +287,8 @@ export class GitLabProvider implements HostingProvider {
 			files,
 			checks: pipeline ? { state: pipeline.status === 'success' ? 'success' : pipeline.status === 'failed' ? 'failure' : 'pending', pipeline: pipeline.status } : { state: 'none' },
 			commentsHidden: notes ? undefined : true,
+			canMerge: typeof m.user?.can_merge === 'boolean' ? m.user.can_merge : undefined,
+			canUpdate: typeof m.user?.can_merge === 'boolean' ? m.user.can_merge : undefined,
 		};
 	}
 
@@ -433,6 +435,48 @@ export class GitLabProvider implements HostingProvider {
 			return (await this.call<any[]>(`${this.base}/labels?per_page=100`)).map((l) => l.name);
 		}
 		return (await this.call<any[]>(`${this.base}/members/all?per_page=100`)).map((u) => u.username);
+	}
+
+	/**
+	 * Like JetBrains: the participants of the merge request first, then the members of the project; from three
+	 * characters on the members are searched on the server and matching groups are added.
+	 */
+	async mentionCandidates(n?: number, term = ''): Promise<PrUser[]> {
+		const search = term.length >= 3;
+		const [participants, members, groups] = await Promise.all([
+			n ? this.call<any[]>(`${this.base}/merge_requests/${n}/participants`).catch(() => []) : Promise.resolve([]),
+			this.call<any[]>(`${this.base}/members/all?per_page=100${search ? `&query=${encodeURIComponent(term)}` : ''}`).catch(() => []),
+			search ? this.call<any[]>(`/groups?search=${encodeURIComponent(term)}&per_page=20`).catch(() => []) : Promise.resolve([]),
+		]);
+		const out = new Map<string, PrUser>();
+		for (const u of [...participants, ...members]) {
+			if (u?.username && !out.has(u.username)) {
+				out.set(u.username, { login: u.username, name: u.name || undefined, avatarUrl: u.avatar_url });
+			}
+		}
+		for (const g of groups) {
+			if (g?.full_path && !out.has(g.full_path)) {
+				out.set(g.full_path, { login: g.full_path, name: g.name || undefined });
+			}
+		}
+		return [...out.values()];
+	}
+
+	async branchExists(branch: string): Promise<boolean> {
+		try {
+			await this.call(`${this.base}/repository/branches/${encodeURIComponent(branch)}`);
+			return true;
+		} catch (e) {
+			if (e instanceof HostingError && e.status === 404) {
+				return false;
+			}
+			throw e;
+		}
+	}
+
+	async findOpen(branch: string): Promise<PullRequest | undefined> {
+		const list = await this.call<any[]>(`${this.base}/merge_requests?state=opened&source_branch=${encodeURIComponent(branch)}&per_page=1`);
+		return list[0] ? mr(list[0]) : undefined;
 	}
 
 	headRefSpec(n: number): string {

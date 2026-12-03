@@ -463,5 +463,6 @@
 	"color.changedDescendantsForeground": "Ordner mit geänderten Dateien weiter unten (`changeline.decorations.highlightDirectories`, *Have changed descendants*).",
 	"config.commit.nonModal": "Aus dem Commit-Toolfenster committen (*Use non-modal commit interface*). Aus: Commit öffnet den Dialog „Änderungen committen“ in einem Editor-Tab mit den Dateien, der Nachricht und den Optionen; der Tab lässt sich in ein eigenes Fenster verschieben.",
 	"command.github.newWorkflow": "Neuer GitHub-Workflow...",
-	"command.github.newAction": "Neue GitHub-Action..."
+	"command.github.newAction": "Neue GitHub-Action...",
+	"command.pr.uploadAndComment": "Datei hochladen und kommentieren..."
 }

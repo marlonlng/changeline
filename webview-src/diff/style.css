@@ -857,5 +857,10 @@ body.vscode-high-contrast-light {
 
 .mention-list {
 	position: static;
-	max-width: 280px;
+	max-width: 360px;
+}
+
+.mention-list .mention-name {
+	margin-left: 6px;
+	color: var(--vscode-descriptionForeground);
 }

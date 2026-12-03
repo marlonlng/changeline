@@ -269,6 +269,31 @@ export function matchBranch(pattern: string, name: string): boolean {
 	return re.test(name);
 }
 
+/**
+ * The request offered after a push to GitHub or GitLab, like JetBrains' push notification: Create Pull Request for a
+ * branch without an open request (new on the remote or not), View Pull Request for a branch that has one. Nothing
+ * for the default branch of the remote.
+ */
+export async function requestOffer(repo: Repository, params: PushParams): Promise<{ label: string; run: () => Thenable<unknown> } | undefined> {
+	const { hostingFor, hostingTargets } = await import('../hosting/service');
+	const hosting = await hostingFor(repo, false);
+	const pushed = hosting && (await hostingTargets(repo)).find((t) => t.remote === params.remote);
+	if (!hosting || !pushed) {
+		return undefined;
+	}
+	const head = (await repo.run(['symbolic-ref', '--quiet', '--short', `refs/remotes/${params.remote}/HEAD`], { acceptExitCodes: [1, 128] })).stdout.trim();
+	const defaultBranch = head ? head.slice(params.remote.length + 1) : undefined;
+	if (params.remoteBranch === defaultBranch || (!defaultBranch && ['main', 'master'].includes(params.remoteBranch))) {
+		return undefined;
+	}
+	const gitlab = hosting.target.kind === 'gitlab';
+	const open = await hosting.provider.findOpen(params.remoteBranch, gitlab ? undefined : pushed.path.split('/')[0]);
+	if (open) {
+		return { label: gitlab ? vscode.l10n.t('View Merge Request') : vscode.l10n.t('View Pull Request'), run: async () => services().showPullRequest?.(repo, open.number) };
+	}
+	return { label: gitlab ? vscode.l10n.t('Create Merge Request...') : vscode.l10n.t('Create Pull Request...'), run: () => vscode.commands.executeCommand('changeline.pullRequests.create', repo) };
+}
+
 export async function pushWithProgress(repo: Repository, params: PushParams, commitCount?: number): Promise<boolean> {
 	const target = `${params.remote}/${params.remoteBranch}`;
 	try {
@@ -330,13 +355,11 @@ export async function pushWithProgress(repo: Repository, params: PushParams, com
 			void vscode.window.showInformationMessage(vscode.l10n.t('Everything is up to date ({0}).', target));
 		} else {
 			const what = commitCount ? plural(commitCount, '{0} commit', '{0} commits') : params.tags === 'all' ? vscode.l10n.t('tags') : vscode.l10n.t('changes');
-			const newBranch = result.refs.some((r) => r.flag === '*');
-			const { hostingFor } = await import('../hosting/service');
-			const hosting = newBranch ? await hostingFor(repo, false).catch(() => undefined) : undefined;
-			const create = hosting ? (hosting.target.kind === 'gitlab' ? vscode.l10n.t('Create Merge Request...') : vscode.l10n.t('Create Pull Request...')) : undefined;
-			void vscode.window.showInformationMessage(params.setUpstream ? vscode.l10n.t('Pushed {0} to {1} (new branch, tracking set up).', what, target) : vscode.l10n.t('Pushed {0} to {1}.', what, target), ...(create ? [create] : [])).then((choice) => {
-				if (create && choice === create) {
-					void vscode.commands.executeCommand('changeline.pullRequests.create', repo);
+			const branchPushed = result.refs.some((r) => !['=', '!', '-'].includes(r.flag) && r.to.startsWith('refs/heads/'));
+			const offer = branchPushed ? await requestOffer(repo, params).catch(() => undefined) : undefined;
+			void vscode.window.showInformationMessage(params.setUpstream ? vscode.l10n.t('Pushed {0} to {1} (new branch, tracking set up).', what, target) : vscode.l10n.t('Pushed {0} to {1}.', what, target), ...(offer ? [offer.label] : [])).then((choice) => {
+				if (offer && choice === offer.label) {
+					void offer.run();
 				}
 			});
 		}

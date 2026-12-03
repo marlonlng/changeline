@@ -269,6 +269,7 @@ cmd('changeline.pr.cancelEditComment', 'Cancel', 'close')
 cmd('changeline.pr.deleteComment', 'Delete Comment', 'trash')
 cmd('changeline.pr.unresolveThread', 'Unresolve', 'discard')
 cmd('changeline.pr.submitReview', 'Submit Review...', 'comment-discussion')
+cmd('changeline.pr.uploadAndComment', 'Upload File and Comment...', 'cloud-upload')
 cmd('changeline.branches.copyName', 'Copy Branch Name', 'copy')
 cmd('changeline.stagedMarkers.unstage', 'Unstage Change', 'remove')
 cmd('changeline.stagedMarkers.showDiff', 'Show Staged Diff', 'diff')
@@ -560,6 +561,7 @@ PR = "commentController == changeline.pr"
 menus['comments/commentThread/context'] = [
     O(command='changeline.pr.startReview', when=f'{PR} && commentThreadIsEmpty', group='inline@1'),
     O(command='changeline.pr.addComment', when=PR, group='inline@2'),
+    O(command='changeline.pr.uploadAndComment', when=f'{PR} && changeline.prCanUpload', group='inline@3'),
 ]
 menus['comments/comment/title'] = [
     O(command='changeline.pr.editComment', when=f"{PR} && comment =~ /changeline-own/", group='inline@1'),

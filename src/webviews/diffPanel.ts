@@ -518,14 +518,24 @@ export class DiffPanel extends WebviewPanelBase {
 					await this.reload();
 				}
 			},
-			mentions: () => this.target.review?.mentions?.() ?? [],
+			mentions: (p?: { term?: string }) => this.target.review?.mentions?.(p?.term) ?? [],
 			openProfile: (p: { login: string }) => {
 				const url = this.target.review?.profileUrl?.(p.login);
 				if (url) {
 					void vscode.env.openExternal(vscode.Uri.parse(url));
 				}
 			},
-			uploadFile: async (p: { name: string; data: string }) => this.target.review?.upload?.(p.name, Buffer.from(p.data, 'base64')),
+			uploadFile: async (p: { name?: string; data?: string }) => {
+				const upload = this.target.review?.upload;
+				if (!upload) {
+					return undefined;
+				}
+				if (p.name && p.data) {
+					return upload(p.name, Buffer.from(p.data, 'base64'));
+				}
+				const picked = await vscode.window.showOpenDialog({ canSelectMany: false, title: vscode.l10n.t('Upload File') });
+				return picked?.[0] ? upload(basename(picked[0].fsPath), await vscode.workspace.fs.readFile(picked[0])) : undefined;
+			},
 			resolveThread: async (p: { thread: string; resolved: boolean }) => {
 				const review = this.target.review;
 				if (review?.resolve) {

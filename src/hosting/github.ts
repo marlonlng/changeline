@@ -44,6 +44,7 @@ const REVIEW_STATE_QUERY = `query($owner: String!, $repo: String!, $n: Int!) {
 	repository(owner: $owner, name: $repo) {
 		pullRequest(number: $n) {
 			id
+			viewerCanUpdate
 			reviewThreads(first: 100) { nodes { id isResolved comments(first: 1) { nodes { databaseId } } } }
 			files(first: 100) { nodes { path viewerViewedState } }
 		}
@@ -52,6 +53,7 @@ const REVIEW_STATE_QUERY = `query($owner: String!, $repo: String!, $n: Int!) {
 
 interface ReviewState {
 	id: string;
+	canUpdate?: boolean;
 	threads: Map<string, { id: string; resolved: boolean }>;
 	viewed: Set<string>;
 }
@@ -60,6 +62,7 @@ export class GitHubProvider implements HostingProvider {
 	readonly kind = 'github';
 	readonly displayName: string;
 	private readonly reviewStates = new Map<number, ReviewState>();
+	private pushAccess?: Promise<boolean | undefined>;
 
 	constructor(
 		private readonly apiUrl: string,
@@ -99,6 +102,7 @@ export class GitHubProvider implements HostingProvider {
 		const p = data.repository.pullRequest;
 		const state: ReviewState = {
 			id: p.id,
+			canUpdate: typeof p.viewerCanUpdate === 'boolean' ? p.viewerCanUpdate : undefined,
 			threads: new Map((p.reviewThreads?.nodes ?? []).map((t: any) => [String(t.comments?.nodes?.[0]?.databaseId), { id: t.id, resolved: !!t.isResolved }])),
 			viewed: new Set((p.files?.nodes ?? []).filter((f: any) => f.viewerViewedState === 'VIEWED').map((f: any) => f.path)),
 		};
@@ -108,6 +112,17 @@ export class GitHubProvider implements HostingProvider {
 
 	async currentUser(): Promise<PrUser> {
 		return user(await this.call<any>('/user'));
+	}
+
+	/** Whether the signed in user can push to the repository (and so merge requests), from its `permissions`. */
+	private canPush(): Promise<boolean | undefined> {
+		if (!this.pushAccess) {
+			this.pushAccess = this.call<any>(this.base).then(
+				(r) => (r?.permissions ? !!(r.permissions.push || r.permissions.maintain || r.permissions.admin) : undefined),
+				() => undefined,
+			);
+		}
+		return this.pushAccess;
 	}
 
 	async commitChecks(sha: string): Promise<{ state: 'success' | 'failure' | 'pending' | 'none'; total?: number; url?: string }> {
@@ -236,7 +251,7 @@ export class GitHubProvider implements HostingProvider {
 			this.call<any[]>(`${this.base}/pulls/${n}/comments?per_page=300`),
 			this.call<any>(`${this.base}/pulls/${n}/requested_reviewers`).catch(() => ({ users: [] })),
 		]);
-		const state = await this.reviewState(n).catch(() => undefined);
+		const [state, canMerge] = await Promise.all([this.reviewState(n).catch(() => undefined), this.canPush()]);
 		let checks: PrDetails['checks'];
 		try {
 			const status = await this.call<any>(`${this.base}/commits/${p.head.sha}/status`);
@@ -287,6 +302,8 @@ export class GitHubProvider implements HostingProvider {
 			commits: commits.map((c) => ({ sha: c.sha, message: c.commit?.message ?? '', author: c.commit?.author?.name ?? '', date: c.commit?.author?.date ?? '' })),
 			files: files.map((f) => ({ path: f.filename, origPath: f.previous_filename, status: fileStatus(f.status), additions: f.additions, deletions: f.deletions, viewed: state ? state.viewed.has(f.filename) : undefined })),
 			checks,
+			canMerge,
+			canUpdate: state?.canUpdate ?? canMerge,
 		};
 	}
 
@@ -394,6 +411,42 @@ export class GitHubProvider implements HostingProvider {
 			return (await this.call<any[]>(`${this.base}/labels?per_page=100`)).map((l) => l.name);
 		}
 		return (await this.call<any[]>(`${this.base}/assignees?per_page=100`)).map((u) => u.login);
+	}
+
+	/** GitHub's assignable and mentionable users with their names (GraphQL); the logins of `/assignees` when that fails. */
+	async mentionCandidates(_n?: number, term?: string): Promise<PrUser[]> {
+		try {
+			const data = await this.graphql<any>(
+				'query($owner: String!, $repo: String!, $q: String) { repository(owner: $owner, name: $repo) { assignableUsers(first: 100, query: $q) { nodes { login name } } mentionableUsers(first: 100, query: $q) { nodes { login name } } } }',
+				{ owner: this.owner, repo: this.repo, q: term || null },
+			);
+			const out = new Map<string, PrUser>();
+			for (const u of [...(data.repository?.assignableUsers?.nodes ?? []), ...(data.repository?.mentionableUsers?.nodes ?? [])]) {
+				if (u?.login && !out.has(u.login)) {
+					out.set(u.login, { login: u.login, name: u.name || undefined });
+				}
+			}
+			return [...out.values()];
+		} catch {
+			return (await this.candidates('users')).map((login) => ({ login }));
+		}
+	}
+
+	async branchExists(branch: string): Promise<boolean> {
+		try {
+			await this.call(`${this.base}/branches/${encodeURIComponent(branch)}`);
+			return true;
+		} catch (e) {
+			if (e instanceof HostingError && e.status === 404) {
+				return false;
+			}
+			throw e;
+		}
+	}
+
+	async findOpen(branch: string, headOwner = this.owner): Promise<PullRequest | undefined> {
+		const list = await this.call<any[]>(`${this.base}/pulls?state=open&head=${encodeURIComponent(`${headOwner}:${branch}`)}&per_page=1`);
+		return list[0] ? pr(list[0]) : undefined;
 	}
 
 	headRefSpec(n: number): string {

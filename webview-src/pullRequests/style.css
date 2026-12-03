@@ -434,6 +434,11 @@ body {
 	background: var(--vscode-editorWidget-background);
 }
 
+.composer .mentions .mention-name {
+	margin-left: 6px;
+	color: var(--vscode-descriptionForeground);
+}
+
 .own-actions {
 	margin-left: auto;
 	display: inline-flex;

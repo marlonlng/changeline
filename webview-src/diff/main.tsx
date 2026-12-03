@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { HighlightMode, WhitespaceMode } from '../../src/shared/diff';
 import { chunkForLineChange, LineChange } from '../../src/shared/lineChanges';
 import { linkIssues } from '../../src/shared/issueLinks';
+import { filterMentions, mergeMentions, MentionUser } from '../../src/shared/mentions';
 import { Annotations, buildBlocks, buildModel, DiffData, markClass, Problem, renderSides, renderUnified, Settings, swapSides } from '../common/diffRender';
 import { Checkbox, Icon, IconButton, PopupMenu, useKeys } from '../common/components';
 import { basename, dirname, fullDate } from '../common/format';
@@ -41,7 +42,8 @@ function App() {
 	const [hint, setHint] = useState<string | null>(null);
 	const [editingComment, setEditingComment] = useState<{ id: string; text: string } | null>(null);
 	const [reactMenu, setReactMenu] = useState<{ x: number; y: number; id: string } | null>(null);
-	const [mentions, setMentions] = useState<string[] | null>(null);
+	const [mentions, setMentions] = useState<MentionUser[] | null>(null);
+	const searchedMentions = useRef(new Set<string>());
 	const [annMenu, setAnnMenu] = useState<{ x: number; y: number; hash: string; side: 'left' | 'right' } | null>(null);
 	const [paneMenu, setPaneMenu] = useState<{ x: number; y: number; side: 'left' | 'right'; chunk?: string; selection?: string } | null>(null);
 	const armed = useRef<{ delta: number; at: number } | undefined>(undefined);
@@ -914,8 +916,14 @@ function App() {
 								onInput={(e) => {
 									const text = (e.target as HTMLTextAreaElement).value;
 									setComposer({ ...composer, text });
-									if (/(^|\s)@[\w.-]*$/.test(text) && mentions === null) {
-										void call<string[]>('mentions').then(setMentions, () => setMentions([]));
+									const typed = /(?:^|\s)@([\w./-]*)$/.exec(text)?.[1];
+									if (typed !== undefined && mentions === null) {
+										void call<MentionUser[]>('mentions').then((list) => setMentions((prev) => mergeMentions(prev ?? [], list)), () => setMentions((prev) => prev ?? []));
+									}
+									const term = typed?.toLowerCase();
+									if (term && term.length >= 3 && !searchedMentions.current.has(term)) {
+										searchedMentions.current.add(term);
+										void call<MentionUser[]>('mentions', { term }).then((list) => setMentions((prev) => mergeMentions(prev ?? [], list)), () => undefined);
 									}
 								}}
 								onPaste={(e) => uploadInto(e.clipboardData?.files)}
@@ -935,19 +943,29 @@ function App() {
 								}}
 							/>
 							{(() => {
-								const word = /(?:^|\s)@([\w.-]*)$/.exec(composer.text)?.[1];
-								const list = word !== undefined && mentions ? mentions.filter((u) => u.toLowerCase().startsWith(word.toLowerCase())).slice(0, 8) : [];
+								const word = /(?:^|\s)@([\w./-]*)$/.exec(composer.text)?.[1];
+								const list = word !== undefined && mentions ? filterMentions(mentions, word) : [];
 								return list.length ? (
 									<div class="mention-list jg-menu">
 										{list.map((u) => (
-											<div class="item" onMouseDown={(ev) => (ev.preventDefault(), setComposer({ ...composer, text: composer.text.replace(/@[\w.-]*$/, `@${u} `) }))}>
-												<Icon name="account" /> {u}
+											<div class="item" title={u.name ? `${u.login} (${u.name})` : u.login} onMouseDown={(ev) => (ev.preventDefault(), setComposer({ ...composer, text: composer.text.replace(/@[\w./-]*$/, `@${u.login} `) }))}>
+												<Icon name="account" /> {u.login}
+												{u.name && <span class="mention-name">{u.name}</span>}
 											</div>
 										))}
 									</div>
 								) : null;
 							})()}
 							<div class="composer-buttons">
+								{data.review.canUpload && (
+									<IconButton
+										icon="cloud-upload"
+										title={t('Upload File')}
+										onClick={() =>
+											void call<string | undefined>('uploadFile', {}).then((md) => md && setComposer((c) => (c ? { ...c, text: `${c.text}${c.text && !c.text.endsWith('\n') ? '\n' : ''}${md}` } : c)))
+										}
+									/>
+								)}
 								{composer.side === 'RIGHT' && !composer.inReplyTo && model && (
 									<button
 										class="jg-btn"

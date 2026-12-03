@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { EMPTY_REF, refLabel, textUri, toGitUri } from './content';
 import type { Repository } from './git/repository';
 import type { LineChange } from './shared/lineChanges';
+import type { MentionUser } from './shared/mentions';
 import type { ChangeStatus, FileChange } from './shared/types';
 import { basename, config, shortHash } from './util';
 import type { ChangeGroup } from './views/changesView';
@@ -43,8 +44,8 @@ export interface DiffReview {
 	remove?(commentId: string): Promise<ReviewComment[]>;
 	/** Adds a reaction (a GitHub / GitLab emoji key) to a comment. */
 	react?(commentId: string, reaction: string): Promise<ReviewComment[]>;
-	/** User names for @-mentions. */
-	mentions?(): Promise<string[]>;
+	/** Users for @-mentions with their full names; `term` (three characters or more) is searched on the server. */
+	mentions?(term?: string): Promise<MentionUser[]>;
 	/** The profile page of a user, for clicked @-mentions. */
 	profileUrl?(login: string): string;
 	/** GitLab attachments: uploads a file and returns its Markdown link. */

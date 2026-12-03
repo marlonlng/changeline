@@ -361,7 +361,7 @@ test('diff viewer: zip archives are compared by their entries; History for Selec
 	await closeAll();
 });
 
-test('diff viewer review threads: edit and delete pending and own comments, reactions, @-mention links and completion', async () => {
+test('diff viewer review threads: edit and delete pending and own comments, reactions, @-mention links and completion by name, Upload File', async () => {
 	await commitFile('review-thread.txt', 'a\nb\nc\nd\n', 'review thread base');
 	fs.writeFileSync(path.join(ws, 'review-thread.txt'), 'a\nB\nc\nD\n');
 	const now = new Date().toISOString();
@@ -381,8 +381,9 @@ test('diff viewer review threads: edit and delete pending and own comments, reac
 			reacted.push(`${id}:${reaction}`);
 			return (comments = comments.map((c) => (c.id === id ? { ...c, reactions: { ...c.reactions, [reaction]: (c.reactions?.[reaction] ?? 0) + 1 } } : c)));
 		},
-		mentions: async () => ['lea', 'anna'],
+		mentions: async (term?: string) => [{ login: 'lea', name: 'Lea Mayer' }, { login: 'anna', name: 'Anna Berg' }, ...(term === 'fro' ? [{ login: 'group/frontend', name: 'Frontend' }] : [])],
 		profileUrl: (login: string) => `https://example.com/${login}`,
+		upload: async (name: string, data: Uint8Array) => `![${name}](/uploads/${data.length})`,
 	};
 	await api._test.openDiff({ targets: [{ repo: repo(), path: 'review-thread.txt', status: 'M', left: { kind: 'git', ref: 'HEAD', path: 'review-thread.txt' }, right: { kind: 'working', path: 'review-thread.txt' }, leftTitle: 'HEAD', rightTitle: 'Local', mode: 'readonly', review }], index: 0 });
 	const w = await webview('Diff: review-thread.txt');
@@ -400,7 +401,25 @@ test('diff viewer review threads: edit and delete pending and own comments, reac
 	await w.eval(`document.querySelector('.pane.r [data-line="3"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
 	await w.waitFor(`!!document.querySelector('.review-bar .composer textarea')`, 'composer for a new comment');
 	await w.type('.review-bar .composer textarea', 'Ask @l');
-	await w.waitFor(`[...document.querySelectorAll('.mention-list .item')].map((e) => e.textContent.trim()).join(',') === 'lea'`, '@-mention completion');
+	await w.waitFor(`[...document.querySelectorAll('.mention-list .item')].map((e) => e.textContent.trim()).join(',') === 'leaLea Mayer'`, '@-mention completion with the full name');
+	await w.type('.review-bar .composer textarea', 'Ask @berg');
+	await w.waitFor(`[...document.querySelectorAll('.mention-list .item')].map((e) => e.textContent.trim()).join(',') === 'annaAnna Berg'`, 'found by the full name');
+	await w.type('.review-bar .composer textarea', 'Ask @fro');
+	await w.waitFor(`[...document.querySelectorAll('.mention-list .item')].map((e) => e.textContent.trim()).join(',') === 'group/frontendFrontend'`, 'searched on the server from three characters on');
+	await w.eval(`document.querySelector('.mention-list .item').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))`);
+	await w.waitFor(`document.querySelector('.review-bar .composer textarea')?.value === 'Ask @group/frontend '`, 'the login inserted');
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-upload-'));
+	fs.writeFileSync(path.join(tmp, 'shot.png'), Buffer.from([1, 2, 3]));
+	const win = vscode.window as any;
+	const openDialog = win.showOpenDialog;
+	win.showOpenDialog = async () => [vscode.Uri.file(path.join(tmp, 'shot.png'))];
+	try {
+		await w.click('.review-bar .composer-buttons button[title="Upload File"]');
+		await w.waitFor(`document.querySelector('.review-bar .composer textarea')?.value === 'Ask @group/frontend \\n![shot.png](/uploads/3)'`, 'the Markdown of the uploaded file appended');
+	} finally {
+		win.showOpenDialog = openDialog;
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
 	await closeAll();
 	await repo().restore(['review-thread.txt']);
 });
@@ -1674,6 +1693,124 @@ test('pull requests panel (GitLab API mock): list, state and text filters, detai
 		server.close();
 		await repo().removeRemote('upstream');
 		await vscode.workspace.getConfiguration('changeline').update('gitlab.hosts', undefined, vscode.ConfigurationTarget.Global);
+	}
+});
+
+test('request details (GitLab API mock): Merge and Close need the rights, Restore Branch, branch popup, mentions by full name, Delete the worktree', async () => {
+	const mr = (iid: number, state: string, branch: string, extra: object = {}) => ({
+		iid, title: `Request ${iid}`, state, author: { username: 'lea' }, created_at: '2026-11-19T09:00:00Z', updated_at: '2026-11-21T09:00:00Z', web_url: `http://x/${iid}`,
+		source_branch: branch, target_branch: 'main', sha: 'abc', labels: [], description: 'Details', diff_refs: { base_sha: 'b', start_sha: 'b', head_sha: 'abc' }, reviewers: [], merge_status: 'can_be_merged', ...extra,
+	});
+	const all = [mr(21, 'opened', 'feature/21', { user: { can_merge: false } }), mr(22, 'merged', 'old-branch', { user: { can_merge: true } })];
+	const posted: { path: string; body: any }[] = [];
+	const server = http.createServer((req, res) => {
+		let raw = '';
+		req.on('data', (d) => (raw += d));
+		req.on('end', () => {
+			const url = new URL(req.url!, 'http://x');
+			const p = url.pathname.replace(/^\/api\/v4(\/projects\/[^/]+)?/, '');
+			const json = (o: unknown, status = 200) => {
+				res.writeHead(status, { 'Content-Type': 'application/json' });
+				res.end(JSON.stringify(o));
+			};
+			if (req.method !== 'GET') {
+				posted.push({ path: p, body: raw ? JSON.parse(raw) : undefined });
+				return json({});
+			}
+			const state = url.searchParams.get('state');
+			const n = /^\/merge_requests\/(\d+)(\/.*)?$/.exec(p);
+			const routes: Record<string, unknown> = {
+				'/merge_requests': all.filter((m) => !state || state === 'all' || m.state === state),
+				'/user': { username: 'marlon' },
+				'/members/all': [{ username: 'anna', name: 'Anna Berg' }],
+				'/labels': [],
+				'/repository/branches/feature%2F21': { name: 'feature/21' },
+			};
+			if (n) {
+				const m = all.find((x) => x.iid === Number(n[1]));
+				const sub: Record<string, unknown> = { '': m, '/commits': [], '/changes': { changes: [] }, '/notes': [], '/approvals': { approved_by: [] }, '/discussions': [], '/reviewers': [], '/participants': [{ username: 'lea', name: 'Lea Mayer' }] };
+				return (n[2] ?? '') in sub ? json(sub[n[2] ?? '']) : json({ message: '404 Not Found' }, 404);
+			}
+			return p in routes ? json(routes[p]) : json({ message: '404 Not Found' }, 404);
+		});
+	});
+	await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+	const port = (server.address() as { port: number }).port;
+	const s = api._test.services();
+	const view = api._test.pullRequests as any;
+	const original = view.repoRoot;
+	const cmds = vscode.commands as any;
+	const exec = cmds.executeCommand;
+	const intercepted: { id: string; args: unknown[] }[] = [];
+	const wtDir = path.join(fs.realpathSync(os.tmpdir()), `changeline-ui-review-${Date.now()}`);
+	await vscode.workspace.getConfiguration('changeline').update('gitlab.hosts', ['127.0.0.1'], vscode.ConfigurationTarget.Global);
+	await s.context.secrets.store('changeline.token.gitlab.127.0.0.1', 'ui-test');
+	await repo().addRemote('upstream', `http://127.0.0.1:${port}/acme/site.git`);
+	cmds.executeCommand = async (id: string, ...args: unknown[]) => (id === 'changeline.showLog' || id === 'workbench.action.closeWindow' ? void intercepted.push({ id, args }) : exec.call(cmds, id, ...args));
+	try {
+		api._test.hosting.forgetHosting();
+		view.repoRoot = repo().root;
+		await vscode.commands.executeCommand('changeline.pullRequests.focus');
+		api._test.pullRequests.refresh();
+		const v = await webview('Pull Requests');
+		await v.waitFor(`[...document.querySelectorAll('.pr-item')].some((e) => e.textContent.includes('Request 21'))`, 'open requests', 15000);
+		await v.clickText('.pr-item', 'Request 21');
+		await v.waitFor(`document.querySelector('.pr-header .title')?.textContent === 'Request 21' && !!document.querySelector('.pr-header .actions')`, 'details of !21');
+		await v.waitFor(`[...document.querySelectorAll('.pr-header .actions .jg-btn')].some((b) => b.textContent.includes('Checkout'))`, 'actions');
+		assert.equal(await v.count('.pr-header .jg-split-btn'), 0, 'no Merge without can_merge');
+		assert.ok(!(await v.eval(`[...document.querySelectorAll('.pr-header .actions .jg-btn')].some((b) => b.textContent.trim() === 'Close')`)), 'no Close for a request of someone else without the rights');
+
+		await v.click('.pr-header .head-ref');
+		await v.waitFor(`[...document.querySelectorAll('.jg-menu .item')].map((e) => e.textContent.trim()).join('|') === "Checkout 'feature/21'|Show 'feature/21' in Git Log|Open in Worktree"`, 'the branch popup of the request');
+		await v.clickText('.jg-menu .item', 'in Git Log');
+		await waitFor(() => intercepted.find((c) => c.id === 'changeline.showLog'), 'Show in Git Log');
+		assert.deepEqual((intercepted.find((c) => c.id === 'changeline.showLog')!.args[0] as { branches: string[] }).branches, ['upstream/feature/21']);
+
+		await v.type('.composer textarea', 'Ping @mayer');
+		await v.waitFor(`[...document.querySelectorAll('.composer .mentions .jg-row')].map((e) => e.textContent.trim()).join(',') === 'leaLea Mayer'`, 'a participant found by the full name');
+		await v.type('.composer textarea', 'Ping @Berg');
+		await v.waitFor(`[...document.querySelectorAll('.composer .mentions .jg-row')].map((e) => e.textContent.trim()).join(',') === 'annaAnna Berg'`, 'a member found by the full name');
+		await v.eval(`document.querySelector('.composer .mentions .jg-row').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))`);
+		await v.waitFor(`document.querySelector('.composer textarea')?.value === 'Ping @anna '`, 'the login inserted');
+		await v.type('.composer textarea', '');
+
+		await v.select('.jg-toolbar select', 'merged');
+		await v.waitFor(`[...document.querySelectorAll('.pr-item')].some((e) => e.textContent.includes('Request 22'))`, 'merged requests');
+		await v.clickText('.pr-item', 'Request 22');
+		await v.waitFor(`document.querySelector('.pr-header .title')?.textContent === 'Request 22' && !!document.querySelector('.pr-header .restore-branch')`, 'Restore Branch for a merged request whose branch is gone');
+		assert.ok(!(await v.eval(`[...document.querySelectorAll('.pr-header .actions .jg-btn')].some((b) => b.textContent.includes('Delete Branch'))`)), 'no Delete Branch for a deleted branch');
+		await v.select('.jg-toolbar select', 'open');
+
+		await repo().addWorktree(wtDir, 'HEAD', 'pr/21-feature/21');
+		const wtRepo = (await s.repos.openRepository(wtDir))!;
+		view.repoRoot = wtRepo.root;
+		view.details.clear();
+		api._test.pullRequests.refresh();
+		await v.waitFor(`[...document.querySelectorAll('.pr-item')].some((e) => e.textContent.includes('Request 21'))`, 'requests in the worktree window', 15000);
+		await v.clickText('.pr-item', 'Request 21');
+		await v.waitFor(`!!document.querySelector('.delete-worktree input')`, 'Delete the worktree checkbox in the review of a request worktree');
+		await v.click('.delete-worktree input');
+		await v.type('.composer textarea', 'Reviewed in the worktree');
+		await v.clickText('.composer-buttons .jg-btn', 'Comment');
+		await waitFor(() => posted.find((x) => x.path === '/merge_requests/21/notes'), 'comment posted');
+		await waitFor(() => intercepted.some((c) => c.id === 'workbench.action.closeWindow'), 'the window of the worktree closes');
+		assert.ok(!(await repo().listWorktrees()).some((w) => w.branch === 'pr/21-feature/21'), 'the worktree was deleted');
+	} finally {
+		cmds.executeCommand = exec;
+		view.repoRoot = original;
+		view.details.clear();
+		view.editorComments.hide();
+		view.reviewMode.set(undefined);
+		server.close();
+		await repo().run(['worktree', 'remove', '--force', wtDir]).catch(() => undefined);
+		await repo().run(['branch', '-D', 'pr/21-feature/21']).catch(() => undefined);
+		await repo().removeRemote('upstream');
+		await vscode.workspace.getConfiguration('changeline').update('gitlab.hosts', undefined, vscode.ConfigurationTarget.Global);
+		await s.context.secrets.delete('changeline.token.gitlab.127.0.0.1');
+		api._test.hosting.forgetHosting();
+		await s.repos.scan();
+		api._test.pullRequests.refresh();
+		await closeAll();
 	}
 });
 

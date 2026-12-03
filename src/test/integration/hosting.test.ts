@@ -477,6 +477,7 @@ test('GitLab: project paging, reviewer states, merge request from a fork', async
 	];
 	const d = await gl.details(8);
 	assert.deepEqual(d.reviewers.map((r) => `${r.user.login}:${r.state}`), ['lea:changes_requested', 'max:commented', 'ute:approved', 'tom:pending']);
+	assert.deepEqual([d.canMerge, d.canUpdate], [false, false], 'merge and close need user.can_merge');
 
 	routes['GET /projects/group%2Fproject'] = () => ({ id: 77, path_with_namespace: 'group/project' });
 	routes['POST /projects/me%2Fproject/merge_requests'] = (b) => ({ ...mrJson, iid: 9, title: b.title });
@@ -484,6 +485,48 @@ test('GitLab: project paging, reviewer states, merge request from a fork', async
 	assert.equal(created.number, 9);
 	assert.equal(calls.at(-1)!.path, '/projects/me%2Fproject/merge_requests', 'posted to the project of the head branch');
 	assert.deepEqual([calls.at(-1)!.body.target_project_id, calls.at(-1)!.body.source_branch, calls.at(-1)!.body.target_branch], [77, 'f', 'main']);
+});
+
+test('GitHub and GitLab: mention candidates with names, rights, branch existence, open request of a branch', async () => {
+	const gh = new GitHubProvider(base, 'https://github.com/acme/site', 'acme', 'site', async () => 'tok', fetcher);
+	routes['POST /graphql'] = (b) => {
+		if (b.query.includes('mentionableUsers')) {
+			return { data: { repository: { assignableUsers: { nodes: [{ login: 'lea', name: 'Lea Mayer' }] }, mentionableUsers: { nodes: [{ login: 'lea', name: 'Lea Mayer' }, { login: 'max', name: null }] } } } };
+		}
+		return { data: { repository: { pullRequest: { id: 'PR_3', viewerCanUpdate: true, reviewThreads: { nodes: [] }, files: { nodes: [] } } } } };
+	};
+	assert.deepEqual(await gh.mentionCandidates(3, 'le'), [{ login: 'lea', name: 'Lea Mayer' }, { login: 'max', name: undefined }]);
+	assert.equal(calls.at(-1)!.body.variables.q, 'le', 'searched on the server');
+	const pr3 = { number: 3, title: 'PR 3', state: 'open', user: { login: 'anna' }, created_at: '', updated_at: '', html_url: '', head: { ref: 'feature', sha: 'h3', repo: { full_name: 'acme/site' } }, base: { ref: 'main', sha: 'b3', repo: { full_name: 'acme/site' } }, labels: [] };
+	for (const [k, v] of Object.entries({ '': pr3, '/commits': [], '/files': [], '/reviews': [], '/comments': [], '/requested_reviewers': { users: [] } })) {
+		routes[`GET /repos/acme/site/pulls/3${k}`] = () => v;
+	}
+	routes['GET /repos/acme/site/issues/3/comments'] = () => [];
+	routes['GET /repos/acme/site'] = () => ({ full_name: 'acme/site', permissions: { admin: false, maintain: false, push: false, pull: true } });
+	const d = await gh.details(3);
+	assert.deepEqual([d.canMerge, d.canUpdate], [false, true], 'no push access, but the author may close');
+	routes['GET /repos/acme/site/branches/feature'] = () => ({ name: 'feature' });
+	assert.equal(await gh.branchExists('feature'), true);
+	assert.equal(await gh.branchExists('gone'), false);
+	routes['GET /repos/acme/site/pulls'] = () => [pr3];
+	assert.equal((await gh.findOpen('feature'))?.number, 3);
+	assert.equal(new URL(calls.at(-1)!.path, 'http://x').searchParams.get('head'), 'acme:feature');
+
+	const gl = new GitLabProvider(base, 'https://gitlab.com/group/project', 'group/project', async () => 'gltok', fetcher);
+	routes['GET /projects/group%2Fproject/merge_requests/4/participants'] = () => [{ username: 'anna', name: 'Anna Berg' }];
+	routes['GET /projects/group%2Fproject/members/all'] = () => [{ username: 'lea', name: 'Lea Mayer' }, { username: 'anna', name: 'Anna Berg' }];
+	routes['GET /groups'] = () => [{ full_path: 'group/frontend', name: 'Frontend' }];
+	assert.deepEqual((await gl.mentionCandidates(4, 'fr')).map((u) => u.login), ['anna', 'lea'], 'participants first, no groups below three characters');
+	assert.ok(!calls.some((c) => c.path.startsWith('/groups')));
+	assert.deepEqual(await gl.mentionCandidates(4, 'front'), [{ login: 'anna', name: 'Anna Berg', avatarUrl: undefined }, { login: 'lea', name: 'Lea Mayer', avatarUrl: undefined }, { login: 'group/frontend', name: 'Frontend' }]);
+	assert.ok(calls.some((c) => c.path === '/projects/group%2Fproject/members/all?per_page=100&query=front'), 'members searched on the server');
+	assert.ok(calls.some((c) => c.path === '/groups?search=front&per_page=20'), 'groups from three characters on');
+	routes['GET /projects/group%2Fproject/repository/branches/feature'] = () => ({ name: 'feature' });
+	assert.equal(await gl.branchExists('feature'), true);
+	assert.equal(await gl.branchExists('gone'), false);
+	routes['GET /projects/group%2Fproject/merge_requests'] = () => [];
+	assert.equal(await gl.findOpen('feature'), undefined);
+	assert.deepEqual(Object.fromEntries(new URL(calls.at(-1)!.path, 'http://x').searchParams), { state: 'opened', source_branch: 'feature', per_page: '1' });
 });
 
 test('remote URLs of one repository compare equal; every hosting remote is a base repository', async () => {
