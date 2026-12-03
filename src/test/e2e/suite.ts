@@ -141,8 +141,18 @@ test('annotate gutter: commands per line, hide and restore a revision, blame opt
 		await vscode.commands.executeCommand('changeline.annotate.hideRevision', { lineNumber: 2, uri });
 		await waitFor(() => blame.lineCommit(uri, 1)?.hash === first, 'hidden revision skipped (git blame --ignore-rev)');
 		assert.equal(blame.hasHidden(uri), true);
-		await vscode.commands.executeCommand('changeline.annotate.restoreHidden', { lineNumber: 2, uri });
+		const lenses = await waitFor(async () => {
+			const all = (await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', uri)) ?? [];
+			return all.some((l) => l.command?.title.includes('Hidden revisions:')) && all;
+		}, 'code lens listing the hidden revisions');
+		const listed = lenses.find((l) => l.command?.title.includes('Hidden revisions:'))!;
+		assert.ok(listed.command!.title.includes(second.slice(0, 7)), listed.command!.title);
+		assert.equal(listed.range.start.line, 0, 'on the first line, like the notification panel at the top of the editor');
+		const restoreLens = lenses.find((l) => l.command?.command === 'changeline.annotate.restoreHidden')!;
+		assert.ok(restoreLens, 'Restore next to the list');
+		await vscode.commands.executeCommand(restoreLens.command!.command, ...(restoreLens.command!.arguments ?? []));
 		await waitFor(() => blame.lineCommit(uri, 1)?.hash === second, 'hidden revisions restored');
+		assert.deepEqual(blame.hiddenLenses(uri), [], 'no code lens without hidden revisions');
 		await setting('annotate.detectMovementsWithinFile', true);
 		await setting('annotate.detectMovementsAcrossFiles', true);
 		await blame.refreshAll();

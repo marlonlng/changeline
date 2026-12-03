@@ -60,12 +60,15 @@ export class BlameController implements vscode.Disposable {
 	private decoration: vscode.TextEditorDecorationType;
 	private disposables: vscode.Disposable[] = [];
 	private timers = new Map<string, NodeJS.Timeout>();
+	private readonly lensesChanged = new vscode.EventEmitter<void>();
 
 	constructor() {
 		this.decoration = vscode.window.createTextEditorDecorationType({ rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed });
 		this.disposables.push(
 			this.decoration,
 			this.sameCommit,
+			this.lensesChanged,
+			vscode.languages.registerCodeLensProvider([{ scheme: 'file' }, { scheme: 'changeline' }], { onDidChangeCodeLenses: this.lensesChanged.event, provideCodeLenses: (doc) => this.hiddenLenses(doc.uri) }),
 			vscode.languages.registerHoverProvider({ scheme: 'file' }, { provideHover: (doc, pos) => this.highlightCommitAt(doc, pos.line) }),
 			vscode.languages.registerHoverProvider({ scheme: 'changeline' }, { provideHover: (doc, pos) => this.highlightCommitAt(doc, pos.line) }),
 			vscode.window.onDidChangeVisibleTextEditors((editors) => {
@@ -160,7 +163,11 @@ export class BlameController implements vscode.Disposable {
 	}
 
 	close(uri: vscode.Uri): void {
+		const hadHidden = this.hasHidden(uri);
 		this.annotations.delete(uri.toString());
+		if (hadHidden) {
+			this.lensesChanged.fire();
+		}
 		for (const e of vscode.window.visibleTextEditors) {
 			if (e.document.uri.toString() === uri.toString()) {
 				e.setDecorations(this.decoration, []);
@@ -197,6 +204,22 @@ export class BlameController implements vscode.Disposable {
 		return !!this.annotations.get(uri.toString())?.hidden.length;
 	}
 
+	/**
+	 * JetBrains lists the hidden revisions in a panel at the top of the editor with a link to restore them; here it is a
+	 * code lens on the first line.
+	 */
+	hiddenLenses(uri: vscode.Uri): vscode.CodeLens[] {
+		const hidden = this.annotations.get(uri.toString())?.hidden ?? [];
+		if (!hidden.length) {
+			return [];
+		}
+		const range = new vscode.Range(0, 0, 0, 0);
+		return [
+			new vscode.CodeLens(range, { title: `$(eye-closed) ${vscode.l10n.t('Hidden revisions: {0}', hidden.map((h) => shortHash(h)).join(', '))}`, command: '', tooltip: vscode.l10n.t('The annotation is shown as if these commits did not exist') }),
+			new vscode.CodeLens(range, { title: vscode.l10n.t('Restore'), command: 'changeline.annotate.restoreHidden', arguments: [{ uri }], tooltip: vscode.l10n.t('Restore Hidden Revisions') }),
+		];
+	}
+
 	/** JetBrains' "Hide Revision": annotates again as if the commit did not exist (git blame --ignore-rev). */
 	async hideRevision(uri: vscode.Uri, hash: string): Promise<void> {
 		const a = this.annotations.get(uri.toString());
@@ -226,6 +249,7 @@ export class BlameController implements vscode.Disposable {
 			this.annotations.set(uri.toString(), { ...a, lines: blame.lines, commits: blame.commits });
 			vscode.window.visibleTextEditors.filter((e) => e.document.uri.toString() === uri.toString()).forEach((e) => this.render(e));
 			this.updateContext();
+			this.lensesChanged.fire();
 		} catch (e) {
 			await showError(e, vscode.l10n.t('Annotate failed'));
 		}

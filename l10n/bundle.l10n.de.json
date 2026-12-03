@@ -1639,5 +1639,9 @@
 	"View Merge Request": "Merge Request anzeigen",
 	"View Pull Request": "Pull Request anzeigen",
 	"Push the head commit of the request back to the deleted branch {0}": "Den Head-Commit des Requests wieder in den gelöschten Branch {0} pushen",
-	"Restore Branch": "Branch wiederherstellen"
+	"Restore Branch": "Branch wiederherstellen",
+	"Fetching upstream...": "Upstream wird gefetcht…",
+	"Hidden revisions: {0}": "Ausgeblendete Revisionen: {0}",
+	"The annotation is shown as if these commits did not exist": "Die Annotation wird angezeigt, als gäbe es diese Commits nicht",
+	"Restore Hidden Revisions": "Ausgeblendete Revisionen wiederherstellen"
 }
