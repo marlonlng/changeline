@@ -48,6 +48,40 @@ test('launchers encode absolute paths, pass them to the VS Code CLI and exit wit
 	}
 });
 
+const powershell = ['pwsh', 'powershell'].find((exe) => cp.spawnSync(exe, ['-NoProfile', '-Command', 'exit 0']).status === 0);
+
+test('Windows launchers run: the PowerShell script (and on Windows the .cmd files) encode the paths and pass on the exit code', { skip: process.platform !== 'win32' && !powershell ? 'no PowerShell on this machine' : false }, () => {
+	const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-winlauncher-')));
+	try {
+		const capture = path.join(dir, 'url.txt');
+		const js = path.join(dir, 'fake.js');
+		fs.writeFileSync(js, `const fs = require('fs'); const url = process.argv[3]; fs.writeFileSync(${JSON.stringify(capture)}, url); const q = decodeURIComponent(url.slice(url.indexOf('?') + 1)); const done = decodeURIComponent(q.split('&').find((p) => p.startsWith('done=')).slice(5)); setTimeout(() => fs.writeFileSync(done, '4\\n'), 200);`);
+		const fake = path.join(dir, process.platform === 'win32' ? 'fake-code.cmd' : 'fake-code');
+		fs.writeFileSync(fake, process.platform === 'win32' ? `@"${process.execPath}" "${js}" %*\r\n` : `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(js)} "$@"\n`, { mode: 0o755 });
+		const scripts = launcherScripts(fake, 'vscode://marlonlange.changeline', 'win32');
+		for (const [name, text] of Object.entries(scripts)) {
+			fs.writeFileSync(path.join(dir, name), text, { mode: 0o755 });
+		}
+		const name = 'a b+c&d%e#f ä.txt';
+		const run = (kind: 'diff' | 'merge', args: string[]) =>
+			process.platform === 'win32'
+				? cp.spawnSync('cmd.exe', ['/d', '/c', path.join(dir, `changeline-${kind}.cmd`), ...args], { cwd: dir })
+				: cp.spawnSync(powershell!, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'changeline-tool.ps1'), kind, ...args], { cwd: dir });
+		const diff = run('diff', [name, 'right.txt']);
+		assert.equal(diff.status, 4, `exit code of the result: ${diff.stderr}`);
+		const params = parseToolQuery(received(fs.readFileSync(capture, 'utf8')));
+		assert.deepEqual([params.left, params.right], [path.join(dir, name), path.join(dir, 'right.txt')]);
+		assert.ok(!fs.existsSync(params.done), 'the done file is removed');
+		const merge = run('merge', ['l.txt', 'r.txt', 'b.txt', 'out.txt']);
+		assert.equal(merge.status, 4);
+		const m = parseToolQuery(received(fs.readFileSync(capture, 'utf8')));
+		assert.deepEqual([m.local, m.remote, m.base, m.output], ['l.txt', 'r.txt', 'b.txt', 'out.txt'].map((f) => path.join(dir, f)));
+		assert.equal(run('merge', ['only-one']).status, 2, 'usage error');
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test('launchers for Windows and the Git settings for difftool and mergetool', () => {
 	const win = launcherScripts('C:\\Program Files\\Code\\bin\\code.cmd', 'vscode://marlonlange.changeline', 'win32');
 	assert.ok(win['changeline-diff.cmd'].includes('changeline-tool.ps1" diff %*'));
