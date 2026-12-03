@@ -1783,5 +1783,12 @@
 	"Changelists are not used with the staging area.": "Mit der Staging-Area werden keine Changelists verwendet.",
 	"There are no changed lines at the caret.": "An der Cursorposition gibt es keine geänderten Zeilen.",
 	"$(inbox) Saved {0} to the shelf: {1}": "$(inbox) {0} im Shelf gesichert: {1}",
-	"Select shelved changes to unshelve.": "Wählen Sie die Änderungen im Shelf aus, die zurückgeholt werden sollen."
+	"Select shelved changes to unshelve.": "Wählen Sie die Änderungen im Shelf aus, die zurückgeholt werden sollen.",
+	"No changes to create a patch from.": "Keine Änderungen, aus denen ein Patch erstellt werden kann.",
+	"Create Patch from Local Changes": "Patch aus lokalen Änderungen erstellen",
+	"Commit Message:": "Commit-Nachricht:",
+	"The first line names the patch file.": "Die erste Zeile ist der Name der Patch-Datei.",
+	"Create Patch...": "Patch erstellen...",
+	"Remove All Leading Directories": "Alle führenden Verzeichnisse entfernen",
+	"Restore Leading Directory": "Führendes Verzeichnis wiederherstellen"
 }

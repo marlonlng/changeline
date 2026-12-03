@@ -1408,6 +1408,11 @@ interface FakeInputBox {
 	trigger(index: number): Promise<void>;
 }
 
+/** Answers the Create Patch from Local Changes dialog with the preselected files. */
+function localPatchAnswer(spec: import('../../shared/types').DialogSpec, message = 'Local patch'): DialogResult | undefined {
+	return spec.title === 'Create Patch from Local Changes' ? { button: 'ok', values: { files: spec.fields.find((f) => f.id === 'files')!.value as string[], message } } : undefined;
+}
+
 /** Replaces vscode.window.createInputBox with a box that `script` drives once it is shown. */
 function stubInputBox(script: (box: FakeInputBox) => void | Promise<void>): () => void {
 	const w = vscode.window as any;
@@ -2314,13 +2319,14 @@ test('partial changelists: Create Patch, Shelve, Move and Rollback act on the ch
 		return waitFor(() => nodeIn(other.id) && nodeIn(cl.active.id) && nodeIn(other.id), 'the file in both changelists');
 	};
 	api._test.setDialogResponder((spec): DialogResult | undefined =>
-		spec.fields.some((f) => f.id === 'reverse')
+		localPatchAnswer(spec) ??
+		(spec.fields.some((f) => f.id === 'reverse')
 			? { button: 'ok', values: { target: 'clip', base: repo.root, reverse: false } }
 			: spec.title.startsWith('Move')
 				? { button: 'ok', values: { changelist: cl.active.name, comment: '', active: false } }
 				: spec.title === 'Rollback Changes'
 					? { button: 'ok', values: { files: (spec.fields.find((f) => f.id === 'files') as { options: { value: string }[] }).options.map((o) => o.value) } }
-					: undefined,
+					: undefined),
 	);
 	try {
 		let node = await split();
@@ -3146,7 +3152,7 @@ test('Create Patch saves the patch file in the chosen encoding', async () => {
 	const w = vscode.window as any;
 	const save = w.showSaveDialog;
 	w.showSaveDialog = async () => vscode.Uri.file(out);
-	api._test.setDialogResponder((spec) => (spec.title === 'Create Patch' ? { button: 'ok', values: { target: 'file', base: repo.root, reverse: false, encoding: 'UTF-16LE' } } : undefined));
+	api._test.setDialogResponder((spec) => localPatchAnswer(spec) ?? (spec.title === 'Create Patch' ? { button: 'ok', values: { target: 'file', base: repo.root, reverse: false, encoding: 'UTF-16LE' } } : undefined));
 	const restore = stubWindow({ info: () => undefined });
 	try {
 		await vscode.commands.executeCommand('changeline.changes.createPatch', node, [node]);
@@ -3156,7 +3162,7 @@ test('Create Patch saves the patch file in the chosen encoding', async () => {
 		fs.writeFileSync(repo.absolutePath('enc.txt'), 'かな\n');
 		await repo.refresh();
 		const kana = await waitFor(() => api._test.changesView.allFiles().find((f) => f.change.path === 'enc.txt'), 'enc.txt changed again');
-		api._test.setDialogResponder((spec) => (spec.title === 'Create Patch' ? { button: 'ok', values: { target: 'file', base: repo.root, reverse: false, encoding: 'Shift_JIS' } } : undefined));
+		api._test.setDialogResponder((spec) => localPatchAnswer(spec) ?? (spec.title === 'Create Patch' ? { button: 'ok', values: { target: 'file', base: repo.root, reverse: false, encoding: 'Shift_JIS' } } : undefined));
 		await vscode.commands.executeCommand('changeline.changes.createPatch', kana, [kana]);
 		assert.ok(fs.readFileSync(out).includes(Buffer.from([0x2b, 0x82, 0xa9, 0x82, 0xc8])), 'patch written as Shift_JIS in the extension host');
 	} finally {
@@ -5447,6 +5453,78 @@ test('parity: Shelve Silently per changelist, Save to Shelf, Unshelve Silently, 
 		cl.remove(listA.id);
 		await repo.run(['checkout', '--', 'shelf-a.txt', 'shelf-b.txt']).catch(() => undefined);
 		fs.rmSync(repo.absolutePath('shelf-c.txt'), { force: true });
+		await repo.refresh();
+	}
+});
+
+test('parity: Create Patch from Local Changes with files and commit message; Apply Patch with Remove All and Restore Leading Directory, Ctrl+D', async () => {
+	const repo = mainRepo();
+	const cl = api._test.services().changelists;
+	const view = api._test.changesView;
+	const os = await import('os');
+	const out = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-cp-'));
+	const w = vscode.window as any;
+	const save = w.showSaveDialog;
+	let suggested = '';
+	w.showSaveDialog = async (o: vscode.SaveDialogOptions) => ((suggested = path.basename(o.defaultUri!.fsPath)), vscode.Uri.file(path.join(out, suggested)));
+	const restore = stubWindow({ info: () => undefined });
+	const specs: import('../../shared/types').DialogSpec[] = [];
+	try {
+		await commitFile('cp-one.txt', 'one\n', 'cp one');
+		await commitFile('cp-two.txt', 'two\n', 'cp two');
+		fs.writeFileSync(repo.absolutePath('cp-one.txt'), 'one changed\n');
+		fs.writeFileSync(repo.absolutePath('cp-two.txt'), 'two changed\n');
+		await repo.refresh();
+		const one = await waitFor(() => view.allFiles().find((f) => f.change.path === 'cp-one.txt'), 'cp-one.txt listed');
+		const two = await waitFor(() => view.allFiles().find((f) => f.change.path === 'cp-two.txt'), 'cp-two.txt listed');
+		cl.includeOnly([one.abs]);
+		await waitFor(() => view.includedFiles().length === 1, 'only cp-one.txt included');
+		let shown: import('../../shared/types').DiffPreviewData | undefined;
+		api._test.setDialogResponder((spec, preview): DialogResult | undefined => {
+			specs.push(spec);
+			if (spec.title === 'Create Patch from Local Changes') {
+				void preview?.('files', two.id).then((d) => (shown = d));
+				return { button: 'ok', values: { files: [one.id, two.id], message: 'Fix both files\n\nWith a body' } };
+			}
+			return spec.title === 'Create Patch' ? { button: 'ok', values: { target: 'file', base: repo.root, reverse: false, encoding: 'UTF-8' } } : undefined;
+		});
+		await vscode.commands.executeCommand('changeline.changes.createPatch');
+		const dialog = specs.find((s) => s.title === 'Create Patch from Local Changes')!;
+		const files = dialog.fields.find((f) => f.id === 'files')!;
+		assert.ok(files.options!.some((o) => o.value === two.id), 'every change is listed');
+		assert.ok((files.value as string[]).includes(one.id) && !(files.value as string[]).includes(two.id), 'the included changes are checked');
+		assert.ok(dialog.fields.some((f) => f.id === 'message' && f.type === 'textarea'), 'a commit message field');
+		assert.equal(suggested, 'Fix_both_files.patch', 'the first line of the message names the patch file');
+		const written = fs.readFileSync(path.join(out, suggested), 'utf8');
+		assert.match(written, /\+one changed/);
+		assert.match(written, /\+two changed/, 'the checked files are in the patch');
+		await waitFor(() => shown?.right === 'two changed\n', 'the diff pane of the dialog');
+
+		specs.length = 0;
+		const patch = 'diff --git a/deep/dir/pa.txt b/deep/dir/pa.txt\nnew file mode 100644\n--- /dev/null\n+++ b/deep/dir/pa.txt\n@@ -0,0 +1 @@\n+leading dirs\n';
+		const buttons = ['removeAllDirs', 'restoreDir', 'removeAllDirs', 'ok'];
+		api._test.setDialogResponder((spec) => {
+			if (spec.title !== 'Apply Patch') {
+				return undefined;
+			}
+			specs.push(spec);
+			return { button: buttons.shift() ?? 'cancel', values: { files: ['deep/dir/pa.txt'], changelist: cl.active.name, strip: '1', directory: '', threeWay: false, index: false } };
+		});
+		await vscode.env.clipboard.writeText(patch);
+		await vscode.commands.executeCommand('changeline.applyPatchFromClipboard', repo);
+		const labels = specs.map((s) => s.fields.find((f) => f.id === 'files')!.options![0].label);
+		assert.deepEqual(labels, ['deep/dir/pa.txt', 'deep/dir/pa.txt → pa.txt', 'deep/dir/pa.txt', 'deep/dir/pa.txt → pa.txt']);
+		assert.deepEqual(specs.map((s) => s.extraButtons!.some((b) => b.id === 'restoreDir')), [false, true, false, true], 'Restore Leading Directory undoes one step');
+		assert.equal(specs[0].extraButtons!.find((b) => b.id === 'preview')?.key, 'Ctrl+D', 'Show Diff on Ctrl+D');
+		assert.equal(read('pa.txt'), 'leading dirs\n', 'applied without the leading directories');
+		assert.ok(!fs.existsSync(path.join(ws, 'deep')));
+	} finally {
+		restore();
+		w.showSaveDialog = save;
+		api._test.setDialogResponder(undefined);
+		fs.rmSync(out, { recursive: true, force: true });
+		fs.rmSync(path.join(ws, 'pa.txt'), { force: true });
+		await repo.run(['checkout', '--', 'cp-one.txt', 'cp-two.txt']).catch(() => undefined);
 		await repo.refresh();
 	}
 });

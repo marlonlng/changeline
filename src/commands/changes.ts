@@ -578,12 +578,45 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 		return patch;
 	};
 	ctx.register('changeline.changes.createPatch', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
-		let files = sel(node, nodes);
-		if (!files.length) {
-			files = view.includedFiles();
+		const selected = sel(node, nodes).filter((f) => f.group !== 'ignored' && f.group !== 'conflicts');
+		const candidates = selected.length ? selected : view.allFiles().filter((f) => f.group !== 'ignored' && f.group !== 'conflicts');
+		const checked = new Set((selected.length ? selected : view.stagingMode ? candidates : view.includedFiles()).map((f) => f.id));
+		if (!candidates.length) {
+			void vscode.window.showInformationMessage(vscode.l10n.t('No changes to create a patch from.'));
+			return;
 		}
-		const comment = commit.message.split('\n')[0].trim() || (node?.type === 'group' && node.list ? node.list.name : '') || services().changelists.active.name;
-		const fileName = `${comment.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').slice(0, 60) || 'changes'}.patch`;
+		const comment = commit.message.trim() || (node?.type === 'group' && node.list ? node.list.name : '') || services().changelists.active.name;
+		const result = await showDialog(
+			{
+				title: vscode.l10n.t('Create Patch from Local Changes'),
+				fields: [
+					{
+						id: 'files',
+						type: 'checklist',
+						label: plural(candidates.length, '{0} file', '{0} files'),
+						value: candidates.filter((f) => checked.has(f.id)).map((f) => f.id),
+						options: candidates.map((f) => ({ value: f.id, label: f.change.path, description: f.group === 'changelist' && f.listId ? services().changelists.get(f.listId)?.name : undefined, status: f.change.status })),
+						required: true,
+					},
+					{ id: 'preview', type: 'diffPreview' },
+					{ id: 'message', type: 'textarea', label: vscode.l10n.t('Commit Message:'), value: comment, rows: 3, description: vscode.l10n.t('The first line names the patch file.') },
+				],
+				okLabel: vscode.l10n.t('Create Patch...'),
+				width: 900,
+			},
+			undefined,
+			async (_field, value) => {
+				const f = candidates.find((x) => x.id === value);
+				return f && localChangePreview({ repo: f.repo, change: f.change, listId: f.group === 'changelist' ? f.listId : undefined });
+			},
+		);
+		if (!result) {
+			return;
+		}
+		const chosen = new Set(result.values.files as string[]);
+		const files = candidates.filter((f) => chosen.has(f.id));
+		const subject = String(result.values.message ?? '').split('\n')[0].trim();
+		const fileName = `${subject.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').slice(0, 60) || 'changes'}.patch`;
 		await savePatch(await localPatch(files), fileName, groupByRepo(files).size === 1 ? [...groupByRepo(files).keys()][0].root : undefined);
 	});
 	const conflictsOf = (node?: ChangeNode, nodes?: ChangeNode[]) =>

@@ -454,6 +454,8 @@ export async function applyPatchText(repo: Repository, text: string, label: stri
 	let values: Record<string, unknown> = {};
 	let result: Awaited<ReturnType<typeof showDialog>>;
 	const overrides = new Map<string, string>();
+	/** The file mappings before each Strip Directory / Remove All Leading Directories, for Restore Leading Directory. */
+	const stripped: Map<string, string>[] = [];
 	const mapped = (v: Record<string, unknown>, f: string) => {
 		const override = overrides.get(f);
 		if (override) {
@@ -492,12 +494,14 @@ export async function applyPatchText(repo: Repository, text: string, label: stri
 				extraButtons: [
 					{ id: 'map', label: vscode.l10n.t('Map File...') },
 					{ id: 'stripDir', label: vscode.l10n.t('Strip Directory...') },
+					{ id: 'removeAllDirs', label: vscode.l10n.t('Remove All Leading Directories') },
+					...(stripped.length ? [{ id: 'restoreDir', label: vscode.l10n.t('Restore Leading Directory') }] : []),
 					{ id: 'baseDir', label: vscode.l10n.t('Set Base Directory...') },
 					...(overrides.size ? [{ id: 'resetDirs', label: vscode.l10n.t('Reset Directories') }] : []),
-					{ id: 'preview', label: vscode.l10n.t('Show Diff') },
+					{ id: 'preview', label: vscode.l10n.t('Show Diff'), key: 'Ctrl+D' },
 					{ id: 'shelf', label: vscode.l10n.t('Import to Shelf') },
 				],
-				width: 640,
+				width: 760,
 			});
 			if (result?.button === 'shelf') {
 				await services().shelf.importPatch(repo, label.replace(/\.(patch|diff)$/, ''), text);
@@ -509,14 +513,37 @@ export async function applyPatchText(repo: Repository, text: string, label: stri
 				await mapPatchFile(repo, files, overrides, (f) => mapped(values, f));
 				continue;
 			}
-			if (result?.button === 'stripDir' || result?.button === 'baseDir') {
+			if (result?.button === 'stripDir' || result?.button === 'baseDir' || result?.button === 'removeAllDirs') {
 				values = result.values;
-				await adjustPatchDirectories(repo, files, overrides, (f) => mapped(values, f), result.button === 'stripDir' ? 'strip' : 'base');
+				const before = new Map(overrides);
+				if (result.button === 'removeAllDirs') {
+					for (const f of files) {
+						const target = mapped(values, f);
+						if (target.includes('/')) {
+							overrides.set(f, path.posix.basename(target));
+						}
+					}
+				} else {
+					await adjustPatchDirectories(repo, files, overrides, (f) => mapped(values, f), result.button === 'stripDir' ? 'strip' : 'base');
+				}
+				if (result.button !== 'baseDir' && (before.size !== overrides.size || [...overrides].some(([k, v]) => before.get(k) !== v))) {
+					stripped.push(before);
+				}
+				continue;
+			}
+			if (result?.button === 'restoreDir') {
+				values = result.values;
+				const previous = stripped.pop();
+				if (previous) {
+					overrides.clear();
+					previous.forEach((v, k) => overrides.set(k, v));
+				}
 				continue;
 			}
 			if (result?.button === 'resetDirs') {
 				values = result.values;
 				overrides.clear();
+				stripped.length = 0;
 				continue;
 			}
 			if (result?.button !== 'preview') {
