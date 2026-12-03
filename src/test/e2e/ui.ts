@@ -1920,6 +1920,76 @@ test('push dialog: commits to push, new branch marker, push to a remote', async 
 	}
 });
 
+test('push dialog: file toolbar, Show Diff with Ctrl+D and the context menu, Edit Source, Edit and Define Remote', async () => {
+	const r = repo();
+	const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'jg-pf-'));
+	const bare2 = fs.mkdtempSync(path.join(os.tmpdir(), 'jg-pf2-'));
+	cp.execFileSync('git', ['init', '-q', '--bare', bare]);
+	cp.execFileSync('git', ['init', '-q', '--bare', bare2]);
+	const original = r.state.branch!;
+	await r.addRemote('pfremote', bare);
+	await r.checkout(original, { newBranch: 'push-files' });
+	fs.mkdirSync(path.join(ws, 'pf', 'sub'), { recursive: true });
+	fs.writeFileSync(path.join(ws, 'pf', 'a.txt'), 'a\n');
+	fs.writeFileSync(path.join(ws, 'pf', 'sub', 'b.txt'), 'b\n');
+	await r.stage(['pf/a.txt', 'pf/sub/b.txt']);
+	await r.commit({ message: 'push files commit' });
+	await r.refresh();
+	const tabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs.map((tab) => tab.label));
+	api._test.setDialogResponder((spec) =>
+		spec.title === 'Edit Remote' ? { button: 'ok', values: { name: 'pfrenamed', url: bare } } : spec.title === 'Define Remote' ? { button: 'ok', values: { name: 'pfdefined', url: bare2 } } : undefined,
+	);
+	try {
+		await vscode.commands.executeCommand('changeline.push', r);
+		const v = await webview(/^Push Commits/);
+		await v.waitFor(`[...document.querySelectorAll('.commit .name')].some((e) => e.textContent === 'push files commit')`, 'the commit to push');
+		await v.clickText('.commit', 'push files commit');
+		await v.waitFor(`[...document.querySelectorAll('.files .jg-row')].some((e) => e.textContent.includes('b.txt'))`, 'changed files of the commit');
+		await v.click('.files-toolbar button[title="Collapse All"]');
+		await v.waitFor(`![...document.querySelectorAll('.files .jg-row')].some((e) => e.textContent.includes('a.txt'))`, 'Collapse All hides the files');
+		await v.click('.files-toolbar button[title="Expand All"]');
+		await v.waitFor(`[...document.querySelectorAll('.files .jg-row')].some((e) => e.textContent.includes('a.txt'))`, 'Expand All shows them again');
+		await v.click('.files-toolbar button[title="Group by Directory"]');
+		await v.waitFor(`!document.querySelector('.files .jg-row .codicon-folder') && document.querySelectorAll('.files .jg-row').length === 2`, 'a flat list without directories');
+		await v.click('.files-toolbar button[title="Group by Directory"]');
+		await v.waitFor(`!!document.querySelector('.files .jg-row .codicon-folder')`, 'grouped by directory again');
+
+		await v.clickText('.files .jg-row', 'a.txt');
+		await v.key('d', { ctrl: true }, '.files .jg-file-tree');
+		await waitFor(() => tabs().includes('Diff: a.txt'), 'Ctrl+D shows the diff of the selected file');
+		await v.key('F4', {}, '.files .jg-file-tree');
+		await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath === path.join(ws, 'pf', 'a.txt'), 'F4 opens the file of the working tree');
+		await v.eval(`(() => { const row = [...document.querySelectorAll('.files .jg-row')].find((e) => e.textContent.includes('b.txt')); const b = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: b.left + 10, clientY: b.top + 5 })); })()`);
+		await v.waitFor(`[...document.querySelectorAll('.jg-menu *')].some((e) => e.textContent === 'Show Diff (Ctrl+D)')`, 'context menu of the file');
+		await v.eval(`[...document.querySelectorAll('.jg-menu *')].filter((e) => e.textContent.trim() === 'Show Diff (Ctrl+D)').pop().click()`);
+		await waitFor(() => tabs().includes('Diff: b.txt'), 'Show Diff from the context menu');
+
+		await v.click('.target-link');
+		await v.waitFor(`!!document.querySelector('.target-editor select')`, 'target editor');
+		await v.select('.target-editor select', 'pfremote');
+		await v.waitFor(`[...document.querySelectorAll('.target-editor select option')].some((o) => o.textContent === "Edit Remote 'pfremote'...")`, 'Edit Remote for the chosen remote');
+		await v.select('.target-editor select', ':edit');
+		await v.waitFor(`document.querySelector('.target-link')?.textContent.trim().startsWith('pfrenamed :')`, 'the remote was renamed from the push dialog');
+		assert.ok((await r.getRemotes()).some((x) => x.name === 'pfrenamed'));
+		await v.click('.target-link');
+		await v.waitFor(`!!document.querySelector('.target-editor select')`, 'target editor again');
+		await v.select('.target-editor select', ':define');
+		await v.waitFor(`document.querySelector('.target-link')?.textContent.trim().startsWith('pfdefined :')`, 'Define Remote also when remotes exist');
+		assert.ok((await r.getRemotes()).some((x) => x.name === 'pfdefined'));
+	} finally {
+		api._test.setDialogResponder(undefined);
+		await closeAll();
+		for (const name of ['pfremote', 'pfrenamed', 'pfdefined']) {
+			await r.removeRemote(name).catch(() => undefined);
+		}
+		await r.checkout(original);
+		await r.run(['branch', '-D', 'push-files']).catch(() => undefined);
+		await r.refresh();
+		fs.rmSync(bare, { recursive: true, force: true });
+		fs.rmSync(bare2, { recursive: true, force: true });
+	}
+});
+
 /** The rows of the open quick pick as the workbench renders them. */
 async function quickPickRows(): Promise<string[]> {
 	const wb = await workbench();

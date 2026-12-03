@@ -3,7 +3,7 @@ import './style.css';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { CommitInfo, FileChange } from '../../src/shared/types';
-import { Checkbox, FileTree, Icon, PopupMenu, useKeys, useSplitter } from '../common/components';
+import { Checkbox, FileTree, Icon, IconButton, PopupMenu, useKeys, useSplitter } from '../common/components';
 import { formatDate } from '../common/format';
 import { call } from '../common/rpc';
 import { isProtectedBranch } from '../../src/shared/branchPattern';
@@ -49,6 +49,9 @@ function App() {
 	const [tags, setTags] = useState<'all' | 'follow'>('all');
 	const [runHooks, setRunHooks] = useState(true);
 	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+	const [fileMenu, setFileMenu] = useState<{ x: number; y: number; path: string } | null>(null);
+	const [groupByDir, setGroupByDir] = useState(true);
+	const [collapseAll, setCollapseAll] = useState<{ all: boolean; n: number } | undefined>();
 	const [busy, setBusy] = useState(false);
 	const [leftWidth, onSplit] = useSplitter('push', 480, { min: 260 });
 
@@ -90,6 +93,42 @@ function App() {
 		update(await call<Target>('retarget', { root: target.root, remote, remoteBranch }));
 	};
 
+	const defineRemote = async (target: Target) => {
+		setEditing(null);
+		const nt = await call<Target | undefined>('defineRemote', { root: target.root });
+		if (nt) {
+			update(nt);
+		}
+	};
+
+	const editRemote = async (target: Target, remote: string) => {
+		setEditing(null);
+		const nt = await call<Target | undefined>('editRemote', { root: target.root, remote, remoteBranch: target.remoteBranch });
+		if (nt) {
+			update(nt);
+		}
+	};
+
+	/** Show Diff (Ctrl+D) of a changed file: of the selected commit or of all commits of the selected branch line. */
+	const showDiff = (path: string | undefined) => {
+		if (!path) {
+			return;
+		}
+		if (selectedRange) {
+			void call('targetDiff', { ...selectedRange, path });
+		} else if (selectedCommit) {
+			void call('diff', { root: selectedCommit.root, hash: selectedCommit.hash, path });
+		}
+	};
+
+	/** Edit Source (F4): the file in the working tree. */
+	const editSource = (path: string | undefined) => {
+		const root = selectedRange?.root ?? selectedCommit?.root;
+		if (path && root) {
+			void call('editSource', { root, path });
+		}
+	};
+
 	const push = async (force?: 'lease') => {
 		setBusy(true);
 		try {
@@ -113,7 +152,7 @@ function App() {
 			setDetails(null);
 		} else if (e.key === 'Escape' && !editing) {
 			void call('cancel');
-		} else if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !editing && (e.target as HTMLElement).tagName !== 'INPUT' && (e.target as HTMLElement).tagName !== 'BUTTON') {
+		} else if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !editing && (e.target as HTMLElement).tagName !== 'INPUT' && (e.target as HTMLElement).tagName !== 'BUTTON' && (e.target as HTMLElement).tagName !== 'SELECT' && !(e.target as HTMLElement).closest?.('.right')) {
 			const root = selectedRange?.root ?? selectedCommit?.root ?? targets[0]?.root;
 			if (root && targets.find((x) => x.root === root)?.remote) {
 				e.preventDefault();
@@ -148,21 +187,13 @@ function App() {
 								<span class="branch">{target.sourceLabel}</span>
 								<span class="arrow">→</span>
 								{editing === target.root ? (
-									<TargetEditor target={target} onDone={(r, b) => retarget(target, r, b)} onCancel={() => setEditing(null)} />
+									<TargetEditor target={target} onDone={(r, b) => retarget(target, r, b)} onCancel={() => setEditing(null)} onDefine={() => defineRemote(target)} onEdit={(r) => editRemote(target, r)} />
 								) : target.remote ? (
 									<a class="jg-link target-link" title={t('Click to edit the push target')} onClick={() => setEditing(target.root)}>
 										{target.remote} : {target.remoteBranch}
 									</a>
 								) : (
-									<a
-										class="jg-link"
-										onClick={async () => {
-											const nt = await call<Target | undefined>('defineRemote', { root: target.root });
-											if (nt) {
-												update(nt);
-											}
-										}}
-									>
+									<a class="jg-link" onClick={() => defineRemote(target)}>
 										{t('Define remote')}
 									</a>
 								)}
@@ -194,21 +225,56 @@ function App() {
 					))}
 				</div>
 				<div class="jg-splitter-v" onMouseDown={onSplit as any} />
-				<div class="right jg-scroll">
-					{selectedRange && <div class="jg-muted range-head">{plural(selectedRange.count, 'All changes of {0} commit', 'All changes of {0} commits')}</div>}
-					{selectedCommit || selectedRange ? (
-						<FileTree
-							files={files}
-							groupByDir={true}
-							selected={selectedFiles}
-							onSelect={setSelectedFiles}
-							onOpen={(f) => (selectedRange ? call('targetDiff', { ...selectedRange, path: f.path }) : call('diff', { root: selectedCommit!.root, hash: selectedCommit!.hash, path: f.path }))}
-						/>
-					) : (
-						<div class="jg-empty">{t('Select a commit to see its changes')}</div>
-					)}
+				<div
+					class="right"
+					onKeyDown={(e) => {
+						if (e.key.toLowerCase() === 'd' && (e.metaKey || e.ctrlKey) && selectedFiles.length) {
+							e.preventDefault();
+							showDiff(selectedFiles[0]);
+						} else if (e.key === 'F4' && selectedFiles.length) {
+							e.preventDefault();
+							editSource(selectedFiles[0]);
+						}
+					}}
+				>
+					<div class="jg-toolbar files-toolbar">
+						<IconButton icon="diff" title={t('Show Diff (Ctrl+D)')} disabled={!selectedFiles.length} onClick={() => showDiff(selectedFiles[0])} />
+						<IconButton icon="go-to-file" title={t('Edit Source (F4)')} disabled={!selectedFiles.length} onClick={() => editSource(selectedFiles[0])} />
+						<span class="sep" />
+						<IconButton icon="expand-all" title={t('Expand All')} disabled={!groupByDir} onClick={() => setCollapseAll({ all: false, n: (collapseAll?.n ?? 0) + 1 })} />
+						<IconButton icon="collapse-all" title={t('Collapse All')} disabled={!groupByDir} onClick={() => setCollapseAll({ all: true, n: (collapseAll?.n ?? 0) + 1 })} />
+						<IconButton icon="list-tree" title={t('Group by Directory')} active={groupByDir} onClick={() => setGroupByDir(!groupByDir)} />
+					</div>
+					<div class="files jg-scroll">
+						{selectedRange && <div class="jg-muted range-head">{plural(selectedRange.count, 'All changes of {0} commit', 'All changes of {0} commits')}</div>}
+						{selectedCommit || selectedRange ? (
+							<FileTree
+								files={files}
+								groupByDir={groupByDir}
+								collapseAll={collapseAll}
+								selected={selectedFiles}
+								onSelect={setSelectedFiles}
+								onOpen={(f) => showDiff(f.path)}
+								hoverActions={[{ icon: 'go-to-file', title: t('Edit Source (F4)'), run: (f) => editSource(f.path) }]}
+								onContextMenu={(f, e) => setFileMenu({ x: e.clientX, y: e.clientY, path: f.path })}
+							/>
+						) : (
+							<div class="jg-empty">{t('Select a commit to see its changes')}</div>
+						)}
+					</div>
 				</div>
 			</div>
+			{fileMenu && (
+				<PopupMenu
+					x={fileMenu.x}
+					y={fileMenu.y}
+					onClose={() => setFileMenu(null)}
+					items={[
+						{ label: t('Show Diff (Ctrl+D)'), icon: 'diff', onClick: () => showDiff(fileMenu.path) },
+						{ label: t('Edit Source (F4)'), icon: 'go-to-file', onClick: () => editSource(fileMenu.path) },
+					]}
+				/>
+			)}
 			{details && (
 				<div class="details-popup jg-menu" role="dialog" onClick={() => setDetails(null)}>
 					<div class="details-hash">
@@ -283,15 +349,42 @@ function App() {
 	);
 }
 
-function TargetEditor(props: { target: Target; onDone: (remote: string, branch: string) => void; onCancel: () => void }) {
+const DEFINE_REMOTE = ':define';
+const EDIT_REMOTE = ':edit';
+
+function TargetEditor(props: { target: Target; onDone: (remote: string, branch: string) => void; onCancel: () => void; onDefine: () => void; onEdit: (remote: string) => void }) {
 	const [remote, setRemote] = useState(props.target.remote ?? props.target.remotes[0] ?? 'origin');
 	const [branch, setBranch] = useState(props.target.remoteBranch);
+	const leaves = (e: FocusEvent) => !(e.relatedTarget instanceof HTMLElement && e.relatedTarget.closest('.target-editor'));
 	return (
 		<span class="target-editor">
-			<select value={remote} onChange={(e) => setRemote((e.target as HTMLSelectElement).value)}>
+			<select
+				value={remote}
+				title={t('Remote')}
+				onChange={(e) => {
+					const v = (e.target as HTMLSelectElement).value;
+					if (v === DEFINE_REMOTE) {
+						props.onDefine();
+					} else if (v === EDIT_REMOTE) {
+						props.onEdit(remote);
+					} else {
+						setRemote(v);
+					}
+				}}
+				onKeyDown={(e) => {
+					if (e.key === 'Escape') {
+						e.stopPropagation();
+						props.onCancel();
+					}
+				}}
+				onBlur={(e) => leaves(e as unknown as FocusEvent) && props.onDone(remote, branch.trim())}
+			>
 				{props.target.remotes.map((r) => (
 					<option value={r}>{r}</option>
 				))}
+				<option disabled>──────</option>
+				<option value={EDIT_REMOTE}>{t('Edit Remote \'{0}\'...', remote)}</option>
+				<option value={DEFINE_REMOTE}>{t('Define Remote...')}</option>
 			</select>
 			<span>:</span>
 			<datalist id={`branches-${props.target.root}`}>
@@ -304,7 +397,8 @@ function TargetEditor(props: { target: Target; onDone: (remote: string, branch: 
 				list={`branches-${props.target.root}`}
 				value={branch}
 				ref={(el) => {
-					if (el) {
+					if (el && !el.dataset.focused) {
+						el.dataset.focused = '1';
 						setTimeout(() => el.focus(), 0);
 					}
 				}}
@@ -319,7 +413,7 @@ function TargetEditor(props: { target: Target; onDone: (remote: string, branch: 
 						props.onCancel();
 					}
 				}}
-				onBlur={() => props.onDone(remote, branch.trim())}
+				onBlur={(e) => leaves(e as unknown as FocusEvent) && props.onDone(remote, branch.trim())}
 			/>
 		</span>
 	);

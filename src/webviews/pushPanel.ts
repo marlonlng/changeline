@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import * as vscode from 'vscode';
 import { commitFileTarget, openDiff, revisionTarget } from '../diff';
 import type { PushParams, Repository } from '../git/repository';
@@ -191,6 +192,28 @@ export class PushPanel extends WebviewPanelBase {
 				const idx = this.targets.findIndex((t) => t.root === p.root);
 				this.targets[idx] = await buildTarget(repo, undefined, name);
 				return this.targets[idx];
+			},
+			editRemote: async (p: { root: string; remote: string; remoteBranch: string }) => {
+				const repo = this.repo(p.root);
+				const { editRemote } = await import('../commands/remote');
+				const name = await editRemote(repo, p.remote);
+				if (!name) {
+					return undefined;
+				}
+				await repo.getRefs();
+				const idx = this.targets.findIndex((t) => t.root === p.root);
+				const old = this.targets[idx];
+				this.targets[idx] = await buildTarget(repo, old.source === 'HEAD' ? undefined : old.source, name, p.remoteBranch);
+				this.targets[idx].selected = old.selected;
+				return this.targets[idx];
+			},
+			editSource: async (p: { root: string; path: string }) => {
+				const file = this.repo(p.root).absolutePath(p.path);
+				if (!fs.existsSync(file)) {
+					void vscode.window.showWarningMessage(vscode.l10n.t('{0} does not exist in the working tree.', p.path));
+					return;
+				}
+				await vscode.window.showTextDocument(vscode.Uri.file(file), { preview: false });
 			},
 			push: async (p: { targets: { root: string; remote: string; remoteBranch: string; selected: boolean }[]; force?: 'lease' | 'force'; tags: 'none' | 'all' | 'follow'; runHooks: boolean }) => {
 				await services().context.workspaceState.update('changeline.push.tags', p.tags);

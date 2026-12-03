@@ -256,11 +256,11 @@ export async function pullDialog(repo: Repository): Promise<void> {
 	await handleOutcome(repo, outcome, vscode.l10n.t('Pulled {0}/{1}', remote, branch));
 }
 
-/** Edit Remote dialog (name and URL), from Manage Remotes and the remote nodes of the log's branches pane. */
-export async function editRemote(repo: Repository, remoteName: string): Promise<void> {
+/** Edit Remote dialog (name and URL), from Manage Remotes, the Push dialog and the remote nodes of the log's branches pane; returns the name of the remote after editing. */
+export async function editRemote(repo: Repository, remoteName: string): Promise<string | undefined> {
 	const r = (await repo.getRemotes()).find((x) => x.name === remoteName);
 	if (!r) {
-		return;
+		return undefined;
 	}
 	const result = await showDialog({
 		title: vscode.l10n.t('Edit Remote'),
@@ -270,15 +270,17 @@ export async function editRemote(repo: Repository, remoteName: string): Promise<
 		],
 		okLabel: vscode.l10n.t('Save'),
 	});
-	if (result) {
-		const name = String(result.values.name).trim();
-		if (name !== r.name) {
-			await repo.renameRemote(r.name, name);
-		}
-		if (String(result.values.url).trim() !== r.fetchUrl) {
-			await repo.setRemoteUrl(name, String(result.values.url).trim());
-		}
+	if (!result) {
+		return undefined;
 	}
+	const name = String(result.values.name).trim();
+	if (name !== r.name) {
+		await repo.renameRemote(r.name, name);
+	}
+	if (String(result.values.url).trim() !== r.fetchUrl) {
+		await repo.setRemoteUrl(name, String(result.values.url).trim());
+	}
+	return name;
 }
 
 export async function removeRemote(repo: Repository, remoteName: string): Promise<void> {

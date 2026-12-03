@@ -1738,5 +1738,8 @@
 	"Add Roots": "Wurzelverzeichnisse hinzufügen",
 	"Configure...": "Konfigurieren…",
 	"Unregistered VCS root detected: {0} is the root of a Git repository, but it is not registered.": "Nicht registriertes VCS-Wurzelverzeichnis erkannt: {0} ist das Wurzelverzeichnis eines Git-Repositorys, aber nicht registriert.",
-	"Unregistered VCS roots detected: {0} are roots of Git repositories, but they are not registered.": "Nicht registrierte VCS-Wurzelverzeichnisse erkannt: {0} sind Wurzelverzeichnisse von Git-Repositorys, aber nicht registriert."
+	"Unregistered VCS roots detected: {0} are roots of Git repositories, but they are not registered.": "Nicht registrierte VCS-Wurzelverzeichnisse erkannt: {0} sind Wurzelverzeichnisse von Git-Repositorys, aber nicht registriert.",
+	"{0} does not exist in the working tree.": "{0} existiert im Arbeitsverzeichnis nicht.",
+	"Edit Remote '{0}'...": "Remote „{0}“ bearbeiten…",
+	"Define Remote...": "Remote festlegen…"
 }
