@@ -3981,9 +3981,28 @@
 					"markdownDescription": "%config.commit.wrapWhenTypingReachesRightMargin%"
 				},
 				"changeline.commit.messageInspections": {
-					"type": "boolean",
-					"default": true,
-					"markdownDescription": "%config.commit.messageInspections%"
+					"type": "object",
+					"default": {
+						"subjectLength": true,
+						"blankLine": true,
+						"bodyLineLength": true
+					},
+					"markdownDescription": "%config.commit.messageInspections%",
+					"properties": {
+						"subjectLength": {
+							"type": "boolean",
+							"description": "%config.commit.messageInspections.subjectLength%"
+						},
+						"blankLine": {
+							"type": "boolean",
+							"description": "%config.commit.messageInspections.blankLine%"
+						},
+						"bodyLineLength": {
+							"type": "boolean",
+							"description": "%config.commit.messageInspections.bodyLineLength%"
+						}
+					},
+					"additionalProperties": false
 				},
 				"changeline.commit.signOff": {
 					"type": "boolean",
@@ -4089,6 +4108,27 @@
 					"type": "string",
 					"default": "\\b(TODO|FIXME)\\b",
 					"markdownDescription": "%config.commit.todoPattern%"
+				},
+				"changeline.commit.updateCopyright": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.commit.updateCopyright%"
+				},
+				"changeline.commit.copyrightNotice": {
+					"type": "string",
+					"default": "",
+					"markdownDescription": "%config.commit.copyrightNotice%",
+					"editPresentation": "multilineText"
+				},
+				"changeline.commit.copyrightScope": {
+					"type": "string",
+					"default": "",
+					"markdownDescription": "%config.commit.copyrightScope%"
+				},
+				"changeline.commit.checkMaliciousDependencies": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.commit.checkMaliciousDependencies%"
 				},
 				"changeline.commit.offerDeleteEmptyChangelist": {
 					"type": "boolean",

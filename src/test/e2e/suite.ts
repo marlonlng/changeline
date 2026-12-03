@@ -1379,9 +1379,12 @@ test('review comments in the editor: threads, review comment, reply, resolve', a
 type Answer = (message: string, items: string[]) => string | undefined;
 
 /** Answers modals and pickers the extension raises (the test shares the extension's `vscode` API object). */
-function stubWindow(h: { warning?: Answer; info?: Answer; quickPick?: (items: any[]) => any }): () => void {
+function stubWindow(h: { warning?: Answer; info?: Answer; quickPick?: (items: any[]) => any; inputBox?: (options: vscode.InputBoxOptions) => string | undefined }): () => void {
 	const w = vscode.window as any;
-	const orig = { showWarningMessage: w.showWarningMessage, showInformationMessage: w.showInformationMessage, showQuickPick: w.showQuickPick };
+	const orig = { showWarningMessage: w.showWarningMessage, showInformationMessage: w.showInformationMessage, showQuickPick: w.showQuickPick, showInputBox: w.showInputBox };
+	if (h.inputBox) {
+		w.showInputBox = async (options: vscode.InputBoxOptions) => h.inputBox!(options ?? {});
+	}
 	const strings = (rest: unknown[]) => rest.filter((r): r is string => typeof r === 'string');
 	if (h.warning) {
 		w.showWarningMessage = async (m: string, ...rest: unknown[]) => h.warning!(m, strings(rest));
@@ -4763,6 +4766,96 @@ test('diff viewer parity: HEAD commit above the left pane, caret for F4, read-on
 		fs.chmodSync(abs, 0o644);
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 		await repo.restore(['parity.txt']);
+		await repo.refresh();
+	}
+});
+
+test('parity: Update copyright, Check malicious dependencies, Check TODO after the commit, TODO filter, test task and Run tool', async () => {
+	const repo = mainRepo();
+	const commit = api._test.commit;
+	const run = (message: string, options: Partial<typeof commit.options>) => commit.commit({ message, amend: false, push: false, options: { ...commit.options, checkTodo: false, checksAfterCommit: false, updateCopyright: false, checkMaliciousDependencies: false, ...options } });
+	const head = async (rel: string) => (await repo.getContent('HEAD', rel)).toString();
+	const g = globalThis as any;
+	const realFetch = g.fetch;
+	const queries: any[] = [];
+	let offline = false;
+	g.fetch = async (url: string, init?: { body?: string }) => {
+		if (!String(url).startsWith('https://api.osv.dev/')) {
+			return realFetch(url, init);
+		}
+		if (offline) {
+			throw new TypeError('fetch failed');
+		}
+		const body = JSON.parse(init!.body!);
+		queries.push(body);
+		const results = body.queries.map((q: { package: { name: string } }) => (q.package.name === 'evil-pkg' ? { vulns: [{ id: 'MAL-2025-1' }] } : {}));
+		return new Response(JSON.stringify({ results }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+	};
+	const asked: string[] = [];
+	let answer: string | undefined;
+	let input: string | undefined;
+	let picked: string | undefined;
+	const restore = stubWindow({ warning: (m) => (asked.push(m), answer), inputBox: () => input, quickPick: (items) => items.find((i: { label: string }) => i.label === picked) });
+	const tasksFile = path.join(ws, '.vscode', 'tasks.json');
+	try {
+		await setting('commit.copyrightNotice', 'Copyright (c) $years Changeline Test');
+		await setting('commit.copyrightScope', 'parity-*.ts');
+		await commitFile('parity-copyright.ts', '/*\n * Copyright (c) 2019 Changeline Test\n */\nexport const a = 1;\n', 'copyright base');
+		await commitFile('parity-plain.md', '# Plain\n', 'plain base');
+		const year = new Date().getFullYear();
+		const ts = await changeOnly('parity-copyright.ts', '/*\n * Copyright (c) 2019 Changeline Test\n */\nexport const a = 2;\n');
+		const md = await changeOnly('parity-plain.md', '# Plain changed\n');
+		api._test.services().changelists.includeOnly([ts, md]);
+		await waitFor(() => api._test.changesView.includedFiles().length === 2, 'both files included');
+		assert.equal(await run('copyright', { updateCopyright: true }), true);
+		assert.equal(await head('parity-copyright.ts'), `/*\n * Copyright (c) 2019-${year} Changeline Test\n */\nexport const a = 2;\n`, 'the notice of the file was updated');
+		assert.equal(await head('parity-plain.md'), '# Plain changed\n', 'a file outside the scope keeps its content');
+
+		fs.mkdirSync(path.join(ws, 'deps'), { recursive: true });
+		await commitFile('deps/package.json', JSON.stringify({ dependencies: { 'left-pad': '1.3.0' } }, null, 2) + '\n', 'deps base');
+		await changeOnly('deps/package.json', JSON.stringify({ dependencies: { 'left-pad': '1.3.0', 'evil-pkg': '1.0.0' } }, null, 2) + '\n');
+		answer = undefined;
+		assert.equal(await run('evil', { checkMaliciousDependencies: true }), false, 'a malicious dependency stops the commit');
+		assert.ok(asked.some((m) => /1 malicious dependency found:\nevil-pkg@1\.0\.0 \(npm\): MAL-2025-1/.test(m)), asked.join(' | '));
+		assert.deepEqual(queries.at(-1), { queries: [{ package: { name: 'evil-pkg', ecosystem: 'npm' }, version: '1.0.0' }] }, 'only the added dependency is looked up');
+		offline = true;
+		asked.length = 0;
+		assert.equal(await run('evil offline', { checkMaliciousDependencies: true }), true, 'without a connection the check is skipped');
+		assert.equal(asked.length, 0, asked.join(' | '));
+		offline = false;
+
+		await commitFile('parity-todo.txt', 'x\n', 'todo base');
+		await changeOnly('parity-todo.txt', 'x\n// TODO after the commit\n');
+		asked.length = 0;
+		assert.equal(await run('todo after', { checkTodo: true, checksAfterCommit: true }), true, 'Check TODO does not block with advanced checks after the commit');
+		assert.ok(!asked.some((m) => /TODO item found/.test(m)), asked.join(' | '));
+		assert.match((await commit.postCommitChecks).join(), /1 new TODO item was committed: parity-todo\.txt:2/);
+
+		input = 'FIXME|XXX';
+		assert.equal(await commit.configureTodoFilter(), 'FIXME|XXX');
+		assert.equal(vscode.workspace.getConfiguration('changeline').get('commit.todoPattern'), 'FIXME|XXX', 'Configure sets the TODO filter');
+
+		fs.mkdirSync(path.dirname(tasksFile), { recursive: true });
+		fs.writeFileSync(tasksFile, JSON.stringify({ version: '2.0.0', tasks: [{ label: 'jg-parity-tests', type: 'shell', command: 'exit 0', presentation: { reveal: 'never' }, problemMatcher: [] }] }));
+		await waitFor(async () => (await vscode.tasks.fetchTasks()).some((t) => t.name === 'jg-parity-tests'), 'tasks.json picked up');
+		picked = 'jg-parity-tests';
+		assert.equal(await commit.chooseTestTask(), 'jg-parity-tests');
+		assert.equal(vscode.workspace.getConfiguration('changeline').get('commit.testTask'), 'jg-parity-tests', 'Choose task sets the test task');
+		assert.ok((await commit.taskNames()).includes('jg-parity-tests'), 'Run tool offers the tasks');
+		await commit.setAfterCommitTask('jg-parity-tests');
+		assert.equal(vscode.workspace.getConfiguration('changeline').get('commit.afterCommitTask'), 'jg-parity-tests');
+		await commit.setAfterCommitTask('');
+		assert.equal(vscode.workspace.getConfiguration('changeline').inspect('commit.afterCommitTask')?.workspaceValue, undefined, 'None runs no tool');
+	} finally {
+		restore();
+		g.fetch = realFetch;
+		for (const key of ['commit.copyrightNotice', 'commit.copyrightScope', 'commit.todoPattern']) {
+			await setting(key, undefined);
+		}
+		await setting('commit.testTask', undefined, vscode.ConfigurationTarget.Workspace);
+		await setting('commit.afterCommitTask', undefined, vscode.ConfigurationTarget.Workspace);
+		fs.rmSync(tasksFile, { force: true });
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 		await repo.refresh();
 	}
 });

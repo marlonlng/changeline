@@ -3,6 +3,7 @@ import type { CommitController } from '../commit';
 import { canGenerateMessage, commitDiff, generateCommitMessage, pickModel } from '../generateMessage';
 import { forgetIssueRules, issueRules } from '../issueLinks';
 import { services } from '../services';
+import { messageInspections } from '../shared/commitMessage';
 import type { IssueRule } from '../shared/issueLinks';
 import { capitalize, config } from '../util';
 import { DialogOverlay, withDialogOrigin } from '../webviews/dialogOverlay';
@@ -181,6 +182,10 @@ export class CommitMessageView implements vscode.WebviewViewProvider, vscode.Dis
 			},
 			generate: () => this.generate(),
 			symbols: (p: { word: string }) => this.symbols(p.word),
+			configureTodo: () => this.controller.configureTodoFilter(),
+			chooseTestTask: () => this.controller.chooseTestTask(),
+			tasks: () => this.controller.taskNames(),
+			setAfterCommitTask: (p: { name: string }) => this.controller.setAfterCommitTask(p.name),
 		};
 	}
 
@@ -252,7 +257,10 @@ export class CommitMessageView implements vscode.WebviewViewProvider, vscode.Dis
 			conflicts: repos.reduce((n, r) => n + r.state.conflicts.length, 0),
 			subjectLimit: config('commit.subjectLengthLimit', 72),
 			bodyLimit: config('commit.bodyLineLengthLimit', 72),
-			showInspections: config('commit.messageInspections', true),
+			inspections: messageInspections(config<unknown>('commit.messageInspections', true)),
+			todoPattern: config('commit.todoPattern', '\\b(TODO|FIXME)\\b'),
+			testTask: config('commit.testTask', ''),
+			afterCommitTask: config('commit.afterCommitTask', ''),
 			wrapMargin: config('commit.wrapWhenTypingReachesRightMargin', false) ? config('commit.bodyLineLengthLimit', 72) : 0,
 			completions: [...new Set(this.changes.allFiles().flatMap((f) => [f.change.path, f.change.path.slice(f.change.path.lastIndexOf('/') + 1)]))],
 			issueRules: this.rules,

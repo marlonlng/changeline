@@ -662,12 +662,12 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.commit.subjectLengthLimit', setting('number', 72, 'Warn when the commit subject line is longer than this (0 = off).')),
     ('changeline.commit.bodyLineLengthLimit', setting('number', 72, 'Warn when a commit body line is longer than this (0 = off).')),
     ('changeline.commit.wrapWhenTypingReachesRightMargin', setting('boolean', False, 'Wrap the commit message when typing reaches the right margin (`changeline.commit.bodyLineLengthLimit`), like *Wrap when typing reaches right margin* in JetBrains IDEs.')),
-    ('changeline.commit.messageInspections', setting('boolean', True, 'Show commit message inspections (subject length, blank line).')),
+    ('changeline.commit.messageInspections', setting('object', O(subjectLength=True, blankLine=True, bodyLineLength=True), 'Commit message inspections to apply (*Commit message inspections*): the subject line length (`changeline.commit.subjectLengthLimit`), the blank line between subject and body, and the length of body lines (`changeline.commit.bodyLineLengthLimit`).', properties=O(subjectLength=O(type='boolean', description='Limit the subject line length'), blankLine=O(type='boolean', description='Blank line between subject and body'), bodyLineLength=O(type='boolean', description='Limit the body line length')), additionalProperties=False)),
     ('changeline.commit.signOff', setting('boolean', False, 'Default for "Sign-off commit".')),
     ('changeline.commit.runHooks', setting('boolean', True, 'Default for "Run Git hooks".')),
     ('changeline.commit.analyzeCode', setting('boolean', False, 'Default for "Analyze code" before commit (checks VS Code problems in the committed files).')),
     ('changeline.commit.checkTodo', setting('boolean', True, 'Default for "Check TODO" before commit.')),
-    ('changeline.commit.checksAfterCommit', setting('boolean', True, 'Default for "Run advanced checks after a commit is done": Run tests and Analyze code run after the commit instead of before it.')),
+    ('changeline.commit.checksAfterCommit', setting('boolean', True, 'Default for "Run advanced checks after a commit is done": Run tests, Analyze code and Check TODO run after the commit instead of before it.')),
     ('changeline.commit.nonModal', setting('boolean', True, 'Commit from the Commit tool window (*Use non-modal commit interface*). Off: Commit opens the Commit Changes dialog in an editor tab with the files, the message and the options; the tab can be moved to a window of its own.')),
     ('changeline.commit.toggleControls', setting('boolean', False, 'Hide the commit message and the checkboxes in Local Changes until Commit is invoked; they hide again after the commit (*Toggle commit controls* in the advanced settings of JetBrains IDEs).')),
     ('changeline.commit.clearInitialMessage', setting('boolean', False, 'Clear the commit message after a commit (*Clear initial commit message*). Off: the message stays as the comment of the changelist, like in JetBrains IDEs.')),
@@ -684,6 +684,10 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.commit.showPushDialogOnlyForProtected', setting('boolean', False, 'Show the Push dialog for *Commit and Push* only when the branch goes to a protected branch (`changeline.push.protectedBranches`).')),
     ('changeline.commit.warnInDetachedHeadOrRebase', setting('boolean', True, 'Warn when committing in detached HEAD state or during a rebase.')),
     ('changeline.commit.todoPattern', setting('string', '\\b(TODO|FIXME)\\b', 'Regular expression of the *Check TODO* commit check (case-insensitive).')),
+    ('changeline.commit.updateCopyright', setting('boolean', False, 'Default for "Update copyright" before commit: puts the notice of `changeline.commit.copyrightNotice` at the top of the committed files or updates the notice they have.')),
+    ('changeline.commit.copyrightNotice', setting('string', '', 'Copyright notice of *Update copyright* (JetBrains copyright profile), without comment characters; the comment syntax follows the file type. `$year` is the current year, `$years` the range from the first year of the notice the file had, e.g. `Copyright (c) $years Jane Doe`. Several lines are allowed (`\\n`).', editPresentation='multilineText')),
+    ('changeline.commit.copyrightScope', setting('string', '', 'Files *Update copyright* applies to: glob patterns relative to the repository, separated by `,` or `;`, e.g. `src/**/*.ts`. Empty: every file with a known comment syntax.')),
+    ('changeline.commit.checkMaliciousDependencies', setting('boolean', True, 'Default for "Check malicious dependencies" before commit: the dependencies added to package.json, requirements*.txt and pyproject.toml are looked up in OSV.dev, and advisories of malicious packages (MAL-…) ask whether to commit anyway. Skipped when OSV.dev cannot be reached.')),
     ('changeline.commit.offerDeleteEmptyChangelist', setting('boolean', True, 'Offer to delete a changelist that became empty after a commit.')),
     ('changeline.changes.groupBy', setting('string', 'none', 'Grouping of the Local Changes tree.', enum=['none', 'directory'])),
     ('changeline.changes.groupByRepository', setting('boolean', True, 'Group changes by repository when the workspace has several.')),
@@ -861,6 +865,9 @@ for key, prop in configuration['properties'].items():
             prop[field] = localize(f"config.{short(key)}", prop[field])
     if 'enumDescriptions' in prop:
         prop['enumDescriptions'] = [localize(f"config.{short(key)}.{value}", text) for value, text in zip(prop['enum'], prop['enumDescriptions'])]
+    for sub, sub_prop in prop.get('properties', {}).items():
+        if 'description' in sub_prop:
+            sub_prop['description'] = localize(f"config.{short(key)}.{sub}", sub_prop['description'])
 for color in colors:
     color['description'] = localize(f"color.{short(color['id'])}", color['description'])
 

@@ -3,8 +3,11 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import type { CommitFile, Repository } from './git/repository';
+import { hostFetch } from './hosting/http';
 import { services } from './services';
 import { workingChunks } from './chunks';
+import { commentStyle, inScope, updateCopyright } from './shared/copyright';
+import { changedDependencies, Dependency, findMaliciousPackages, manifestEcosystem, parseDependencies } from './shared/dependencies';
 import { applyLines, chunkKey, chunkLineKey, DiffChunk, diffLines, isBinary, splitLines } from './shared/diff';
 import { config, pathKey, plural, showError } from './util';
 import type { ChangesView, FileNode } from './views/changesView';
@@ -26,6 +29,8 @@ export interface CommitOptions {
 	gpgSign: boolean;
 	runTests: boolean;
 	checksAfterCommit: boolean;
+	updateCopyright: boolean;
+	checkMaliciousDependencies: boolean;
 }
 
 export interface CommitRequest {
@@ -148,6 +153,8 @@ export class CommitController implements vscode.Disposable {
 			gpgSign: st.get('changeline.commit.gpgSign', false),
 			runTests: st.get('changeline.commit.runTests', false),
 			checksAfterCommit: st.get('changeline.commit.checksAfterCommit', config('commit.checksAfterCommit', true)),
+			updateCopyright: st.get('changeline.commit.updateCopyright', config('commit.updateCopyright', false)),
+			checkMaliciousDependencies: st.get('changeline.commit.checkMaliciousDependencies', config('commit.checkMaliciousDependencies', true)),
 		};
 	}
 
@@ -312,10 +319,14 @@ export class CommitController implements vscode.Disposable {
 			if (!(await this.checkFiles([...filesByRepo.values()].flat()))) {
 				return false;
 			}
-			const after = req.options.checksAfterCommit && !req.push && (req.options.runTests || req.options.analyzeCode);
-			if (!(await this.runChecks([...filesByRepo.values()].flat(), after ? { ...req.options, runTests: false, analyzeCode: false } : req.options))) {
+			if (req.options.checkMaliciousDependencies && !(await this.checkDependencies([...filesByRepo.values()].flat()))) {
 				return false;
 			}
+			const after = req.options.checksAfterCommit && !req.push && (req.options.runTests || req.options.analyzeCode || req.options.checkTodo);
+			if (!(await this.runChecks([...filesByRepo.values()].flat(), after ? { ...req.options, runTests: false, analyzeCode: false, checkTodo: false } : req.options))) {
+				return false;
+			}
+			const bases = new Map(repos.map((r) => [r, r.state.head]));
 			const committed: { repo: Repository; count: number }[] = [];
 			for (const repo of repos) {
 				const files = filesByRepo.get(repo) ?? [];
@@ -370,7 +381,7 @@ export class CommitController implements vscode.Disposable {
 				this.afterCommitTool = this.runTool(tool);
 			}
 			if (after) {
-				this.postCommitChecks = this.runChecksAfterCommit([...filesByRepo.values()].flat(), req.options, subject);
+				this.postCommitChecks = this.runChecksAfterCommit([...filesByRepo.values()].flat(), req.options, subject, bases);
 			}
 			await this.cleanupChangelists();
 			this.onDidCommitEmitter.fire();
@@ -433,10 +444,15 @@ export class CommitController implements vscode.Disposable {
 		return result;
 	}
 
-	/** "Reformat code", "Rearrange code", "Optimize imports" and "Cleanup" before commit, for fully included text files. */
+	/** "Update copyright", "Reformat code", "Rearrange code", "Optimize imports" and "Cleanup" before commit, for fully included text files. */
 	private async prepareFiles(files: FileNode[], options: CommitOptions): Promise<void> {
-		if (!options.reformatCode && !options.optimizeImports && !options.cleanupCode && !options.rearrangeCode) {
+		if (!options.reformatCode && !options.optimizeImports && !options.cleanupCode && !options.rearrangeCode && !options.updateCopyright) {
 			return;
+		}
+		const notice = options.updateCopyright ? config<string>('commit.copyrightNotice', '') : '';
+		if (options.updateCopyright && !notice.trim()) {
+			const open = vscode.l10n.t('Open Settings');
+			void vscode.window.showWarningMessage(vscode.l10n.t('Update copyright is on, but no copyright notice is configured.'), open).then((c) => c === open && vscode.commands.executeCommand('workbench.action.openSettings', 'changeline.commit.copyrightNotice'));
 		}
 		const cl = services().changelists;
 		for (const f of files) {
@@ -460,6 +476,15 @@ export class CommitController implements vscode.Disposable {
 					await vscode.commands.executeCommand(action.command.command, ...(action.command.arguments ?? []));
 				}
 			};
+			if (notice.trim() && commentStyle(f.change.path) && inScope(f.change.path, config('commit.copyrightScope', ''))) {
+				const text = doc.getText();
+				const next = updateCopyright(text, f.change.path, notice, new Date().getFullYear());
+				if (next !== text) {
+					const we = new vscode.WorkspaceEdit();
+					we.replace(uri, new vscode.Range(0, 0, doc.lineCount, 0), next);
+					await vscode.workspace.applyEdit(we);
+				}
+			}
 			if (options.cleanupCode) {
 				await sourceAction(vscode.CodeActionKind.SourceFixAll);
 			}
@@ -574,10 +599,16 @@ export class CommitController implements vscode.Disposable {
 	/** Checks running after the last commit (JetBrains: "Run advanced checks after a commit is done"); tests can await them. */
 	postCommitChecks: Promise<string[]> = Promise.resolve([]);
 
-	/** Runs tests and code analysis after the commit in the background and reports problems without blocking the commit. */
-	private async runChecksAfterCommit(files: FileNode[], options: CommitOptions, subject: string): Promise<string[]> {
+	/** Runs tests, code analysis and Check TODO after the commit in the background and reports problems without blocking the commit. */
+	private async runChecksAfterCommit(files: FileNode[], options: CommitOptions, subject: string, bases: Map<Repository, string | undefined>): Promise<string[]> {
 		return vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: vscode.l10n.t('Running commit checks...') }, async () => {
 			const problems: string[] = [];
+			if (options.checkTodo) {
+				const todos = await this.findTodos(files, (repo) => ({ from: bases.get(repo), to: 'HEAD' }));
+				if (todos.length) {
+					problems.push(plural(todos.length, '{0} new TODO item was committed:', '{0} new TODO items were committed:') + ` ${todos.slice(0, 10).join(', ')}${todos.length > 10 ? ', …' : ''}`);
+				}
+			}
 			if (options.runTests) {
 				const result = await this.testTask();
 				if (result && result.exitCode !== 0) {
@@ -652,22 +683,67 @@ export class CommitController implements vscode.Disposable {
 		});
 	}
 
+	/** JetBrains' "Choose configuration" of the Run tests check: picks the VS Code task that runs the tests (`changeline.commit.testTask`). */
+	async chooseTestTask(tasks?: vscode.Task[]): Promise<string | undefined> {
+		const all = tasks ?? (await vscode.tasks.fetchTasks());
+		const current = config<string>('commit.testTask', '');
+		const pick = await vscode.window.showQuickPick(
+			all.map((t) => ({ label: t.name, description: t.source, picked: t.name === current })),
+			{ title: vscode.l10n.t('Run Tests before Commit'), placeHolder: vscode.l10n.t('Select the task that runs your tests (saved in changeline.commit.testTask)') },
+		);
+		if (!pick) {
+			return undefined;
+		}
+		await vscode.workspace.getConfiguration('changeline').update('commit.testTask', pick.label, vscode.ConfigurationTarget.Workspace);
+		this.onDidChangeEmitter.fire({});
+		return pick.label;
+	}
+
+	/** The Configure link of Check TODO: edits the TODO filter (`changeline.commit.todoPattern`). */
+	async configureTodoFilter(): Promise<string | undefined> {
+		const pattern = await vscode.window.showInputBox({
+			title: vscode.l10n.t('TODO Filter'),
+			prompt: vscode.l10n.t('Regular expression of the TODO items Check TODO looks for (case-insensitive)'),
+			value: config('commit.todoPattern', '\\b(TODO|FIXME)\\b'),
+			validateInput: (v) => {
+				try {
+					new RegExp(v);
+					return v.trim() ? undefined : vscode.l10n.t('Enter a regular expression');
+				} catch {
+					return vscode.l10n.t('Invalid regular expression');
+				}
+			},
+		});
+		if (pattern === undefined) {
+			return undefined;
+		}
+		await vscode.workspace.getConfiguration('changeline').update('commit.todoPattern', pattern, vscode.ConfigurationTarget.Global);
+		this.onDidChangeEmitter.fire({});
+		return pattern;
+	}
+
+	/** The tasks the "Run tool" of the commit options can run after a commit. */
+	async taskNames(): Promise<string[]> {
+		return [...new Set((await vscode.tasks.fetchTasks()).map((t) => t.name))].sort((a, b) => a.localeCompare(b));
+	}
+
+	/** Chooses the "Run tool" after commit (`changeline.commit.afterCommitTask`); an empty name runs none. */
+	async setAfterCommitTask(name: string): Promise<void> {
+		await vscode.workspace.getConfiguration('changeline').update('commit.afterCommitTask', name || undefined, vscode.ConfigurationTarget.Workspace);
+		this.onDidChangeEmitter.fire({});
+	}
+
 	/** Runs the test task (asking for it once); undefined when no task was chosen. */
 	private async testTask(): Promise<{ label: string; exitCode: number | undefined } | undefined> {
 		const tasks = await vscode.tasks.fetchTasks();
 		let label = config<string>('commit.testTask', '');
 		let task = tasks.find((t) => t.name === label || `${t.source}: ${t.name}` === label);
 		if (!task) {
-			const pick = await vscode.window.showQuickPick(
-				tasks.map((t) => ({ label: t.name, description: t.source, task: t })),
-				{ title: vscode.l10n.t('Run Tests before Commit'), placeHolder: vscode.l10n.t('Select the task that runs your tests (saved in changeline.commit.testTask)') },
-			);
-			if (!pick) {
+			label = (await this.chooseTestTask(tasks)) ?? '';
+			task = tasks.find((t) => t.name === label);
+			if (!task) {
 				return undefined;
 			}
-			task = pick.task;
-			label = task.name;
-			await vscode.workspace.getConfiguration('changeline').update('commit.testTask', label, vscode.ConfigurationTarget.Workspace);
 		}
 		const execution = await vscode.tasks.executeTask(task);
 		const exitCode = await new Promise<number | undefined>((resolve) => {
@@ -704,29 +780,7 @@ export class CommitController implements vscode.Disposable {
 			}
 		}
 		if (options.checkTodo) {
-			const todos: string[] = [];
-			for (const f of files) {
-				if (f.change.status === 'D') {
-					continue;
-				}
-				const [head, work] = await Promise.all([
-					f.change.status === 'M' ? f.repo.getContentOrEmpty('HEAD', f.change.path, { filters: true }) : Promise.resolve(Buffer.alloc(0)),
-					f.repo.readWorkingFile(f.change.path),
-				]);
-				if (!work || isBinary(work)) {
-					continue;
-				}
-				const oldLines = splitLines(head?.toString('utf8') ?? '');
-				const newLines = splitLines(work.toString('utf8'));
-				const todoPattern = todoRegex();
-				for (const chunk of diffLines(oldLines, newLines)) {
-					for (let i = chunk.newStart; i < chunk.newEnd; i++) {
-						if (todoPattern.test(newLines[i])) {
-							todos.push(`${f.change.path}:${i + 1}`);
-						}
-					}
-				}
-			}
+			const todos = await this.findTodos(files);
 			if (todos.length) {
 				const choice = await vscode.window.showWarningMessage(
 					plural(todos.length, '{0} new TODO item found:', '{0} new TODO items found:') + `\n${todos.slice(0, 10).join('\n')}${todos.length > 10 ? '\n…' : ''}`,
@@ -739,6 +793,79 @@ export class CommitController implements vscode.Disposable {
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * The lines matching the TODO filter that the files add: the working files against HEAD, or, after a commit, the
+	 * committed versions against the commit before it (`refs`).
+	 */
+	private async findTodos(files: FileNode[], refs?: (repo: Repository) => { from?: string; to: string }): Promise<string[]> {
+		const todos: string[] = [];
+		const todoPattern = todoRegex();
+		for (const f of files) {
+			if (f.change.status === 'D') {
+				continue;
+			}
+			const r = refs?.(f.repo);
+			const [before, after] = r
+				? await Promise.all([r.from ? f.repo.getContentOrEmpty(r.from, f.change.origPath ?? f.change.path, { filters: true }) : Promise.resolve(Buffer.alloc(0)), f.repo.getContentOrEmpty(r.to, f.change.path, { filters: true })])
+				: await Promise.all([f.change.status === 'M' ? f.repo.getContentOrEmpty('HEAD', f.change.path, { filters: true }) : Promise.resolve(Buffer.alloc(0)), f.repo.readWorkingFile(f.change.path)]);
+			if (!after || isBinary(after)) {
+				continue;
+			}
+			const oldLines = splitLines(before?.toString('utf8') ?? '');
+			const newLines = splitLines(after.toString('utf8'));
+			for (const chunk of diffLines(oldLines, newLines)) {
+				for (let i = chunk.newStart; i < chunk.newEnd; i++) {
+					if (todoPattern.test(newLines[i])) {
+						todos.push(`${f.change.path}:${i + 1}`);
+					}
+				}
+			}
+		}
+		return todos;
+	}
+
+	/**
+	 * JetBrains' "Check malicious dependencies": the dependencies that the changed package.json, requirements*.txt and
+	 * pyproject.toml files add or change are looked up in OSV.dev; advisories of malicious packages (MAL-…) ask whether
+	 * to commit anyway. Without a connection to OSV.dev the check is skipped.
+	 */
+	private async checkDependencies(files: FileNode[]): Promise<boolean> {
+		const deps: Dependency[] = [];
+		for (const f of files) {
+			if (f.change.status === 'D' || !manifestEcosystem(f.change.path)) {
+				continue;
+			}
+			const [head, work] = await Promise.all([
+				f.change.status === 'M' || f.change.status === 'R' ? f.repo.getContentOrEmpty('HEAD', f.change.origPath ?? f.change.path, { filters: true }) : Promise.resolve(undefined),
+				f.repo.readWorkingFile(f.change.path),
+			]);
+			if (work) {
+				deps.push(...changedDependencies(head ? parseDependencies(f.change.path, head.toString('utf8')) : [], parseDependencies(f.change.path, work.toString('utf8'))));
+			}
+		}
+		if (!deps.length) {
+			return true;
+		}
+		let found: Awaited<ReturnType<typeof findMaliciousPackages>>;
+		try {
+			found = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: vscode.l10n.t('Checking dependencies...') }, () => findMaliciousPackages(deps, (url, init) => hostFetch(url, init)));
+		} catch {
+			vscode.window.setStatusBarMessage(vscode.l10n.t('Dependencies not checked: OSV.dev cannot be reached.'), 6000);
+			return true;
+		}
+		if (!found.length) {
+			return true;
+		}
+		const list = found.map((m) => `${m.dependency.name}${m.dependency.version ? `@${m.dependency.version}` : ''} (${m.dependency.ecosystem}): ${m.advisories.join(', ')}`);
+		const commit = vscode.l10n.t('Commit Anyway');
+		const choice = await vscode.window.showWarningMessage(
+			plural(found.length, '{0} malicious dependency found:', '{0} malicious dependencies found:') + `\n${list.slice(0, 10).join('\n')}${list.length > 10 ? '\n…' : ''}`,
+			{ modal: true },
+			commit,
+		);
+		return choice === commit;
 	}
 
 	/**

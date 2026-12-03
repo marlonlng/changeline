@@ -76,9 +76,28 @@ body {
 	gap: 6px;
 }
 
-.options .field input {
+.options .field input,
+.options .field select {
 	flex: 1;
 	min-width: 0;
+}
+
+.option-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.option-row .jg-check {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.option-row .jg-link {
+	flex: none;
 }
 
 .footer {

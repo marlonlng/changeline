@@ -828,6 +828,49 @@ test('commit message view: inspections, options, commit button, amend, message h
 	api._test.commit.setMessage('');
 });
 
+test('parity: commit options with Configure for Check TODO, Choose task, Run tool from the tasks; inspections one by one', async () => {
+	await vscode.commands.executeCommand('workbench.view.extension.changeline-commit');
+	const v = await webview('Commit');
+	const cfg = vscode.workspace.getConfiguration('changeline');
+	const tasksFile = path.join(ws, '.vscode', 'tasks.json');
+	const w = vscode.window as any;
+	const orig = { showInputBox: w.showInputBox, showQuickPick: w.showQuickPick };
+	const asked: string[] = [];
+	w.showInputBox = async (o: vscode.InputBoxOptions) => (asked.push(`input:${o.title}`), 'HACK');
+	w.showQuickPick = async (items: Promise<vscode.QuickPickItem[]> | vscode.QuickPickItem[], o: vscode.QuickPickOptions) => (asked.push(`pick:${o.title}`), (await items).find((i) => i.label === 'jg-ui-tests'));
+	try {
+		await cfg.update('commit.messageInspections', { blankLine: false }, vscode.ConfigurationTarget.Global);
+		await v.type('textarea.message', 'Short subject\nno blank line');
+		await v.type('textarea.message', 'This subject line is much too long for a commit message and it goes on and on and on\nno blank line');
+		await v.waitFor(`[...document.querySelectorAll('.problems .problem')].some((p) => /Subject line is too long/.test(p.textContent)) && ![...document.querySelectorAll('.problems .problem')].some((p) => /Missing blank line/.test(p.textContent))`, 'only the enabled inspections');
+		await v.type('textarea.message', '');
+
+		fs.mkdirSync(path.dirname(tasksFile), { recursive: true });
+		fs.writeFileSync(tasksFile, JSON.stringify({ version: '2.0.0', tasks: [{ label: 'jg-ui-tests', type: 'shell', command: 'exit 0', presentation: { reveal: 'never' }, problemMatcher: [] }] }));
+		await waitFor(async () => (await vscode.tasks.fetchTasks()).some((t) => t.name === 'jg-ui-tests'), 'tasks.json picked up');
+		await v.click('button[title^="Commit Options"]');
+		await v.waitFor(`!!document.querySelector('.options .configure-todo')`, 'Configure next to Check TODO');
+		await v.click('.options .configure-todo');
+		await waitFor(() => vscode.workspace.getConfiguration('changeline').get('commit.todoPattern') === 'HACK', 'TODO filter configured');
+		await v.waitFor(`[...document.querySelectorAll('.options label.jg-check')].some((l) => l.textContent.includes('Check TODO (HACK)'))`, 'the filter is shown with Check TODO');
+		await v.click('.options .choose-task');
+		await waitFor(() => vscode.workspace.getConfiguration('changeline').get('commit.testTask') === 'jg-ui-tests', 'test task chosen');
+		await v.waitFor(`[...document.querySelectorAll('.options label.jg-check')].some((l) => l.textContent.includes('Run tests (jg-ui-tests)'))`, 'the task is shown with Run tests');
+		await v.waitFor(`[...document.querySelectorAll('.options select.after-commit-task option')].some((o) => o.value === 'jg-ui-tests')`, 'Run tool lists the tasks');
+		await v.select('.options select.after-commit-task', 'jg-ui-tests');
+		await waitFor(() => vscode.workspace.getConfiguration('changeline').get('commit.afterCommitTask') === 'jg-ui-tests', 'Run tool chosen');
+		assert.deepEqual(asked, ['input:TODO Filter', 'pick:Run Tests before Commit']);
+		await v.click('button[title^="Commit Options"]');
+	} finally {
+		Object.assign(w, orig);
+		await cfg.update('commit.messageInspections', undefined, vscode.ConfigurationTarget.Global);
+		await cfg.update('commit.todoPattern', undefined, vscode.ConfigurationTarget.Global);
+		await cfg.update('commit.testTask', undefined, vscode.ConfigurationTarget.Workspace);
+		await cfg.update('commit.afterCommitTask', undefined, vscode.ConfigurationTarget.Workspace);
+		fs.rmSync(tasksFile, { force: true });
+	}
+});
+
 test('log: graph, labels, details, merge parents, text filter, highlight, collapse linear branches, branches pane', async () => {
 	await vscode.commands.executeCommand('changeline.showLog');
 	const v = await webview('Log');

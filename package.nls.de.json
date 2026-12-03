@@ -186,7 +186,7 @@
 	"config.commit.clickAction.source": "Datei öffnen",
 	"config.commit.subjectLengthLimit": "Warnen, wenn die Betreffzeile des Commits länger ist (0 = aus).",
 	"config.commit.bodyLineLengthLimit": "Warnen, wenn eine Zeile im Text des Commits länger ist (0 = aus).",
-	"config.commit.messageInspections": "Prüfungen der Commit-Nachricht anzeigen (Länge des Betreffs, Leerzeile).",
+	"config.commit.messageInspections": "Anzuwendende Prüfungen der Commit-Nachricht (*Commit message inspections*): die Länge der Betreffzeile (`changeline.commit.subjectLengthLimit`), die Leerzeile zwischen Betreff und Text und die Länge der Textzeilen (`changeline.commit.bodyLineLengthLimit`).",
 	"config.commit.signOff": "Voreinstellung für „Sign-off für Commit“.",
 	"config.commit.runHooks": "Voreinstellung für „Git-Hooks ausführen“.",
 	"config.commit.analyzeCode": "Voreinstellung für „Code analysieren“ vor dem Commit (prüft die VS-Code-Probleme in den committeten Dateien).",
@@ -364,7 +364,7 @@
 	"command.log.compareVersions": "Versionen vergleichen",
 	"command.annotate.revision": "Revision annotieren",
 	"config.annotate.showCommitNumber": "Die Commit-Nummer in Annotationen zeigen: die Position des Commits in der Historie der Datei, der älteste ist 1.",
-	"config.commit.checksAfterCommit": "Voreinstellung für „Erweiterte Prüfungen nach dem Commit ausführen“: Tests und Code-Analyse laufen nach dem Commit statt davor.",
+	"config.commit.checksAfterCommit": "Voreinstellung für „Erweiterte Prüfungen nach dem Commit ausführen“: Tests, Code-Analyse und „TODOs prüfen“ laufen nach dem Commit statt davor.",
 	"config.commit.clearInitialMessage": "Die Commit-Nachricht nach einem Commit leeren (*Clear initial commit message*). Aus: Die Nachricht bleibt als Kommentar der Changelist stehen, wie in JetBrains-IDEs.",
 	"config.commit.largeFileLimit": "Warnen, wenn Dateien größer als so viele MB committet werden (*Warn when committing files larger than*; 0 = aus).",
 	"config.commit.warnAboutBadFileNames": "Warnen, wenn Dateien mit Namen committet werden, die auf anderen Systemen Probleme machen können (reservierte oder ungültige Namen unter Windows; unter Windows nicht geprüft).",
@@ -494,5 +494,12 @@
 	"command.directoryMappings": "Verzeichniszuordnungen…",
 	"config.repositories.roots": "Verzeichniszuordnungen (*Settings › Version Control › Directory Mappings*): weitere Git-Wurzelverzeichnisse, absolut oder relativ zum ersten Arbeitsbereichsordner, z. B. Repositorys unterhalb von `changeline.repositoryScanMaxDepth`. Bearbeitet mit *Verzeichniszuordnungen…* und *Wurzelverzeichnisse hinzufügen* in der Benachrichtigung *Nicht registriertes VCS-Wurzelverzeichnis erkannt*.",
 	"config.repositories.ignored": "Verzeichnisse ohne Versionskontrolle (*Keine* in den Verzeichniszuordnungen): dort gefundene Repositorys werden nicht registriert, absolut oder relativ zum ersten Arbeitsbereichsordner.",
-	"config.vcsOperations.items": "Befehle des Popups VCS-Operationen (⌥\\` / ⌃V), wie *Menus and Toolbars* in JetBrains-IDEs: Befehls-IDs in ihrer Reihenfolge, `-` für ein Trennzeichen und `-Titel` für einen Abschnitt mit Titel. Befehle für die aktuelle Datei erscheinen nur, wenn der aktive Editor eine Datei eines Repositorys zeigt."
+	"config.vcsOperations.items": "Befehle des Popups VCS-Operationen (⌥\\` / ⌃V), wie *Menus and Toolbars* in JetBrains-IDEs: Befehls-IDs in ihrer Reihenfolge, `-` für ein Trennzeichen und `-Titel` für einen Abschnitt mit Titel. Befehle für die aktuelle Datei erscheinen nur, wenn der aktive Editor eine Datei eines Repositorys zeigt.",
+	"config.commit.messageInspections.subjectLength": "Länge der Betreffzeile begrenzen",
+	"config.commit.messageInspections.blankLine": "Leerzeile zwischen Betreff und Text",
+	"config.commit.messageInspections.bodyLineLength": "Länge der Textzeilen begrenzen",
+	"config.commit.updateCopyright": "Voreinstellung für „Copyright aktualisieren“ vor dem Commit: setzt den Hinweis aus `changeline.commit.copyrightNotice` an den Anfang der committeten Dateien oder aktualisiert ihren vorhandenen Hinweis.",
+	"config.commit.copyrightNotice": "Copyright-Hinweis für *Update copyright* (Copyright-Profil in JetBrains), ohne Kommentarzeichen; die Kommentarsyntax richtet sich nach dem Dateityp. `$year` ist das aktuelle Jahr, `$years` der Zeitraum ab dem ersten Jahr des bisherigen Hinweises der Datei, z. B. `Copyright (c) $years Jane Doe`. Mehrere Zeilen sind möglich (`\\n`).",
+	"config.commit.copyrightScope": "Dateien, für die *Update copyright* gilt: Glob-Muster relativ zum Repository, getrennt durch `,` oder `;`, z. B. `src/**/*.ts`. Leer: jede Datei mit bekannter Kommentarsyntax.",
+	"config.commit.checkMaliciousDependencies": "Voreinstellung für „Schädliche Abhängigkeiten prüfen“ vor dem Commit: Die in package.json, requirements*.txt und pyproject.toml hinzugefügten Abhängigkeiten werden bei OSV.dev nachgeschlagen; Meldungen zu schädlichen Paketen (MAL-…) fragen, ob trotzdem committet werden soll. Ohne Verbindung zu OSV.dev entfällt die Prüfung."
 }

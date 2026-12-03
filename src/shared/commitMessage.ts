@@ -82,3 +82,40 @@ export function addBlankLine(message: string): string {
 	const lines = message.split('\n');
 	return lines.length > 1 && lines[1].trim() !== '' ? [lines[0], '', ...lines.slice(1)].join('\n') : message;
 }
+
+/** The commit message inspections that can be turned on and off one by one (JetBrains: Commit message inspections). */
+export interface MessageInspections {
+	subjectLength: boolean;
+	blankLine: boolean;
+	bodyLineLength: boolean;
+}
+
+export type MessageProblem = { kind: 'subjectLength'; length: number; limit: number } | { kind: 'blankLine' } | { kind: 'bodyLineLength'; line: number; limit: number };
+
+/** The inspections of `changeline.commit.messageInspections`: an object with one switch per inspection, or the older boolean for all of them. */
+export function messageInspections(value: unknown): MessageInspections {
+	if (typeof value === 'boolean') {
+		return { subjectLength: value, blankLine: value, bodyLineLength: value };
+	}
+	const v = value && typeof value === 'object' ? (value as Partial<Record<keyof MessageInspections, unknown>>) : {};
+	return { subjectLength: v.subjectLength !== false, blankLine: v.blankLine !== false, bodyLineLength: v.bodyLineLength !== false };
+}
+
+/** The problems the enabled inspections find in a commit message; a limit of 0 turns its length inspection off. */
+export function messageProblems(message: string, inspections: MessageInspections, subjectLimit: number, bodyLimit: number): MessageProblem[] {
+	const problems: MessageProblem[] = [];
+	const lines = message.split('\n');
+	if (inspections.subjectLength && subjectLimit > 0 && lines[0].length > subjectLimit) {
+		problems.push({ kind: 'subjectLength', length: lines[0].length, limit: subjectLimit });
+	}
+	if (inspections.blankLine && lines.length > 1 && lines[1].trim() !== '') {
+		problems.push({ kind: 'blankLine' });
+	}
+	if (inspections.bodyLineLength && bodyLimit > 0) {
+		const long = lines.slice(2).findIndex((l) => l.length > bodyLimit);
+		if (long >= 0) {
+			problems.push({ kind: 'bodyLineLength', line: long + 3, limit: bodyLimit });
+		}
+	}
+	return problems;
+}

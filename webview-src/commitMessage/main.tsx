@@ -2,7 +2,7 @@ import '../common/base.css';
 import './style.css';
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { addBlankLine, completeWord, wordAt, wrapBody, wrapTyping } from '../../src/shared/commitMessage';
+import { addBlankLine, completeWord, MessageInspections, messageProblems, wordAt, wrapBody, wrapTyping } from '../../src/shared/commitMessage';
 import { IssueRule, linkIssues } from '../../src/shared/issueLinks';
 import { Checkbox, IconButton } from '../common/components';
 import { call, on, send } from '../common/rpc';
@@ -22,6 +22,8 @@ interface Options {
 	gpgSign: boolean;
 	runTests: boolean;
 	checksAfterCommit: boolean;
+	updateCopyright: boolean;
+	checkMaliciousDependencies: boolean;
 }
 
 interface ViewState {
@@ -39,7 +41,10 @@ interface ViewState {
 	conflicts: number;
 	subjectLimit: number;
 	bodyLimit: number;
-	showInspections: boolean;
+	inspections: MessageInspections;
+	todoPattern: string;
+	testTask: string;
+	afterCommitTask: string;
 	wrapMargin: number;
 	completions: string[];
 	issueRules: IssueRule[];
@@ -87,22 +92,17 @@ interface Problem {
 	fix?: { label: string; apply: (message: string) => string };
 }
 
-function inspect(message: string, subjectLimit: number, bodyLimit: number): Problem[] {
-	const problems: Problem[] = [];
-	const lines = message.split('\n');
-	if (subjectLimit > 0 && lines[0].length > subjectLimit) {
-		problems.push({ text: t('Subject line is too long: {0} > {1} characters', lines[0].length, subjectLimit) });
-	}
-	if (lines.length > 1 && lines[1].trim() !== '') {
-		problems.push({ text: t('Missing blank line between subject and body'), fix: { label: t('Add Blank Line'), apply: addBlankLine } });
-	}
-	if (bodyLimit > 0) {
-		const long = lines.slice(2).findIndex((l) => l.length > bodyLimit);
-		if (long >= 0) {
-			problems.push({ text: t('Body line {0} is longer than {1} characters', long + 3, bodyLimit), fix: { label: t('Reformat'), apply: (m) => wrapBody(m, bodyLimit) } });
+function inspect(message: string, inspections: MessageInspections, subjectLimit: number, bodyLimit: number): Problem[] {
+	return messageProblems(message, inspections, subjectLimit, bodyLimit).map((p): Problem => {
+		switch (p.kind) {
+			case 'subjectLength':
+				return { text: t('Subject line is too long: {0} > {1} characters', p.length, p.limit) };
+			case 'blankLine':
+				return { text: t('Missing blank line between subject and body'), fix: { label: t('Add Blank Line'), apply: addBlankLine } };
+			default:
+				return { text: t('Body line {0} is longer than {1} characters', p.line, p.limit), fix: { label: t('Reformat'), apply: (m) => wrapBody(m, p.limit) } };
 		}
-	}
-	return problems;
+	});
 }
 
 function App() {
@@ -135,7 +135,13 @@ function App() {
 		sendTimer.current = window.setTimeout(() => send('setMessage', { message: m }), 250);
 	};
 
-	const problems = useMemo(() => (st && st.showInspections ? inspect(message, st.subjectLimit, st.bodyLimit) : []), [message, st?.subjectLimit, st?.bodyLimit, st?.showInspections]);
+	const problems = useMemo(() => (st ? inspect(message, st.inspections, st.subjectLimit, st.bodyLimit) : []), [message, st?.subjectLimit, st?.bodyLimit, st?.inspections]);
+	const [tasks, setTasks] = useState<string[]>([]);
+	useEffect(() => {
+		if (showOptions) {
+			call<string[]>('tasks').then(setTasks, () => undefined);
+		}
+	}, [showOptions]);
 	const issues = useMemo(() => (st?.issueRules.length ? linkIssues(message, st.issueRules).filter((p) => p.url) : []), [message, st?.issueRules]);
 
 	const popupWord = useRef('');
@@ -363,10 +369,32 @@ function App() {
 					<Checkbox checked={st.options.rearrangeCode} onChange={(v) => setOption('rearrangeCode', v)} label={t('Rearrange code')} />
 					<Checkbox checked={st.options.optimizeImports} onChange={(v) => setOption('optimizeImports', v)} label={t('Optimize imports')} />
 					<Checkbox checked={st.options.cleanupCode} onChange={(v) => setOption('cleanupCode', v)} label={t('Cleanup (fix all)')} />
+					<Checkbox checked={st.options.updateCopyright} onChange={(v) => setOption('updateCopyright', v)} label={t('Update copyright')} />
+					<Checkbox checked={st.options.checkMaliciousDependencies} onChange={(v) => setOption('checkMaliciousDependencies', v)} label={t('Check malicious dependencies')} title={t('Looks up the dependencies added to package.json, requirements*.txt and pyproject.toml in OSV.dev; skipped without a connection')} />
 					<Checkbox checked={st.options.analyzeCode} onChange={(v) => setOption('analyzeCode', v)} label={t('Analyze code (problems in changed files)')} />
-					<Checkbox checked={st.options.checkTodo} onChange={(v) => setOption('checkTodo', v)} label={t('Check TODO')} />
-					<Checkbox checked={st.options.runTests} onChange={(v) => setOption('runTests', v)} label={t('Run tests (VS Code task)')} />
+					<div class="option-row">
+						<Checkbox checked={st.options.checkTodo} onChange={(v) => setOption('checkTodo', v)} label={t('Check TODO ({0})', st.todoPattern)} />
+						<button class="jg-link configure-todo" onClick={() => send('configureTodo')}>
+							{t('Configure')}
+						</button>
+					</div>
+					<div class="option-row">
+						<Checkbox checked={st.options.runTests} onChange={(v) => setOption('runTests', v)} label={st.testTask ? t('Run tests ({0})', st.testTask) : t('Run tests (VS Code task)')} />
+						<button class="jg-link choose-task" onClick={() => send('chooseTestTask')}>
+							{t('Choose task…')}
+						</button>
+					</div>
 					<Checkbox checked={st.options.checksAfterCommit} onChange={(v) => setOption('checksAfterCommit', v)} label={t('Run advanced checks after a commit is done')} />
+					<div class="options-title">{t('After Commit')}</div>
+					<label class="field">
+						<span>{t('Run tool:')}</span>
+						<select class="after-commit-task" value={st.afterCommitTask} onChange={(e) => send('setAfterCommitTask', { name: (e.target as HTMLSelectElement).value })}>
+							<option value="">{t('None')}</option>
+							{[...new Set([...tasks, ...(st.afterCommitTask ? [st.afterCommitTask] : [])])].map((name) => (
+								<option value={name}>{name}</option>
+							))}
+						</select>
+					</label>
 				</div>
 			)}
 			<div class="footer">
