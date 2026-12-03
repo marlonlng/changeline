@@ -33,6 +33,7 @@ import type { DialogOverlay } from './webviews/dialogOverlay';
 import { setDialogResponder } from './webviews/dialogPanel';
 import { DiffPanel } from './webviews/diffPanel';
 import { MergePanel } from './webviews/mergePanel';
+import { DirDiffPanel } from './webviews/dirDiffPanel';
 import { openDiff } from './diff';
 import { ChangesView } from './views/changesView';
 import { CommitMessageView } from './views/commitMessageView';
@@ -52,7 +53,7 @@ import { ConsoleBuffer } from './shared/consoleBuffer';
 
 export interface ChangelineApi {
 	readonly repositories: () => { root: string; branch?: string }[];
-	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView; revisionTree: RevisionTreeView; worktreesView: WorktreesView; statusBar: StatusBar; stagedMarkers: StagedMarkers; codeAuthor: CodeAuthorLens; decorations: StatusDecorationProvider; changelistContext: ChangelistContext; handleToolUri: typeof handleToolUri; openDiff: typeof openDiff; requestOffer: typeof requestOffer; logControllers: () => LogController[]; mergePanel: () => MergePanel | undefined };
+	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView; revisionTree: RevisionTreeView; worktreesView: WorktreesView; statusBar: StatusBar; stagedMarkers: StagedMarkers; codeAuthor: CodeAuthorLens; decorations: StatusDecorationProvider; changelistContext: ChangelistContext; handleToolUri: typeof handleToolUri; openDiff: typeof openDiff; requestOffer: typeof requestOffer; logControllers: () => LogController[]; mergePanel: () => MergePanel | undefined; dirDiffPanel: () => DirDiffPanel | undefined };
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<ChangelineApi | undefined> {
@@ -292,6 +293,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 			handleUri: (uri) => handleToolUri(uri),
 		}),
 	);
+	ctx.register('changeline.installLauncher', async () => (await import('./externalTools')).installLauncherCommand());
+	ctx.register('changeline.useAsGitTool', async () => (await import('./externalTools')).useAsGitTool());
 	for (const [id, action] of [['apply', 'apply'], ['append', 'append'], ['acceptLeft', 'acceptLeft'], ['appendLeft', 'appendLeft']] as const) {
 		ctx.register(`changeline.diff.${id}`, () => DiffPanel.open?.runAction(action));
 	}
@@ -374,7 +377,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 
 	return {
 		repositories: () => services().repos.repositories.map((r) => ({ root: r.root, branch: r.state.branch })),
-		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView, revisionTree, worktreesView, statusBar, stagedMarkers, codeAuthor, decorations, changelistContext, handleToolUri, openDiff, requestOffer, logControllers: () => LogController.all(), mergePanel: () => (MergePanel.last && !MergePanel.last.isDisposed ? MergePanel.last : undefined) },
+		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView, revisionTree, worktreesView, statusBar, stagedMarkers, codeAuthor, decorations, changelistContext, handleToolUri, openDiff, requestOffer, logControllers: () => LogController.all(), mergePanel: () => (MergePanel.last && !MergePanel.last.isDisposed ? MergePanel.last : undefined), dirDiffPanel: () => (DirDiffPanel.last && !DirDiffPanel.last.isDisposed ? DirDiffPanel.last : undefined) },
 	};
 }
 
@@ -393,44 +396,83 @@ function shelfLocation(fallback: string): string {
 }
 
 /**
- * JetBrains' command-line diff and merge (`idea diff` / `idea merge`) for Git's difftool and mergetool:
- * `code --open-url "vscode://marlonlange.changeline/diff?left=…&right=…"` compares two files,
- * `…/merge?base=…&local=…&remote=…&output=…` opens the three-way merge window and writes the result to `output`.
+ * JetBrains' command-line diff and merge (`idea diff` / `idea merge`) for the launchers and Git's difftool and
+ * mergetool: `vscode://marlonlange.changeline/diff?left=…&right=…[&third=…]` compares two files, two folders or three
+ * files, without parameters it opens the blank diff; `…/merge?local=…&remote=…[&base=…]&output=…` opens the merge window
+ * and writes the result to `output` (without `base` the current content of `output` is the base). With `done=<file>` the
+ * exit code for the launcher is written to that file: 0 when the diff is closed or the merge applied, 1 when the merge
+ * is cancelled, 2 for a missing file.
  */
 export async function handleToolUri(uri: vscode.Uri): Promise<void> {
 	const fs = await import('fs');
-	const params = new URLSearchParams(uri.query);
+	const path = await import('path');
+	const { parseToolQuery } = await import('./shared/toolCommand');
+	const params = parseToolQuery(uri.query);
 	const file = (name: string) => {
-		const p = params.get(name);
+		const p = params[name];
 		return p && fs.existsSync(p) ? p : undefined;
 	};
-	if (uri.path === '/diff') {
-		const left = file('left');
-		const right = file('right');
-		if (left && right) {
-			await vscode.commands.executeCommand('changeline.compareFiles', vscode.Uri.file(left), [vscode.Uri.file(left), vscode.Uri.file(right)]);
+	const finish = async (code: number) => {
+		if (params.done) {
+			await fs.promises.writeFile(params.done, `${code}\n`).catch(() => undefined);
 		}
+	};
+	const finishOnClose = (panel: { onDidDispose: vscode.Event<void> } | undefined) => (panel ? void panel.onDidDispose(() => void finish(0)) : void finish(0));
+	const missing = async (names: string[]) => {
+		const absent = names.filter((n) => !file(n)).map((n) => params[n] ?? n);
+		if (absent.length) {
+			void vscode.window.showWarningMessage(vscode.l10n.t('{0} does not exist.', absent.join(', ')));
+			await finish(2);
+		}
+		return absent.length > 0;
+	};
+	if (uri.path === '/diff') {
+		if (!params.left && !params.right) {
+			await vscode.commands.executeCommand('changeline.blankDiff');
+			await finish(0);
+			return;
+		}
+		if (await missing(['left', 'right', ...(params.third ? ['third'] : [])])) {
+			return;
+		}
+		const left = file('left')!;
+		const right = file('right')!;
+		const third = file('third');
+		if (fs.statSync(left).isDirectory() && fs.statSync(right).isDirectory()) {
+			const { DirDiffPanel } = await import('./webviews/dirDiffPanel');
+			finishOnClose(DirDiffPanel.show(left, right));
+			return;
+		}
+		if (third) {
+			const { showThreeSide } = await import('./webviews/mergePanel');
+			const read = (p: string) => ({ text: fs.readFileSync(p, 'utf8'), title: p });
+			void showThreeSide([left, right, third].map((p) => path.basename(p)).join(' ↔ '), right, read(left), read(right), read(third)).then(() => finish(0));
+			return;
+		}
+		await vscode.commands.executeCommand('changeline.compareFiles', vscode.Uri.file(left), [vscode.Uri.file(left), vscode.Uri.file(right)]);
+		finishOnClose(config<string>('diff.viewer', 'jetbrains') === 'native' ? undefined : DiffPanel.open);
 		return;
 	}
 	if (uri.path === '/merge') {
-		const local = file('local');
-		const remote = file('remote');
-		const output = params.get('output');
-		if (!local || !remote || !output) {
+		const output = params.output;
+		if (!output || (await missing(['local', 'remote', ...(params.base ? ['base'] : [])]))) {
+			if (!output) {
+				await finish(2);
+			}
 			return;
 		}
-		const base = file('base');
-		const read = (p?: string) => (p ? fs.readFileSync(p, 'utf8') : '');
+		const read = (p?: string) => (p && fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '');
 		const { MergePanel } = await import('./webviews/mergePanel');
-		await MergePanel.show({
-			title: vscode.l10n.t('Merge: {0}', (await import('path')).basename(output)),
+		const applied = await MergePanel.show({
+			title: vscode.l10n.t('Merge: {0}', path.basename(output)),
 			path: output,
-			base: read(base),
-			left: read(local),
-			right: read(remote),
+			base: params.base ? read(params.base) : read(output),
+			left: read(params.local),
+			right: read(params.remote),
 			leftTitle: vscode.l10n.t('Local'),
 			rightTitle: vscode.l10n.t('Remote'),
 			apply: async (result) => fs.promises.writeFile(output, result, 'utf8'),
 		});
+		await finish(applied ? 0 : 1);
 	}
 }

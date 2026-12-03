@@ -1697,5 +1697,12 @@
 	"All Problems": "Alle Probleme",
 	"Remove from the left": "Links entfernen",
 	"Remove from the right": "Rechts entfernen",
-	"Compare with External Tool ({0})": "Mit externem Tool vergleichen ({0})"
+	"Compare with External Tool ({0})": "Mit externem Tool vergleichen ({0})",
+	"{0} does not exist.": "{0} existiert nicht.",
+	"Copy Path": "Pfad kopieren",
+	"Use as Git Diff and Merge Tool...": "Als Git-Diff- und -Merge-Tool verwenden...",
+	"The command-line launchers changeline-diff and changeline-merge are in {0}. Add this folder to PATH to run them from a terminal.": "Die Kommandozeilen-Starter changeline-diff und changeline-merge liegen in {0}. Fügen Sie diesen Ordner zu PATH hinzu, um sie im Terminal aufzurufen.",
+	"Set": "Setzen",
+	"Use Changeline for git difftool and git mergetool? This sets the following in your global Git configuration:": "Changeline für git difftool und git mergetool verwenden? Dies setzt Folgendes in Ihrer globalen Git-Konfiguration:",
+	"git difftool and git mergetool open Changeline now.": "git difftool und git mergetool öffnen jetzt Changeline."
 }

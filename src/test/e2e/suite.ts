@@ -4421,6 +4421,89 @@ test('external diff tools: names in the tooltip, chosen by name, Test Diff and T
 	}
 });
 
+test('command line: folders, three files, blank diff, merge without base, exit codes for the launcher, external tool for a file of the folder diff, launchers and Git settings', async () => {
+	const os = await import('os');
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-cli-'));
+	const { toolQuery } = await import('../../shared/toolCommand');
+	const link = (kind: string, params: Record<string, string>) => vscode.Uri.parse(`vscode://marlonlange.changeline/${kind}?${toolQuery(params)}`);
+	const da = path.join(dir, 'a dir');
+	const db = path.join(dir, 'b&dir');
+	fs.mkdirSync(da);
+	fs.mkdirSync(db);
+	fs.writeFileSync(path.join(da, 'x.txt'), 'left\n');
+	fs.writeFileSync(path.join(db, 'x.txt'), 'right\n');
+	const done = path.join(dir, 'done');
+	const doneCode = () => (fs.existsSync(done) ? fs.readFileSync(done, 'utf8').trim() : undefined);
+	const git = api._test.services().git;
+	try {
+		await api._test.handleToolUri(link('diff', { left: da, right: db, done }));
+		const folder = await waitFor(() => api._test.dirDiffPanel(), 'folder diff from the command line');
+		assert.deepEqual(folder.folders, { left: da, right: db }, 'two folders open the folder diff');
+		await setting('externalDiff.command', `cp $LEFT '${dir}/ext-left.txt'`);
+		await folder.request('externalFile', { path: 'x.txt' });
+		await waitFor(() => fs.existsSync(path.join(dir, 'ext-left.txt')), 'Show Diff in External Tool for the selected file of the folder diff');
+		assert.equal(doneCode(), undefined, 'the launcher waits while the folder diff is open');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await waitFor(() => doneCode() === '0', 'exit code 0 once the folder diff is closed');
+		fs.rmSync(done);
+
+		const names = ['one+&%#.txt', 'two #2.txt', 'three%41.txt'].map((n) => path.join(dir, n));
+		names.forEach((n, i) => fs.writeFileSync(n, `line\nfile ${i}\n`));
+		await api._test.handleToolUri(link('diff', { left: names[0], right: names[1], third: names[2] }));
+		const three = await waitFor(() => api._test.mergePanel(), 'three-side diff from the command line');
+		const shown = (await three.request('ready')) as { left: string; base: string; right: string; readonly?: unknown };
+		assert.deepEqual([shown.left, shown.base, shown.right, !!shown.readonly], ['line\nfile 0\n', 'line\nfile 1\n', 'line\nfile 2\n', true], 'paths with + & % # arrive intact');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+
+		await api._test.handleToolUri(vscode.Uri.parse('vscode://marlonlange.changeline/diff'));
+		await waitFor(() => vscode.window.tabGroups.all.some((g) => g.tabs.some((t) => t.label.startsWith('Blank Diff'))), 'without paths the blank diff opens');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+
+		const [local, remote, out] = ['local.txt', 'remote.txt', 'out.txt'].map((n) => path.join(dir, n));
+		fs.writeFileSync(local, 'one\nlocal\n');
+		fs.writeFileSync(remote, 'one\nremote\n');
+		fs.writeFileSync(out, 'one\nbase\n');
+		const merging = api._test.handleToolUri(link('merge', { local, remote, output: out, done }));
+		const merge = await waitFor(() => api._test.mergePanel(), 'merge window from the command line');
+		const data = (await merge.request('ready')) as { base: string; left: string; right: string };
+		assert.deepEqual([data.base, data.left, data.right], ['one\nbase\n', 'one\nlocal\n', 'one\nremote\n'], 'without a base the output file is the base');
+		await merge.request('apply', { result: 'merged\n', unresolved: 0 });
+		await merging;
+		assert.equal(fs.readFileSync(out, 'utf8'), 'merged\n');
+		assert.equal(doneCode(), '0', 'Apply: exit code 0');
+		fs.rmSync(done);
+		const cancelling = api._test.handleToolUri(link('merge', { local, remote, output: out, done }));
+		const again = await waitFor(() => api._test.mergePanel(), 'merge window again');
+		await again.request('cancel', { changed: false });
+		await cancelling;
+		assert.equal(doneCode(), '1', 'Cancel: exit code 1');
+
+		const restore = stubWindow({ info: (_m, items) => items.find((i) => i === 'Set') });
+		try {
+			await vscode.commands.executeCommand('changeline.installLauncher');
+			const bin = path.join(api._test.services().context.globalStorageUri.fsPath, 'bin');
+			const script = fs.readFileSync(path.join(bin, 'changeline-merge'), 'utf8');
+			assert.ok(script.includes(`'${vscode.env.uriScheme}://marlonlange.changeline/merge?'`), 'the link of this VS Code');
+			const cli = /^'([^']+)' --open-url/m.exec(script)?.[1];
+			assert.ok(cli && fs.existsSync(cli), `the VS Code command line exists: ${cli}`);
+			assert.ok(fs.statSync(path.join(bin, 'changeline-diff')).mode & 0o100, 'executable');
+			await vscode.commands.executeCommand('changeline.useAsGitTool');
+			assert.equal((await git.exec(ws, ['config', '--global', 'merge.tool'])).stdout.trim(), 'changeline');
+			assert.equal((await git.exec(ws, ['config', '--global', 'mergetool.changeline.trustExitCode'])).stdout.trim(), 'true');
+			assert.match((await git.exec(ws, ['config', '--global', 'difftool.changeline.cmd'])).stdout, /changeline-diff" "\$LOCAL" "\$REMOTE"/);
+		} finally {
+			restore();
+		}
+	} finally {
+		await setting('externalDiff.command', undefined);
+		for (const key of ['diff.tool', 'merge.tool', 'difftool.changeline.cmd', 'mergetool.changeline.cmd', 'mergetool.changeline.trustExitCode']) {
+			await git.exec(ws, ['config', '--global', '--unset', key]).catch(() => undefined);
+		}
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test('Show Diff in Separate Window moves new diffs into a window of their own', async () => {
 	const repo = mainRepo();
 	await changeOnly('a.txt', read('a.txt') + 'window\n');

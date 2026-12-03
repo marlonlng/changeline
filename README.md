@@ -105,21 +105,26 @@ All settings live under `changeline.*` (open the Settings UI and search for "Cha
 
 ## Diff and merge from the command line
 
-Like `idea diff` and `idea merge`, Changeline can be Git's difftool and mergetool through a `vscode://` link:
+Like `idea diff` and `idea merge`, Changeline comes with two command-line launchers. Run **Changeline: Install Command-line Launcher** once; it writes `changeline-diff` and `changeline-merge` (on Windows `.cmd` files) to the extension's storage and shows the folder to add to `PATH`.
 
 ```bash
-git config --global difftool.changeline.cmd 'code --open-url "vscode://marlonlange.changeline/diff?left=$LOCAL&right=$REMOTE"'
+changeline-diff <path1> <path2> [<path3>]   # two files, two folders, or three files; no arguments: blank diff
+changeline-merge <local> <remote> [<base>] <output>
 ```
+
+Without `<base>` the current content of `<output>` is the base. The launchers wait until the diff is closed or the merge window is applied (exit code 0) or cancelled (exit code 1), so Git can trust the exit code.
+
+**Changeline: Use as Git Diff and Merge Tool...** sets the Git configuration after asking. By hand (with the folder shown by the install command):
 
 ```bash
-git config --global mergetool.changeline.cmd 'code --open-url "vscode://marlonlange.changeline/merge?base=$BASE&local=$LOCAL&remote=$REMOTE&output=$MERGED"'
+git config --global diff.tool changeline
+git config --global merge.tool changeline
+git config --global difftool.changeline.cmd '"<folder>/changeline-diff" "$LOCAL" "$REMOTE"'
+git config --global mergetool.changeline.cmd '"<folder>/changeline-merge" "$LOCAL" "$REMOTE" "$BASE" "$MERGED"'
+git config --global mergetool.changeline.trustExitCode true
 ```
 
-```bash
-git config --global mergetool.changeline.trustExitCode false
-```
-
-`code --open-url` returns right away, so Git asks after the merge whether it was successful; answer once the merge window is applied.
+`git difftool` and `git mergetool` then open Changeline without `--tool changeline`. The launchers call `code --open-url` with a `vscode://marlonlange.changeline/diff?…` or `…/merge?…` link whose values are encoded twice (VS Code decodes a link once), so paths with spaces, `+`, `&`, `%` or `#` work.
 
 ## How partial commits work
 

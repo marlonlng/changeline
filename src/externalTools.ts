@@ -3,8 +3,64 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { matchesToolPattern, toolCommand } from './shared/toolCommand';
+import { services } from './services';
+import { gitToolConfig, launcherScripts, matchesToolPattern, toolCommand } from './shared/toolCommand';
 import { config } from './util';
+
+/** The command line of this VS Code installation (`bin/code` next to the application), for the launchers. */
+function codeCli(): string {
+	const win = process.platform === 'win32';
+	for (const dir of [path.join(vscode.env.appRoot, 'bin'), path.join(vscode.env.appRoot, '..', '..', 'bin')]) {
+		const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => (win ? n.endsWith('.cmd') : !n.includes('.')) && !n.includes('tunnel')) : [];
+		const name = names.find((n) => n.startsWith('code')) ?? names[0];
+		if (name) {
+			return path.join(dir, name);
+		}
+	}
+	return win ? 'code.cmd' : 'code';
+}
+
+/** Writes the command-line launchers `changeline-diff` and `changeline-merge` and returns their folder. */
+export async function installLaunchers(): Promise<string> {
+	const dir = path.join(services().context.globalStorageUri.fsPath, 'bin');
+	await fs.promises.mkdir(dir, { recursive: true });
+	const scripts = launcherScripts(codeCli(), `${vscode.env.uriScheme}://${services().context.extension.id}`, process.platform);
+	for (const [name, content] of Object.entries(scripts)) {
+		const file = path.join(dir, name);
+		await fs.promises.writeFile(file, content, { mode: 0o755 });
+		await fs.promises.chmod(file, 0o755);
+	}
+	return dir;
+}
+
+/** JetBrains' command-line launcher: installs `changeline-diff` / `changeline-merge` and shows the folder to add to PATH. */
+export async function installLauncherCommand(): Promise<void> {
+	const dir = await installLaunchers();
+	const copy = vscode.l10n.t('Copy Path');
+	const git = vscode.l10n.t('Use as Git Diff and Merge Tool...');
+	const choice = await vscode.window.showInformationMessage(vscode.l10n.t('The command-line launchers changeline-diff and changeline-merge are in {0}. Add this folder to PATH to run them from a terminal.', dir), copy, git);
+	if (choice === copy) {
+		await vscode.env.clipboard.writeText(dir);
+	} else if (choice === git) {
+		await vscode.commands.executeCommand('changeline.useAsGitTool');
+	}
+}
+
+/** Sets diff.tool and merge.tool to the launchers in the global Git configuration, after asking. Returns whether it did. */
+export async function useAsGitTool(): Promise<boolean> {
+	const dir = await installLaunchers();
+	const lines = gitToolConfig(dir, process.platform);
+	const ok = vscode.l10n.t('Set');
+	const choice = await vscode.window.showInformationMessage(vscode.l10n.t('Use Changeline for git difftool and git mergetool? This sets the following in your global Git configuration:'), { modal: true, detail: lines.map(([k, v]) => `${k} = ${v}`).join('\n') }, ok);
+	if (choice !== ok) {
+		return false;
+	}
+	for (const [key, value] of lines) {
+		await services().git.exec(os.homedir(), ['config', '--global', key, value]);
+	}
+	void vscode.window.showInformationMessage(vscode.l10n.t('git difftool and git mergetool open Changeline now.'));
+	return true;
+}
 
 function temp(name: string, content: Buffer | string): string {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-ext-'));
