@@ -1750,5 +1750,12 @@
 	"Interactive rebase is not possible: the range contains merge commits, which would be flattened. Rebase from a commit after the last merge, or keep the merges with --rebase-merges.": "Ein interaktiver Rebase ist nicht möglich: Der Bereich enthält Merge-Commits, die dabei verloren gingen. Starten Sie den Rebase ab einem Commit nach dem letzten Merge, oder behalten Sie die Merges mit --rebase-merges.",
 	"Abort Rebase": "Rebase abbrechen",
 	"Git did not create a todo list for the rebase.": "Git hat keine Todo-Liste für den Rebase erstellt.",
-	"The commits contain merges. Edit the todo list of git (pick, edit, fixup, drop, label, reset, merge), then start rebasing.": "Die Commits enthalten Merges. Bearbeiten Sie die Todo-Liste von Git (pick, edit, fixup, drop, label, reset, merge) und starten Sie dann den Rebase."
+	"The commits contain merges. Edit the todo list of git (pick, edit, fixup, drop, label, reset, merge), then start rebasing.": "Die Commits enthalten Merges. Bearbeiten Sie die Todo-Liste von Git (pick, edit, fixup, drop, label, reset, merge) und starten Sie dann den Rebase.",
+	"{0} failed in {1}. Roll it back in {2}?": "{0} ist in {1} fehlgeschlagen. In {2} rückgängig machen?",
+	"Rebase onto {0}": "Rebase auf {0}",
+	"Merge of {0}": "Merge von {0}",
+	"Pull of {0}": "Pull von {0}",
+	"Rename of {0}": "Umbenennen von {0}",
+	"Delete of {0}": "Löschen von {0}",
+	"New branch {0}": "Neuer Branch {0}"
 }

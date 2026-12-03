@@ -448,6 +448,97 @@ test('Git console: Create Gist of what the console shows (network stubbed)', asy
 	}
 });
 
+test('synchronous branch control: rollback where it succeeded when New Branch, Rename, Delete, Merge, Rebase or Pull fail in a repository', async () => {
+	const s = api._test.services();
+	const main = mainRepo();
+	const original = main.state.branch!;
+	const sub = path.join(ws, 'rbsub');
+	const os = await import('os');
+	const bares = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-rb-'));
+	const git = (dir: string, ...args: string[]) => s.git.exec(dir, args);
+	const lock = (rel: string) => path.join(sub, '.git', rel);
+	const asked: string[] = [];
+	const restore = stubWindow({ warning: (m, items) => (asked.push(m), items.find((i) => ['Rollback', 'Delete', 'Delete Anyway'].includes(i))), info: () => undefined });
+	const w = vscode.window as any;
+	const input = w.showInputBox;
+	try {
+		fs.mkdirSync(sub, { recursive: true });
+		await git(sub, 'init', '-q', '-b', original);
+		fs.writeFileSync(path.join(sub, 'r.txt'), 'r\n');
+		await git(sub, 'add', 'r.txt');
+		await git(sub, '-c', 'user.name=E2E', '-c', 'user.email=e@example.com', 'commit', '-q', '-m', 'rbsub base');
+		await s.repos.scan();
+		const other = await waitFor(() => s.repos.repositories.find((r) => fs.realpathSync(r.root) === fs.realpathSync(sub)), 'second repository');
+		const repos = [main, other];
+		for (const [r, dir] of [[main, ws], [other, sub]] as const) {
+			await git(dir, 'branch', 'rb-common');
+			await git(dir, 'checkout', '-q', 'rb-common');
+			fs.writeFileSync(path.join(dir, 'rb-common.txt'), 'common\n');
+			await git(dir, 'add', 'rb-common.txt');
+			await git(dir, '-c', 'user.name=E2E', '-c', 'user.email=e@example.com', 'commit', '-q', '-m', 'rb common');
+			await git(dir, 'checkout', '-q', original);
+			await r.refresh();
+		}
+		const common = async (name: string, type = 'head') => (await api._test.multi.commonRefs(repos)).find((c) => c.type === type && c.name === name)!;
+		const before = main.state.head;
+		const rolledBack = async (op: string, what: RegExp) => {
+			fs.writeFileSync(lock('index.lock'), '');
+			try {
+				await api._test.multi.runCommonAction(repos, await common(op === 'pullMerge' ? 'rbr/rb-common' : 'rb-common', op === 'pullMerge' ? 'remote' : 'head'), op);
+			} finally {
+				fs.rmSync(lock('index.lock'), { force: true });
+			}
+			assert.match(asked.at(-1) ?? '', what);
+			await main.refresh();
+			assert.equal(main.state.head, before, `${op} rolled back in ${main.name}`);
+		};
+		await rolledBack('merge', /^Merge of rb-common failed in rbsub\. Roll it back in /);
+		await rolledBack('rebaseOnto', /^Rebase onto rb-common failed in rbsub\./);
+		for (const [r, dir] of [[main, ws], [other, sub]] as const) {
+			const bare = path.join(bares, r.name);
+			await git(bares, 'init', '-q', '--bare', bare);
+			await git(dir, 'remote', 'add', 'rbr', bare);
+			await git(dir, 'push', '-q', 'rbr', 'rb-common');
+			await git(dir, 'fetch', '-q', 'rbr');
+			await r.getRefs();
+		}
+		await rolledBack('pullMerge', /^Pull of rbr\/rb-common failed in rbsub\./);
+
+		w.showInputBox = async () => 'rb-renamed';
+		fs.writeFileSync(lock('refs/heads/rb-renamed.lock'), '');
+		await api._test.multi.runCommonAction(repos, await common('rb-common'), 'rename');
+		fs.rmSync(lock('refs/heads/rb-renamed.lock'), { force: true });
+		assert.match(asked.at(-1) ?? '', /^Rename of rb-common failed in rbsub\./);
+		assert.ok(await main.refExists('refs/heads/rb-common') && !(await main.refExists('refs/heads/rb-renamed')), 'renamed back');
+
+		const hash = await main.revParse('rb-common');
+		fs.writeFileSync(lock('refs/heads/rb-common.lock'), '');
+		await api._test.multi.runCommonAction(repos, await common('rb-common'), 'delete');
+		fs.rmSync(lock('refs/heads/rb-common.lock'), { force: true });
+		assert.match(asked.at(-1) ?? '', /^Delete of rb-common failed in rbsub\./);
+		assert.equal(await main.revParse('rb-common'), hash, 'the deleted branch is restored');
+
+		api._test.setDialogResponder((spec) => (spec.title.startsWith('Create New Branch in') ? { button: 'ok', values: { name: 'rb-new', checkout: true, overwrite: false } } : undefined));
+		fs.writeFileSync(lock('refs/heads/rb-new.lock'), '');
+		await api._test.multi.newBranchInAll(repos);
+		fs.rmSync(lock('refs/heads/rb-new.lock'), { force: true });
+		assert.match(asked.at(-1) ?? '', /^New branch rb-new failed in rbsub\./);
+		await main.refresh();
+		assert.equal(main.state.branch, original, 'back on the previous branch');
+		assert.ok(!(await main.refExists('refs/heads/rb-new')), 'the new branch is deleted again');
+	} finally {
+		restore();
+		w.showInputBox = input;
+		api._test.setDialogResponder(undefined);
+		await main.run(['checkout', '-q', original]).catch(() => undefined);
+		await main.run(['branch', '-D', 'rb-common', 'rb-renamed', 'rb-new']).catch(() => undefined);
+		await main.removeRemote('rbr').catch(() => undefined);
+		fs.rmSync(sub, { recursive: true, force: true });
+		await s.repos.scan();
+		fs.rmSync(bares, { recursive: true, force: true });
+	}
+});
+
 test('merge requests: list, fetch the head and add a review line comment (GitLab API mock + git server)', async () => {
 	const http = await import('http');
 	const cp = await import('child_process');

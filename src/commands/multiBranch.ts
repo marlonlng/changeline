@@ -168,10 +168,39 @@ async function commonRefActions(repos: Repository[], c: CommonRef): Promise<void
 	}
 }
 
+/**
+ * JetBrains' synchronous branch control: when an operation failed in some repositories, it offers to roll it back in
+ * the repositories where it succeeded, so all of them stay on the same branches.
+ */
+async function offerRollback(what: string, failed: Repository[], done: Repository[], rollback: (repo: Repository) => Promise<unknown>): Promise<void> {
+	if (!failed.length || !done.length) {
+		return;
+	}
+	const label = vscode.l10n.t('Rollback');
+	const names = (list: Repository[]) => list.map((r) => r.name).join(', ');
+	const choice = await vscode.window.showWarningMessage(vscode.l10n.t('{0} failed in {1}. Roll it back in {2}?', what, names(failed), names(done)), { modal: true }, label);
+	if (choice !== label) {
+		return;
+	}
+	for (const repo of done) {
+		try {
+			await rollback(repo);
+		} catch (e) {
+			void vscode.window.showErrorMessage(`${repo.name}: ${e instanceof GitError ? e.summary : (e as Error).message}`);
+		}
+	}
+}
+
 export async function runCommonAction(repos: Repository[], c: CommonRef, id: string): Promise<void> {
 	const refName = c.type === 'tag' ? `refs/tags/${c.name}` : c.name;
 	const outcomes: { repo: Repository; outcome?: OperationOutcome }[] = [];
 	const failures: Repository[] = [];
+	const heads = new Map(repos.map((r) => [r, r.state.head]));
+	const integrate = async (what: string) => {
+		const failed = repos.filter((r) => failures.includes(r) || outcomes.some((o) => o.repo === r && o.outcome && !o.outcome.ok));
+		const done = repos.filter((r) => !failed.includes(r) && heads.get(r) && heads.get(r) !== r.state.head);
+		await offerRollback(what, failed, done, (repo) => repo.reset(heads.get(repo)!, 'keep'));
+	};
 	const forEach = async (title: string, fn: (repo: Repository, ref: RefInfo) => Promise<OperationOutcome | void | undefined | boolean>) => {
 		await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, async (progress) => {
 			for (const repo of repos) {
@@ -222,13 +251,16 @@ export async function runCommonAction(repos: Repository[], c: CommonRef, id: str
 			return;
 		case 'rebaseOnto':
 			await forEach(vscode.l10n.t('Rebasing onto {0}...', c.name), (repo) => withSmartStash(repo, vscode.l10n.t('Rebase'), () => repo.rebase(refName)));
+			await integrate(vscode.l10n.t('Rebase onto {0}', c.name));
 			break;
 		case 'merge':
 			await forEach(vscode.l10n.t('Merging {0}...', c.name), (repo) => withSmartStash(repo, vscode.l10n.t('Merge'), () => repo.merge(refName)));
+			await integrate(vscode.l10n.t('Merge of {0}', c.name));
 			break;
 		case 'pullRebase':
 		case 'pullMerge':
 			await forEach(vscode.l10n.t('Pulling {0}...', c.name), (repo, ref) => withSmartStash(repo, vscode.l10n.t('Pull'), () => repo.pull(ref.remote!, [ref.shortName.slice(ref.remote!.length + 1)], { rebase: id === 'pullRebase' })));
+			await integrate(vscode.l10n.t('Pull of {0}', c.name));
 			break;
 		case 'rename': {
 			const newName = await vscode.window.showInputBox({
@@ -240,6 +272,7 @@ export async function runCommonAction(repos: Repository[], c: CommonRef, id: str
 				return;
 			}
 			await forEach(vscode.l10n.t('Renaming...'), (repo) => repo.renameBranch(c.name, newName.trim()));
+			await offerRollback(vscode.l10n.t('Rename of {0}', c.name), failures, repos.filter((r) => !failures.includes(r)), (repo) => repo.renameBranch(newName.trim(), c.name));
 			break;
 		}
 		case 'delete': {
@@ -258,11 +291,16 @@ export async function runCommonAction(repos: Repository[], c: CommonRef, id: str
 					throw e;
 				}
 			});
-			if (unmerged.length && (await confirm(vscode.l10n.t('\'{0}\' is not fully merged in {1}.', c.name, unmerged.map((r) => r.name).join(', ')), vscode.l10n.t('Delete Anyway')))) {
-				for (const r of unmerged) {
+			const forced = unmerged.length > 0 && (await confirm(vscode.l10n.t('\'{0}\' is not fully merged in {1}.', c.name, unmerged.map((r) => r.name).join(', ')), vscode.l10n.t('Delete Anyway')));
+			for (const r of forced ? unmerged : []) {
+				try {
 					await r.deleteBranch(c.name, true);
+				} catch (e) {
+					failures.push(r);
+					void vscode.window.showErrorMessage(`${r.name}: ${e instanceof GitError ? e.summary : (e as Error).message}`);
 				}
 			}
+			await offerRollback(vscode.l10n.t('Delete of {0}', c.name), failures, repos.filter((r) => !failures.includes(r) && (forced || !unmerged.includes(r))), (repo) => repo.createBranch(c.name, c.refs.get(repo)!.hash));
 			break;
 		}
 	}
@@ -313,16 +351,34 @@ export async function newBranchInAll(repos: Repository[], startPoint?: string): 
 	}
 	const name = String(result.values.name).trim();
 	const force = result.values.overwrite === true;
+	const previous = new Map(repos.map((r) => [r, { ref: r.state.branch ?? r.state.head, detach: !r.state.branch, existing: r.refs.find((x) => x.type === 'head' && x.shortName === name)?.hash }]));
+	const failed: Repository[] = [];
 	for (const repo of repos) {
 		try {
-			if (result.values.checkout) {
-				await checkoutRef(repo, startPoint ?? 'HEAD', { newBranch: name, forceNewBranch: force });
-			} else {
-				await repo.createBranch(name, startPoint, { force });
+			const ok = result.values.checkout ? await checkoutRef(repo, startPoint ?? 'HEAD', { newBranch: name, forceNewBranch: force }) : (await repo.createBranch(name, startPoint, { force }), true);
+			if (!ok) {
+				failed.push(repo);
 			}
 		} catch (e) {
+			failed.push(repo);
 			void vscode.window.showErrorMessage(`${repo.name}: ${e instanceof GitError ? e.summary : (e as Error).message}`);
 		}
+	}
+	const done = repos.filter((r) => !failed.includes(r));
+	if (failed.length) {
+		await offerRollback(vscode.l10n.t('New branch {0}', name), failed, done, async (repo) => {
+			const back = previous.get(repo)!;
+			if (result.values.checkout && back.ref) {
+				await repo.checkout(back.ref, { detach: back.detach });
+			}
+			if (back.existing) {
+				await repo.run(['branch', '-f', name, back.existing]);
+			} else {
+				await repo.deleteBranch(name, true);
+			}
+			await repo.refresh();
+		});
+		return;
 	}
 	void vscode.window.showInformationMessage(vscode.l10n.t('Branch \'{0}\' created in {1}.', name, plural(repos.length, '{0} repository', '{0} repositories')));
 }
