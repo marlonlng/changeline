@@ -125,7 +125,7 @@ function stateIcon(p: PullRequest): { icon: string; cls: string; label: string }
 	if (p.draft) {
 		return { icon: 'git-pull-request-draft', cls: 'draft', label: t('Draft') };
 	}
-	return { icon: 'git-pull-request', cls: 'open', label: t('Open') };
+	return { icon: 'git-pull-request', cls: 'open', label: t('Opened') };
 }
 
 function Markdown({ text, profileBase }: { text: string; profileBase?: string }) {
@@ -417,7 +417,7 @@ function App() {
 					setState(v);
 					void load(v);
 				}}>
-					<option value="open">{t('Open')}</option>
+					<option value="open">{t('Opened')}</option>
 					<option value="merged">{t('Merged')}</option>
 					<option value="closed">{t('Closed')}</option>
 					<option value="all">{t('All')}</option>
