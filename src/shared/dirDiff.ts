@@ -1,3 +1,5 @@
+import { decodeText } from './encoding';
+
 export type DirEntryState = 'left' | 'right' | 'different' | 'equal';
 
 export interface DirEntry {
@@ -26,11 +28,21 @@ export function sameText(a: string, b: string): boolean {
 	return norm(a) === norm(b);
 }
 
+/** Compare by "Text" on file contents: each file decoded by its byte order mark or else with `encoding` (`files.encoding`), then compared as text. */
+export function sameTextContent(a: Uint8Array, b: Uint8Array, encoding?: string): boolean {
+	return sameText(decodeText(a, encoding), decodeText(b, encoding));
+}
+
 export type SyncOp = 'copyRight' | 'copyLeft' | 'delete' | 'none';
 
 /** The default action of a row of JetBrains' folder diff: copy a file that exists on one side only to the other side. */
 export function defaultOp(state: DirEntryState): SyncOp {
 	return state === 'left' ? 'copyRight' : state === 'right' ? 'copyLeft' : 'none';
+}
+
+/** The actions a row can get, like JetBrains: copying needs the file on the source side, Delete only applies to a file that exists on one side. */
+export function syncOpsFor(state: DirEntryState): SyncOp[] {
+	return [...(state !== 'right' ? (['copyRight'] as SyncOp[]) : []), ...(state !== 'left' ? (['copyLeft'] as SyncOp[]) : []), ...(state === 'left' || state === 'right' ? (['delete'] as SyncOp[]) : []), 'none'];
 }
 
 /**

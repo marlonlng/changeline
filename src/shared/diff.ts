@@ -50,7 +50,8 @@ export function detectEol(text: string): '\r\n' | '\n' {
 /**
  * Comparison key of a line. CRLF and LF compare equal, but a missing
  * terminator on the last line does not, so that "no newline at end of file"
- * changes are real chunks (like in git).
+ * changes are real chunks (like in git). "Ignore imports and formatting" keeps
+ * the whitespace inside string literals.
  */
 export function lineKey(line: string, mode: WhitespaceMode): string {
 	const s = stripEol(line);
@@ -61,8 +62,9 @@ export function lineKey(line: string, mode: WhitespaceMode): string {
 		case 'all':
 		case 'emptyLines':
 		case 'formatting':
-		case 'imports':
 			return s.replace(/\s+/g, '') + suffix;
+		case 'imports':
+			return (s.match(STRING_OR_CODE_TOKEN) ?? []).join('') + suffix;
 		default:
 			return s + suffix;
 	}
@@ -70,6 +72,24 @@ export function lineKey(line: string, mode: WhitespaceMode): string {
 
 export function diffLines(oldLines: readonly string[], newLines: readonly string[], options: DiffOptions = {}): DiffChunk[] {
 	const mode = options.whitespace ?? 'none';
+	const deadline = options.timeoutMs === undefined ? Date.now() + 5000 : Date.now() + options.timeoutMs;
+	if (mode === 'imports') {
+		const isImport = (l: string) => !l.trim() || IMPORT_LINE.test(stripEol(l));
+		const only = (lines: readonly string[], from: number, to: number) => lines.slice(from, to).every(isImport);
+		return formattingChunks(oldLines, newLines, true, deadline).filter((c) => !(only(oldLines, c.oldStart, c.oldEnd) && only(newLines, c.newStart, c.newEnd)));
+	}
+	if (mode === 'formatting') {
+		return formattingChunks(oldLines, newLines, false, deadline);
+	}
+	if (mode === 'emptyLines') {
+		return emptyLineChunks(oldLines, newLines, 'emptyLines', deadline);
+	}
+	const [a, b] = lineIds(oldLines, newLines, mode);
+	return diffInts(a, b, deadline);
+}
+
+/** Interned comparison keys of the lines of both sides. */
+function lineIds(oldLines: readonly string[], newLines: readonly string[], mode: WhitespaceMode): [Int32Array, Int32Array] {
 	const ids = new Map<string, number>();
 	const intern = (line: string) => {
 		const key = lineKey(line, mode);
@@ -80,55 +100,59 @@ export function diffLines(oldLines: readonly string[], newLines: readonly string
 		}
 		return id;
 	};
-	const a = new Int32Array(oldLines.length);
-	for (let i = 0; i < oldLines.length; i++) {
-		a[i] = intern(oldLines[i]);
-	}
-	const b = new Int32Array(newLines.length);
-	for (let i = 0; i < newLines.length; i++) {
-		b[i] = intern(newLines[i]);
-	}
-	const deadline = options.timeoutMs === undefined ? Date.now() + 5000 : Date.now() + options.timeoutMs;
-	if (mode === 'imports') {
-		const isImport = (l: string) => !l.trim() || IMPORT_LINE.test(stripEol(l));
-		const only = (lines: readonly string[], from: number, to: number) => lines.slice(from, to).every(isImport);
-		return diffLines(oldLines, newLines, { ...options, whitespace: 'formatting' }).filter((c) => !(only(oldLines, c.oldStart, c.oldEnd) && only(newLines, c.newStart, c.newEnd)));
-	}
-	if (mode === 'formatting') {
-		const chunks = diffLines(oldLines, newLines, { ...options, whitespace: 'emptyLines' });
-		const changed = changedTokenLines(oldLines, newLines, deadline);
-		const any = (marks: Uint8Array, from: number, to: number) => marks.subarray(from, to).some((m) => m === 1);
-		return chunks.filter((c) => any(changed.old, c.oldStart, c.oldEnd) || any(changed.new, c.newStart, c.newEnd));
-	}
-	if (mode !== 'emptyLines') {
-		return diffInts(a, b, deadline);
-	}
+	return [Int32Array.from(oldLines, intern), Int32Array.from(newLines, intern)];
+}
+
+/**
+ * JetBrains' "Ignore whitespaces and empty lines": blank lines are left out, and a change that only splits or joins
+ * lines without touching other characters than whitespace is no change.
+ */
+function emptyLineChunks(oldLines: readonly string[], newLines: readonly string[], mode: 'emptyLines' | 'imports', deadline: number): DiffChunk[] {
+	const [a, b] = lineIds(oldLines, newLines, mode);
 	const oldIndex = nonBlank(oldLines);
 	const newIndex = nonBlank(newLines);
 	const compact = diffInts(Int32Array.from(oldIndex, (i) => a[i]), Int32Array.from(newIndex, (i) => b[i]), deadline);
 	const start = (index: number[], s: number, e: number) => (s < e ? index[s] : s > 0 ? index[s - 1] + 1 : 0);
 	const end = (index: number[], s: number, e: number) => (s < e ? index[e - 1] + 1 : start(index, s, e));
-	return compact.map((c) => ({
-		oldStart: start(oldIndex, c.oldStart, c.oldEnd),
-		oldEnd: end(oldIndex, c.oldStart, c.oldEnd),
-		newStart: start(newIndex, c.newStart, c.newEnd),
-		newEnd: end(newIndex, c.newStart, c.newEnd),
-	}));
+	const content = (lines: readonly string[], from: number, to: number) =>
+		lines
+			.slice(from, to)
+			.map((l) => lineKey(l, mode))
+			.join('');
+	return compact
+		.map((c) => ({
+			oldStart: start(oldIndex, c.oldStart, c.oldEnd),
+			oldEnd: end(oldIndex, c.oldStart, c.oldEnd),
+			newStart: start(newIndex, c.newStart, c.newEnd),
+			newEnd: end(newIndex, c.newStart, c.newEnd),
+		}))
+		.filter((c) => content(oldLines, c.oldStart, c.oldEnd) !== content(newLines, c.newStart, c.newEnd));
+}
+
+/** "Ignore formatting": changes of whitespace, empty lines and line breaks between the tokens of the code are no changes. */
+function formattingChunks(oldLines: readonly string[], newLines: readonly string[], keepStrings: boolean, deadline: number): DiffChunk[] {
+	const chunks = emptyLineChunks(oldLines, newLines, keepStrings ? 'imports' : 'emptyLines', deadline);
+	const changed = changedTokenLines(oldLines, newLines, deadline, keepStrings ? STRING_OR_CODE_TOKEN : CODE_TOKEN);
+	const any = (marks: Uint8Array, from: number, to: number) => marks.subarray(from, to).some((m) => m === 1);
+	return chunks.filter((c) => any(changed.old, c.oldStart, c.oldEnd) || any(changed.new, c.newStart, c.newEnd));
 }
 
 const CODE_TOKEN = /[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
+
+/** Like CODE_TOKEN, but a string literal closed on the same line is one token, whitespace included. */
+const STRING_OR_CODE_TOKEN = /"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|`(?:[^`\\\r\n]|\\.)*`|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
 
 /** Import statements of common languages, for JetBrains' "Ignore imports and formatting". */
 const IMPORT_LINE = /^\s*(?:import\b|export\s+\{[^}]*\}\s+from\b|export\s+\*\s+from\b|from\s+[\w.]+\s+import\b|using\s+(?:static\s+)?[\w.]+\s*;|#\s*include\b|#\s*import\b|use\s+[\w\\{}:, ]+;|require(?:_once)?\s*\(|(?:const|let|var)\s+[\w{}, ]+=\s*require\s*\(|package\s+[\w.]+\s*;?$|@import\b)/;
 
 /** Lines that hold a token without a counterpart on the other side, comparing the token streams with all whitespace and line breaks removed. */
-function changedTokenLines(oldLines: readonly string[], newLines: readonly string[], deadline: number): { old: Uint8Array; new: Uint8Array } {
+function changedTokenLines(oldLines: readonly string[], newLines: readonly string[], deadline: number, tokenRe: RegExp): { old: Uint8Array; new: Uint8Array } {
 	const ids = new Map<string, number>();
 	const tokens = (lines: readonly string[]) => {
 		const id: number[] = [];
 		const line: number[] = [];
 		lines.forEach((l, i) => {
-			for (const t of stripEol(l).match(CODE_TOKEN) ?? []) {
+			for (const t of stripEol(l).match(tokenRe) ?? []) {
 				let n = ids.get(t);
 				if (n === undefined) {
 					n = ids.size;

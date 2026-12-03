@@ -209,9 +209,29 @@ test('applyChunks: unchanged parts of different length come from the new side', 
 test('diffLines: "ignore formatting" drops changes that only move line breaks and whitespace', () => {
 	const oldLines = splitLines('call(a, b);\nkeep();\nx = 1;\n');
 	const newLines = splitLines('call(\n    a,\n    b\n);\nkeep();\nx = 2;\n');
-	assert.equal(diffLines(oldLines, newLines, { whitespace: 'emptyLines' }).length, 2);
+	assert.equal(diffLines(oldLines, newLines, { whitespace: 'all' }).length, 2);
 	const chunks = diffLines(oldLines, newLines, { whitespace: 'formatting' });
 	assert.deepEqual(chunks.map((c) => newLines.slice(c.newStart, c.newEnd).join('')), ['x = 2;\n']);
+});
+
+test('diffLines: "ignore whitespaces and empty lines" drops lines split or joined without other changes', () => {
+	const oldLines = splitLines('call(a, b);\nkeep();\nx = 1;\n');
+	const newLines = splitLines('call(\n    a,\n    b\n);\nkeep();\nx = 2;\n');
+	const chunks = diffLines(oldLines, newLines, { whitespace: 'emptyLines' });
+	assert.deepEqual(chunks.map((c) => newLines.slice(c.newStart, c.newEnd).join('')), ['x = 2;\n'], 'the split is ignored');
+	assert.deepEqual(diffLines(newLines, oldLines, { whitespace: 'emptyLines' }).map((c) => oldLines.slice(c.newStart, c.newEnd).join('')), ['x = 1;\n'], 'the join is ignored');
+	assert.equal(diffLines(splitLines('call(a, b);\n'), splitLines('call(a,\nc);\n'), { whitespace: 'emptyLines' }).length, 1, 'a split with another change stays');
+	assert.equal(diffLines(splitLines('a\nb'), splitLines('a\nb\n'), { whitespace: 'emptyLines' }).length, 1, 'a missing newline at the end stays a change');
+});
+
+test('diffLines: "ignore imports and formatting" respects whitespace inside string literals', () => {
+	const oldLines = splitLines('const s = "a b";\nf( x );\nlet t = \'don\\\'t  stop\';\n');
+	const newLines = splitLines('const s = "a  b";\nf(x);\nlet t = \'don\\\'t stop\';\n');
+	const chunks = diffLines(oldLines, newLines, { whitespace: 'imports' });
+	assert.deepEqual(chunks.map((c) => newLines.slice(c.newStart, c.newEnd).join('')), ['const s = "a  b";\n', "let t = 'don\\'t stop';\n"]);
+	assert.deepEqual(diffLines(oldLines, newLines, { whitespace: 'formatting' }), [], 'ignore formatting ignores all whitespace');
+	assert.deepEqual(diffLines(splitLines('call("a b", c);\n'), splitLines('call("a b",\n  c);\n'), { whitespace: 'imports' }), [], 'a line split outside the string is ignored');
+	assert.deepEqual(diffLines(splitLines("// it's  done\n"), splitLines("// it's done\n"), { whitespace: 'imports' }), [], 'a lone apostrophe is no string');
 });
 
 test('ignore imports and formatting skips changes that only touch imports or whitespace', () => {

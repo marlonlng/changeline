@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { applyChunks, chunkKey, diffLines, splitLines } from '../shared/diff';
+import { decodeText } from '../shared/encoding';
 import { compareListings, DirEntry, sameText, SyncOp } from '../shared/dirDiff';
 import { externalDiffConfigured, showExternalDiff } from '../externalTools';
 import { services } from '../services';
@@ -11,6 +12,11 @@ import { RpcHandlers, WebviewPanelBase } from './host';
 
 const SKIP = new Set(['.git', 'node_modules']);
 const LIMIT = 20000;
+
+/** The encoding VS Code uses for a file without byte order mark (`files.encoding`). */
+function fileEncoding(file: string): string {
+	return vscode.workspace.getConfiguration('files', vscode.Uri.file(file)).get<string>('encoding', 'utf8');
+}
 
 function listing(root: string): Map<string, { size: number; time: number }> {
 	const out = new Map<string, { size: number; time: number }>();
@@ -83,7 +89,7 @@ export class DirDiffPanel extends WebviewPanelBase {
 				case 'sizeTimestamp':
 					return sameTime(p);
 				case 'text':
-					return sameText(read(this.left, p).toString('utf8'), read(this.right, p).toString('utf8'));
+					return sameText(decodeText(read(this.left, p), fileEncoding(path.join(this.left, p))), decodeText(read(this.right, p), fileEncoding(path.join(this.right, p))));
 				default:
 					return read(this.left, p).equals(read(this.right, p));
 			}
