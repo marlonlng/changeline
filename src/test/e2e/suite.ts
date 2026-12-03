@@ -5621,6 +5621,7 @@ test('parity: Add asks to force-add ignored files (Cancel skips only them), from
 		const bindings = vscode.extensions.getExtension(EXTENSION_ID)!.packageJSON.contributes.keybindings as { command: string; key: string; when: string; args?: { explorerSelection?: boolean } }[];
 		assert.ok(bindings.some((k) => k.command === 'changeline.addFile' && k.key === 'ctrl+alt+a' && /filesExplorerFocus/.test(k.when) && k.args?.explorerSelection), 'Ctrl+Alt+A in the Explorer');
 		await vscode.env.clipboard.writeText('kept clipboard');
+		await vscode.window.showTextDocument(vscode.Uri.file(repo.absolutePath('add-keyed.txt')));
 		await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(repo.absolutePath('add-keyed.txt')));
 		await vscode.commands.executeCommand('workbench.files.action.focusFilesExplorer');
 		await vscode.commands.executeCommand('changeline.addFile', { explorerSelection: true });
@@ -5628,6 +5629,7 @@ test('parity: Add asks to force-add ignored files (Cancel skips only them), from
 		assert.equal(await vscode.env.clipboard.readText(), 'kept clipboard', 'the clipboard is restored');
 	} finally {
 		restore();
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 		await setting('changes.showIgnored', undefined);
 		for (const r of api._test.services().repos.repositories) {
 			r.showIgnored = false;
