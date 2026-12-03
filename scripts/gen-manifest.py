@@ -70,6 +70,11 @@ cmd('changeline.compareWith', 'Compare With...', 'diff')
 cmd('changeline.compareWithEditor', 'Compare File with Editor', 'diff')
 cmd('changeline.blankDiff', 'Open Blank Diff Window', 'diff')
 cmd('changeline.compareDirectories', 'Compare Directories', 'diff')
+cmd('changeline.blankDiff.threeSide', 'Switch to Three-Side Viewer', 'split-horizontal')
+cmd('changeline.externalDiff.test', 'Test Diff', 'link-external')
+cmd('changeline.externalDiff.testThreeSide', 'Test Three-Side Diff', 'link-external')
+cmd('changeline.installLauncher', 'Install Command-line Launcher', 'terminal')
+cmd('changeline.useAsGitTool', 'Use as Git Diff and Merge Tool...', 'terminal')
 cmd('changeline.applyPatchFromClipboard', 'Apply Patch from Clipboard...', 'clippy')
 cmd('changeline.refresh', 'Refresh Repositories', 'refresh')
 cmd('changeline.annotate', 'Annotate with Git Blame', 'person')
@@ -302,6 +307,7 @@ for _id in ['apply', 'append', 'acceptLeft', 'appendLeft']:
 for _id in ['changeline.history.getRevision', 'changeline.history.annotate', 'changeline.history.showAllAffectedFiles']:
     palette.append(O(command=_id, when='false'))
 palette.append(O(command='changeline.stagedMarkers.showDiff', when='false'))
+palette.append(O(command='changeline.blankDiff.threeSide', when='changeline.blankDiffActive'))
 palette.append(O(command='changeline.annotate.restoreHidden', when='changeline.annotateHidden'))
 
 CH = "view == changeline.changes"
@@ -539,7 +545,10 @@ menus['explorer/context'] = [
     O(command='changeline.github.newAction', when='explorerResourceIsFolder && resourceFilename == actions && resourceDirname =~ /\\.github$/', group='navigation@9'),
     O(command='changeline.applyPatch', when='changeline.hasRepository && !explorerResourceIsFolder && resourceExtname =~ /^\\.(patch|diff)$/', group='7_modification@10'),
 ]
-menus['editor/title/context'] = [O(submenu='changeline.editorGit', when='changeline.hasRepository && resourceScheme == file', group='z_changeline@1')]
+menus['editor/title/context'] = [
+    O(submenu='changeline.editorGit', when='changeline.hasRepository && resourceScheme == file', group='z_changeline@1'),
+    O(command='changeline.compareWith', when='resourceScheme == file', group='3_compare@1'),
+]
 AN = 'changeline.annotateActive'
 menus['editor/lineNumber/context'] = [
     O(command='changeline.annotate', when='changeline.hasRepository && !changeline.annotateActive', group='navigation'),
@@ -587,6 +596,7 @@ menus['editor/title'] = [
     O(command='changeline.annotate.close', when='changeline.annotateActive', group='navigation@99'),
     O(command='changeline.pr.reviewModeOptions', when='changeline.reviewModeAvailable && resourceScheme == file', group='navigation@98'),
     O(command='changeline.applyPatch', when='changeline.hasRepository && resourceScheme == file && resourceExtname =~ /^\\.(patch|diff)$/', group='navigation@97'),
+    O(command='changeline.blankDiff.threeSide', when='changeline.blankDiffActive', group='navigation@96'),
 ]
 
 submenus = [
@@ -680,10 +690,11 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.diff.sideBySide', setting('boolean', True, 'Use the side-by-side viewer by default (otherwise unified).')),
     ('changeline.diff.collapseUnchanged', setting('boolean', False, 'Collapse unchanged fragments by default.')),
     ('changeline.diff.contextLines', setting('number', 4, 'Context lines kept around changes when unchanged fragments are collapsed.')),
-    ('changeline.externalDiff.command', setting('string', '', 'Command of an external diff tool (*Use external diff tool*), with the placeholders `$LEFT`, `$RIGHT`, `$LEFT_TITLE` and `$RIGHT_TITLE`, e.g. `bcompare $LEFT $RIGHT`. The diff viewer then offers *Show Diff in External Tool*.')),
+    ('changeline.diff.showInSeparateWindow', setting('boolean', False, 'Open diffs in a window of their own instead of an editor tab (*Show Diff in Separate Window*; JetBrains\' *Open Diff as Editor Tab* turned off). Also in the Diff Settings menu of the diff viewer.')),
+    ('changeline.externalDiff.command', setting('string', '', 'Command of an external diff tool (*Use external diff tool*), with the placeholders `$LEFT`, `$RIGHT`, `$LEFT_TITLE` and `$RIGHT_TITLE`, e.g. `bcompare $LEFT $RIGHT`. The diff viewer then offers *Show Diff in External Tool*. [Test Diff](command:changeline.externalDiff.test) · [Test Three-Side Diff](command:changeline.externalDiff.testThreeSide)')),
     ('changeline.externalMerge.command', setting('string', '', 'Command of an external merge tool (*Use external merge tool*), with the placeholders `$BASE`, `$LEFT`, `$RIGHT` and `$OUTPUT`, e.g. `meld $LEFT $BASE $RIGHT -o $OUTPUT`. The merge window then offers *Merge in External Tool*.')),
-    ('changeline.externalDiff.tools', setting('array', [], 'External diff tools per file type: the first entry whose `pattern` (wildcards, several separated by `;`) matches the file name is used, else `changeline.externalDiff.command`. The three-side viewer also passes `$BASE`.', items=O(type='object', properties=O(pattern=O(type='string'), command=O(type='string')), required=['pattern', 'command']))),
-    ('changeline.externalMerge.tools', setting('array', [], 'External merge tools per file type: the first entry whose `pattern` matches the file name is used, else `changeline.externalMerge.command`.', items=O(type='object', properties=O(pattern=O(type='string'), command=O(type='string')), required=['pattern', 'command']))),
+    ('changeline.externalDiff.tools', setting('array', [], 'External diff tools per file type: entries whose `pattern` (wildcards, several separated by `;`) matches the file name are used, else `changeline.externalDiff.command`; when several match, the tool is chosen by its `name`. The three-side viewer also passes `$BASE`. [Test Diff](command:changeline.externalDiff.test) · [Test Three-Side Diff](command:changeline.externalDiff.testThreeSide)', items=O(type='object', properties=O(name=O(type='string'), pattern=O(type='string'), command=O(type='string')), required=['pattern', 'command']))),
+    ('changeline.externalMerge.tools', setting('array', [], 'External merge tools per file type: entries whose `pattern` matches the file name are used, else `changeline.externalMerge.command`; when several match, the tool is chosen by its `name`.', items=O(type='object', properties=O(name=O(type='string'), pattern=O(type='string'), command=O(type='string')), required=['pattern', 'command']))),
     ('changeline.externalMerge.trustExitCode', setting('boolean', False, 'Trust the exit code of the external merge tool (*Trust process exit code*): 0 marks the file as resolved without asking, any other code leaves it unresolved.')),
     ('changeline.merge.autoApplyNonConflicting', setting('boolean', False, 'Apply non-conflicting changes automatically when the merge window opens (*Automatically apply non-conflicting changes* in JetBrains IDEs).')),
     ('changeline.log.branchClickAction', setting('string', 'navigate', 'What a single click on a branch in the branches pane of the log does; a double click does the other.', enum=['navigate', 'filter'], enumDescriptions=['Navigate to the branch tip', 'Filter the log by the branch'])),

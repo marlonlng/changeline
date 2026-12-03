@@ -32,6 +32,7 @@ import { config, onAuthenticationFailure } from './util';
 import type { DialogOverlay } from './webviews/dialogOverlay';
 import { setDialogResponder } from './webviews/dialogPanel';
 import { DiffPanel } from './webviews/diffPanel';
+import { MergePanel } from './webviews/mergePanel';
 import { openDiff } from './diff';
 import { ChangesView } from './views/changesView';
 import { CommitMessageView } from './views/commitMessageView';
@@ -51,7 +52,7 @@ import { ConsoleBuffer } from './shared/consoleBuffer';
 
 export interface ChangelineApi {
 	readonly repositories: () => { root: string; branch?: string }[];
-	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView; revisionTree: RevisionTreeView; worktreesView: WorktreesView; statusBar: StatusBar; stagedMarkers: StagedMarkers; codeAuthor: CodeAuthorLens; decorations: StatusDecorationProvider; changelistContext: ChangelistContext; handleToolUri: typeof handleToolUri; openDiff: typeof openDiff; requestOffer: typeof requestOffer; logControllers: () => LogController[] };
+	readonly _test: { changesView: ChangesView; commit: CommitController; logView: LogViewProvider; blame: BlameController; services: typeof services; multi: typeof multi; pullRequests: PullRequestsView; hosting: typeof hosting; scm: ScmIntegration; setDialogResponder: typeof setDialogResponder; diffPanel: () => DiffPanel | undefined; commitDialogs: DialogOverlay; conflicts: ChangelistConflicts; shelfView: ShelfView; revisionTree: RevisionTreeView; worktreesView: WorktreesView; statusBar: StatusBar; stagedMarkers: StagedMarkers; codeAuthor: CodeAuthorLens; decorations: StatusDecorationProvider; changelistContext: ChangelistContext; handleToolUri: typeof handleToolUri; openDiff: typeof openDiff; requestOffer: typeof requestOffer; logControllers: () => LogController[]; mergePanel: () => MergePanel | undefined };
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<ChangelineApi | undefined> {
@@ -373,7 +374,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 
 	return {
 		repositories: () => services().repos.repositories.map((r) => ({ root: r.root, branch: r.state.branch })),
-		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView, revisionTree, worktreesView, statusBar, stagedMarkers, codeAuthor, decorations, changelistContext, handleToolUri, openDiff, requestOffer, logControllers: () => LogController.all() },
+		_test: { changesView, commit, logView, blame, services, multi, pullRequests, hosting, scm, setDialogResponder, diffPanel: () => DiffPanel.open, commitDialogs: messageView.dialogs, conflicts, shelfView, revisionTree, worktreesView, statusBar, stagedMarkers, codeAuthor, decorations, changelistContext, handleToolUri, openDiff, requestOffer, logControllers: () => LogController.all(), mergePanel: () => (MergePanel.last && !MergePanel.last.isDisposed ? MergePanel.last : undefined) },
 	};
 }
 

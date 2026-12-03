@@ -4230,6 +4230,216 @@ test('GitHub login choice without an account, account choice of Share Project, G
 	}
 });
 
+test('diff viewer parity: HEAD commit above the left pane, caret for F4, read-only files, Disable editing, line separators, selected lines, help', async () => {
+	const repo = mainRepo();
+	const head = await commitFile('parity.txt', 'one\ntwo\nthree\nfour\n', 'parity base');
+	const abs = repo.absolutePath('parity.txt');
+	const env = vscode.env as any;
+	const openExternal = env.openExternal;
+	const opened: string[] = [];
+	try {
+		fs.writeFileSync(abs, 'one\nTWO\nthree\nfour\nfive\nsix\n');
+		await repo.refresh();
+		await vscode.commands.executeCommand('changeline.showDiff', vscode.Uri.file(abs));
+		const panel = await waitFor(() => api._test.diffPanel(), 'diff of the local change');
+		type Data = { editable: boolean; locked: boolean; lockable: boolean; readOnly: { left: boolean; right: boolean }; separators?: { left?: string; right?: string }; capabilities: { revert: boolean }; revisions?: { left?: { hash: string; subject: string; author: string } } };
+		const ready = async () => (await panel.request('ready')) as Data;
+		const data = await ready();
+		assert.equal(data.revisions?.left?.hash, head, 'HEAD resolved to its commit for the hash above the left pane');
+		assert.equal(data.revisions?.left?.subject, 'parity base');
+		assert.ok(data.editable && data.capabilities.revert && data.lockable && !data.locked);
+
+		await panel.request('openSource', { line: 2, column: 2, side: 'right' });
+		const editor = await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath === vscode.Uri.file(abs).fsPath && vscode.window.activeTextEditor, 'source opened');
+		assert.deepEqual([editor.selection.active.line, editor.selection.active.character], [1, 2], 'Jump to Source keeps line and column');
+		await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+
+		const locked = (await panel.request('setLocked', { locked: true })) as Data;
+		assert.ok(locked.locked && !locked.editable && !locked.capabilities.revert, 'Disable Editing turns off typing and the chevrons');
+		await assert.rejects(Promise.resolve(panel.request('editText', { text: 'x\n' })), 'no writes while locked');
+		await panel.request('setLocked', { locked: false });
+
+		const { chunkKey, chunkLineKey, diffLines, splitLines } = await import('../../shared/diff');
+		const ol = splitLines('one\ntwo\nthree\nfour\n');
+		const nl = splitLines('one\nTWO\nthree\nfour\nfive\nsix\n');
+		const chunks = diffLines(ol, nl);
+		const added = chunkKey(chunks[1], ol, nl);
+		await panel.request('includeLines', { include: true, chunks: [{ key: added, lines: [{ key: chunkLineKey(added, '+', 0), selected: true }, { key: chunkLineKey(added, '+', 1), selected: false }] }] });
+		const excluded = api._test.services().changelists.getExcludedChunks(abs);
+		assert.ok(excluded.has(chunkLineKey(added, '+', 1)) && !excluded.has(chunkLineKey(added, '+', 0)) && !excluded.has(added), 'Split Chunks and Include Selected Lines into Commit');
+		await panel.request('includeLines', { include: false, chunks: [{ key: added, lines: [{ key: chunkLineKey(added, '+', 0), selected: true }] }] });
+		assert.ok(api._test.services().changelists.getExcludedChunks(abs).has(chunkLineKey(added, '+', 0)), 'Exclude Selected Lines from Commit');
+		await panel.request('toggleChunk', { key: added, included: true, whitespace: 'none' });
+
+		fs.writeFileSync(abs, 'one\r\nTWO\r\nthree\r\nfour\r\n');
+		const crlf = await waitFor(async () => {
+			const d = await ready();
+			return d.separators?.right === 'CRLF' && d;
+		}, 'line separators of both sides');
+		assert.deepEqual(crlf.separators, { left: 'LF', right: 'CRLF' });
+
+		fs.chmodSync(abs, 0o444);
+		const ro = await waitFor(async () => {
+			const d = await ready();
+			return d.readOnly.right && d;
+		}, 'read-only marker');
+		assert.ok(!ro.editable && !ro.capabilities.revert, 'a read-only file is not edited and gets no chevrons');
+		await assert.rejects(Promise.resolve(panel.request('editText', { text: 'x\n' })));
+		fs.chmodSync(abs, 0o644);
+
+		env.openExternal = async (u: vscode.Uri) => (opened.push(u.toString(true)), true);
+		assert.equal(await panel.request('help'), 'https://github.com/marlonlng/changeline/blob/main/FEATURES.md#diff-and-merge');
+		assert.deepEqual(opened, ['https://github.com/marlonlng/changeline/blob/main/FEATURES.md#diff-and-merge'], 'Help (F1) opens the documentation');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+
+		const shelveTarget = (await import('../../diff')).localChangeTarget(repo, { path: 'parity.txt', status: 'M' }, 'changelist');
+		await api._test.openDiff({ targets: [shelveTarget], index: 0, lockEditing: true });
+		const lockedPanel = await waitFor(() => api._test.diffPanel(), 'diff opened locked');
+		const fromDialog = (await lockedPanel.request('ready')) as Data;
+		assert.ok(fromDialog.locked && !fromDialog.editable, 'diffs from the Shelve and Commit dialogs start with editing disabled');
+	} finally {
+		env.openExternal = openExternal;
+		fs.chmodSync(abs, 0o644);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await repo.restore(['parity.txt']);
+		await repo.refresh();
+	}
+});
+
+test('compare files outside the repository are editable; Compare With without a file; blank diff in the three-side viewer', async () => {
+	const os = await import('os');
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-outside-'));
+	const left = path.join(dir, 'left.txt');
+	const right = path.join(dir, 'right.txt');
+	fs.writeFileSync(left, 'one\ntwo\nthree\n');
+	fs.writeFileSync(right, 'one\nTWO\nthree\n');
+	const w = vscode.window as any;
+	const openDialog = w.showOpenDialog;
+	try {
+		await vscode.commands.executeCommand('changeline.compareFiles', vscode.Uri.file(left), [vscode.Uri.file(left), vscode.Uri.file(right)]);
+		const panel = await waitFor(() => api._test.diffPanel(), 'diff of two files outside the repository');
+		type Data = { mode: string; editable: boolean; capabilities: { revert: boolean; acceptLeft?: boolean; remove?: boolean } };
+		const data = (await panel.request('ready')) as Data;
+		assert.equal(data.mode, 'compare');
+		assert.ok(data.editable && data.capabilities.revert && data.capabilities.acceptLeft && data.capabilities.remove, 'both sides are editable files');
+		const { chunkKey, diffLines, splitLines } = await import('../../shared/diff');
+		const keyOf = (l: string, r: string) => {
+			const o = splitLines(l);
+			const n = splitLines(r);
+			return chunkKey(diffLines(o, n)[0], o, n);
+		};
+		await panel.request('revertChunk', { key: keyOf('one\ntwo\nthree\n', 'one\nTWO\nthree\n'), whitespace: 'none', append: true });
+		assert.equal(fs.readFileSync(right, 'utf8'), 'one\nTWO\ntwo\nthree\n', 'Insert writes the right file');
+		await panel.request('removeChunk', { key: keyOf('one\ntwo\nthree\n', 'one\nTWO\ntwo\nthree\n'), side: 'right', whitespace: 'none' });
+		assert.equal(fs.readFileSync(right, 'utf8'), 'one\ntwo\nthree\n', 'Remove deletes the change from the right file');
+		fs.writeFileSync(right, 'one\nTWO\nthree\n');
+		await panel.request('removeChunk', { key: keyOf('one\ntwo\nthree\n', 'one\nTWO\nthree\n'), side: 'left', whitespace: 'none' });
+		assert.equal(fs.readFileSync(left, 'utf8'), 'one\nthree\n', 'Remove deletes the change from the left file');
+		await panel.request('editText', { text: 'typed\n' });
+		assert.equal(fs.readFileSync(right, 'utf8'), 'typed\n', 'typing writes the right file');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+
+		const untitled = await vscode.workspace.openTextDocument({ content: 'from the editor\n' });
+		await vscode.window.showTextDocument(untitled);
+		w.showOpenDialog = async () => [vscode.Uri.file(left)];
+		await vscode.commands.executeCommand('changeline.compareWith');
+		const withEditor = await waitFor(() => api._test.diffPanel(), 'Compare With... from the active editor');
+		const both = (await withEditor.request('ready')) as { left: string; right: string };
+		assert.deepEqual([both.left, both.right], ['one\nthree\n', 'from the editor\n'], 'the chosen file and the active editor');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		const second = await vscode.workspace.openTextDocument({ content: 'second\n' });
+		await vscode.window.showTextDocument(second);
+		await vscode.commands.executeCommand('changeline.compareWithEditor');
+		const withEditor2 = await waitFor(async () => {
+			const p = api._test.diffPanel();
+			return p && ((await p.request('ready')) as { right: string }).right === 'second\n' && p;
+		}, 'Compare File with Editor without a file asks for it');
+		assert.equal(((await withEditor2.request('ready')) as { left: string }).left, 'one\nthree\n');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+
+		await vscode.commands.executeCommand('changeline.blankDiff');
+		const input = await waitFor(() => vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof vscode.TabInputTextDiff && (vscode.window.tabGroups.activeTabGroup.activeTab.input as vscode.TabInputTextDiff), 'blank diff');
+		for (const [uri, text] of [[input.original, 'left text\n'], [input.modified, 'right text\n']] as const) {
+			const doc = await vscode.workspace.openTextDocument(uri);
+			const edit = new vscode.WorkspaceEdit();
+			edit.insert(uri, new vscode.Position(0, 0), text);
+			await vscode.workspace.applyEdit(edit);
+			assert.equal(doc.getText(), text);
+		}
+		await vscode.env.clipboard.writeText('third text\n');
+		const restore = stubWindow({ quickPick: (items) => items.find((i: { source: string }) => i.source === 'clipboard') });
+		try {
+			await vscode.commands.executeCommand('changeline.blankDiff.threeSide');
+		} finally {
+			restore();
+		}
+		const merge = await waitFor(() => api._test.mergePanel(), 'three-side viewer of the blank diff');
+		const three = (await merge.request('ready')) as { left: string; base: string; right: string; readonly?: unknown };
+		assert.deepEqual([three.left, three.base, three.right, !!three.readonly], ['left text\n', 'right text\n', 'third text\n', true]);
+	} finally {
+		w.showOpenDialog = openDialog;
+		await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor').then(undefined, () => undefined);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('external diff tools: names in the tooltip, chosen by name, Test Diff and Test Three-Side Diff', async () => {
+	const os = await import('os');
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-test-diff-'));
+	const tools = await import('../../externalTools');
+	try {
+		await setting('externalDiff.tools', [
+			{ name: 'Alpha', pattern: '*.txt', command: `cp $LEFT ${dir}/alpha-left.txt` },
+			{ name: 'Beta', pattern: '*.txt', command: `cp $LEFT ${dir}/beta-left.txt && cp $RIGHT ${dir}/beta-right.txt && cp $BASE ${dir}/beta-base.txt` },
+		]);
+		assert.deepEqual(tools.toolNames('externalDiff', 'a.txt'), ['Alpha', 'Beta']);
+		const restore = stubWindow({ quickPick: (items) => items.find((i: { label: string }) => i.label === 'Beta') });
+		try {
+			await vscode.commands.executeCommand('changeline.externalDiff.testThreeSide');
+		} finally {
+			restore();
+		}
+		await waitFor(() => fs.existsSync(path.join(dir, 'beta-base.txt')), 'Test Three-Side Diff runs the tool chosen by name with $BASE');
+		assert.ok(!fs.existsSync(path.join(dir, 'alpha-left.txt')));
+		assert.match(fs.readFileSync(path.join(dir, 'beta-left.txt'), 'utf8'), /Changeline/);
+		await setting('externalDiff.tools', [{ name: 'Alpha', pattern: '*', command: `cp $RIGHT ${dir}/test-diff.txt` }]);
+		await vscode.commands.executeCommand('changeline.externalDiff.test');
+		await waitFor(() => fs.existsSync(path.join(dir, 'test-diff.txt')), 'Test Diff starts the only tool right away');
+
+		const repo = mainRepo();
+		await changeOnly('a.txt', read('a.txt') + 'tool\n');
+		await vscode.commands.executeCommand('changeline.showDiff', vscode.Uri.file(repo.absolutePath('a.txt')));
+		const panel = await waitFor(() => api._test.diffPanel(), 'diff');
+		const data = (await panel.request('ready')) as { externalDiff: boolean; externalDiffNames: string[] };
+		assert.deepEqual([data.externalDiff, data.externalDiffNames], [true, ['Alpha']], 'the tool name for the tooltip');
+		await repo.restore(['a.txt']);
+	} finally {
+		await setting('externalDiff.tools', undefined);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('Show Diff in Separate Window moves new diffs into a window of their own', async () => {
+	const repo = mainRepo();
+	await changeOnly('a.txt', read('a.txt') + 'window\n');
+	try {
+		await setting('diff.showInSeparateWindow', true);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await vscode.commands.executeCommand('changeline.showDiff', vscode.Uri.file(repo.absolutePath('a.txt')));
+		const panel = await waitFor(() => api._test.diffPanel(), 'diff');
+		await waitFor(() => panel.separateWindow, 'moved to a new window');
+		assert.equal(((await panel.request('ready')) as { separateWindow: boolean }).separateWindow, true, 'the radio item in Diff Settings');
+		await panel.request('showInSeparateWindow', { on: false });
+		assert.equal(vscode.workspace.getConfiguration('changeline').get('diff.showInSeparateWindow'), false, 'Show Diff in Editor Tab turns the setting off');
+	} finally {
+		await setting('diff.showInSeparateWindow', undefined);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await repo.restore(['a.txt']);
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

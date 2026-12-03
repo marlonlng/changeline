@@ -200,7 +200,7 @@ export class CommitMessageView implements vscode.WebviewViewProvider, vscode.Dis
 			},
 			showFileDiff: (p: { id: string }) => {
 				const file = this.changes.allFiles().find((f) => f.id === p.id);
-				return file && vscode.commands.executeCommand('changeline.changes.open', file);
+				return file && import('../commands/changes').then(({ openChangeDiff }) => openChangeDiff(this.changes, file, false, true));
 			},
 			cancel: () => close(),
 		});

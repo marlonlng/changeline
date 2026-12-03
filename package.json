@@ -492,6 +492,36 @@
 				"icon": "$(diff)"
 			},
 			{
+				"command": "changeline.blankDiff.threeSide",
+				"title": "%command.blankDiff.threeSide%",
+				"category": "Changeline",
+				"icon": "$(split-horizontal)"
+			},
+			{
+				"command": "changeline.externalDiff.test",
+				"title": "%command.externalDiff.test%",
+				"category": "Changeline",
+				"icon": "$(link-external)"
+			},
+			{
+				"command": "changeline.externalDiff.testThreeSide",
+				"title": "%command.externalDiff.testThreeSide%",
+				"category": "Changeline",
+				"icon": "$(link-external)"
+			},
+			{
+				"command": "changeline.installLauncher",
+				"title": "%command.installLauncher%",
+				"category": "Changeline",
+				"icon": "$(terminal)"
+			},
+			{
+				"command": "changeline.useAsGitTool",
+				"title": "%command.useAsGitTool%",
+				"category": "Changeline",
+				"icon": "$(terminal)"
+			},
+			{
 				"command": "changeline.applyPatchFromClipboard",
 				"title": "%command.applyPatchFromClipboard%",
 				"category": "Changeline",
@@ -2321,6 +2351,10 @@
 					"when": "false"
 				},
 				{
+					"command": "changeline.blankDiff.threeSide",
+					"when": "changeline.blankDiffActive"
+				},
+				{
 					"command": "changeline.annotate.restoreHidden",
 					"when": "changeline.annotateHidden"
 				}
@@ -3428,6 +3462,11 @@
 					"submenu": "changeline.editorGit",
 					"when": "changeline.hasRepository && resourceScheme == file",
 					"group": "z_changeline@1"
+				},
+				{
+					"command": "changeline.compareWith",
+					"when": "resourceScheme == file",
+					"group": "3_compare@1"
 				}
 			],
 			"editor/lineNumber/context": [
@@ -3597,6 +3636,11 @@
 					"command": "changeline.applyPatch",
 					"when": "changeline.hasRepository && resourceScheme == file && resourceExtname =~ /^\\.(patch|diff)$/",
 					"group": "navigation@97"
+				},
+				{
+					"command": "changeline.blankDiff.threeSide",
+					"when": "changeline.blankDiffActive",
+					"group": "navigation@96"
 				}
 			]
 		},
@@ -4066,6 +4110,11 @@
 					"default": 4,
 					"markdownDescription": "%config.diff.contextLines%"
 				},
+				"changeline.diff.showInSeparateWindow": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.diff.showInSeparateWindow%"
+				},
 				"changeline.externalDiff.command": {
 					"type": "string",
 					"default": "",
@@ -4083,6 +4132,9 @@
 					"items": {
 						"type": "object",
 						"properties": {
+							"name": {
+								"type": "string"
+							},
 							"pattern": {
 								"type": "string"
 							},
@@ -4103,6 +4155,9 @@
 					"items": {
 						"type": "object",
 						"properties": {
+							"name": {
+								"type": "string"
+							},
 							"pattern": {
 								"type": "string"
 							},

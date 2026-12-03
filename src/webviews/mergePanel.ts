@@ -57,6 +57,8 @@ function mergeSettings(): MergeViewSettings {
 
 export class MergePanel extends WebviewPanelBase {
 	private static open = new Map<string, MergePanel>();
+	/** The merge window or three-side viewer opened last (end-to-end tests). */
+	static last?: MergePanel;
 	private resolveDone!: (applied: boolean) => void;
 	readonly done = new Promise<boolean>((r) => (this.resolveDone = r));
 	private applied = false;
@@ -76,6 +78,7 @@ export class MergePanel extends WebviewPanelBase {
 
 	private constructor(private readonly req: MergeRequest) {
 		super(services().context.extensionUri, 'changeline.merge', req.tabTitle ?? (req.readonly ? req.title : vscode.l10n.t('Merge: {0}', path.basename(req.path))), 'merge', null, vscode.ViewColumn.Active);
+		MergePanel.last = this;
 	}
 
 	protected handlers(): RpcHandlers {

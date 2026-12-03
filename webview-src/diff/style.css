@@ -864,3 +864,47 @@ body.vscode-high-contrast-light {
 	margin-left: 6px;
 	color: var(--vscode-descriptionForeground);
 }
+
+.diff-body .act .g-append {
+	display: none;
+}
+
+body.append-mode .diff-body .act[data-append-title] .g-apply {
+	display: none;
+}
+
+body.append-mode .diff-body .act[data-append-title] .g-append {
+	display: inline-flex;
+}
+
+body.append-mode .diff-body .act[data-append-title] {
+	color: var(--d-ins-mark, var(--vscode-foreground));
+}
+
+.titles .rev-link {
+	cursor: pointer;
+}
+
+.titles .side-badge {
+	margin-left: 6px;
+	padding: 0 5px;
+	border: 1px solid var(--jg-border);
+	border-radius: 3px;
+	font-size: 0.86em;
+	color: var(--jg-muted);
+}
+
+.titles .side-badge.eol {
+	font-family: var(--jg-mono);
+	color: var(--vscode-editorWarning-foreground);
+}
+
+.problems-btn.level-none .diag-count {
+	opacity: 0.55;
+}
+
+.diff-view.embedded {
+	height: auto;
+	flex: 1;
+	min-height: 0;
+}

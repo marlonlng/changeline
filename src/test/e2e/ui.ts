@@ -482,6 +482,80 @@ test('diff viewer: edit the local side in place, the diff follows and the file i
 	}
 });
 
+test('diff viewer parity: commit link, append chevrons with Ctrl, highlighting level, code lens toggle, Disable Editing, context menu, help, F4 at the clicked place', async () => {
+	await commitFile('ui-parity.txt', 'one\ntwo\nthree\nfour\n', 'ui parity base');
+	fs.writeFileSync(path.join(ws, 'ui-parity.txt'), 'one\nTWO\nthree\nfour\nfive\n');
+	const node = await changed('ui-parity.txt');
+	const uri = vscode.Uri.file(path.join(ws, 'ui-parity.txt'));
+	const coll = vscode.languages.createDiagnosticCollection('e2e-level');
+	coll.set(uri, [new vscode.Diagnostic(new vscode.Range(1, 0, 1, 3), 'Bad word', vscode.DiagnosticSeverity.Error), new vscode.Diagnostic(new vscode.Range(2, 0, 2, 3), 'Odd line', vscode.DiagnosticSeverity.Warning)]);
+	const env = vscode.env as any;
+	const openExternal = env.openExternal;
+	const opened: string[] = [];
+	env.openExternal = async (u: vscode.Uri) => (opened.push(u.toString(true)), true);
+	try {
+		await vscode.commands.executeCommand('changeline.changes.open', node);
+		const w = await webview('Diff: ui-parity.txt');
+		await w.waitFor(`document.querySelectorAll('.pane.r .ch').length === 2`, 'two changes');
+		await w.waitFor(`!!document.querySelector('.titles .title.l .rev-link')?.title.includes('ui parity base')`, 'the HEAD commit above the left pane with its message');
+		await w.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true }))`);
+		await w.waitFor(`document.body.classList.contains('append-mode') && document.querySelector('.acts [data-action="revert"]').title === 'Append on the right' && getComputedStyle(document.querySelector('.acts [data-action="revert"] .g-append')).display !== 'none' && getComputedStyle(document.querySelector('.acts [data-action="revert"] .g-apply')).display === 'none'`, 'append chevrons while Ctrl is held');
+		await w.eval(`window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control', bubbles: true }))`);
+		await w.waitFor(`!document.body.classList.contains('append-mode') && document.querySelector('.acts [data-action="revert"]').title.startsWith('Revert')`, 'normal chevrons after Ctrl is released');
+
+		await w.waitFor(`document.querySelectorAll('.pane.r .diag-error').length === 1 && document.querySelectorAll('.pane.r .diag-warning').length === 1`, 'all problems highlighted');
+		await w.click('.problems-btn');
+		await w.clickText('.jg-menu .item', 'Errors Only');
+		await w.waitFor(`document.querySelectorAll('.pane.r .diag-error').length === 1 && document.querySelectorAll('.pane.r .diag-warning').length === 0`, 'highlighting level: errors only');
+		await w.eval(`document.querySelector('.pane.r .line').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 60 }))`);
+		await w.clickText('.jg-menu .item', 'None');
+		await w.waitFor(`document.querySelectorAll('.pane.r .diag-error, .pane.r .diag-warning').length === 0 && !!document.querySelector('.problems-btn.level-none')`, 'highlighting level none from the context menu');
+		await w.click('.problems-btn');
+		await w.clickText('.jg-menu .item', 'All Problems');
+		await w.waitFor(`document.querySelectorAll('.pane.r .diag-warning').length === 1`, 'all problems again');
+
+		await w.click('button[title="Diff Settings"]');
+		await w.clickText('.jg-menu .item', 'Show code lens on scrollbar hover');
+		const hover = `(() => { const o = document.querySelector('.jg-overview'); const r = o.getBoundingClientRect(); o.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + 5, clientY: r.top + 10 })); })()`;
+		await w.eval(hover);
+		await new Promise((r) => setTimeout(r, 400));
+		assert.equal(await w.count('.jg-lens'), 0, 'no code lens when it is turned off');
+		await w.click('button[title="Diff Settings"]');
+		await w.clickText('.jg-menu .item', 'Show code lens on scrollbar hover');
+		await w.eval(hover);
+		await w.waitFor(`!!document.querySelector('.jg-lens')`, 'code lens on again');
+		await w.eval(`document.querySelector('.jg-overview').dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }))`);
+
+		await w.eval(`[...document.querySelectorAll('.pane.r .ch .line')].find((l) => l.textContent.includes('five')).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 60 }))`);
+		await w.waitFor(`[...document.querySelectorAll('.jg-menu .item')].some((e) => e.textContent.includes('Split Chunks and Include Selected Lines into Commit')) && [...document.querySelectorAll('.jg-menu .item')].some((e) => e.textContent.includes('Move to Another Changelist'))`, 'chunk and line actions in the context menu');
+		await w.key('Escape');
+
+		await w.click('button[title="Disable Editing"]');
+		await w.waitFor(`!document.querySelector('.acts [data-action="revert"]') && !!document.querySelector('button[title="Enable Editing"]')`, 'Disable Editing hides the chevrons');
+		await w.eval(`[...document.querySelectorAll('.pane.r .line')].find((l) => l.textContent.includes('four')).querySelector('.code').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+		await new Promise((r) => setTimeout(r, 300));
+		assert.equal(await w.count('textarea.inline-editor'), 0, 'no typing while editing is disabled');
+		await w.click('button[title="Enable Editing"]');
+		await w.waitFor(`!!document.querySelector('.acts [data-action="revert"]')`, 'editing enabled again');
+
+		await w.click('button[title="Help (F1)"]');
+		await waitFor(() => opened.length === 1, 'the ? button opens the documentation');
+		await w.key('F1');
+		await waitFor(() => opened.length === 2 && opened.every((u) => u.endsWith('FEATURES.md#diff-and-merge')), 'F1 opens it too');
+
+		await w.eval(`(() => { const code = [...document.querySelectorAll('.pane.r .line')].find((l) => l.textContent.includes('three')).querySelector('.code'); const r = code.getBoundingClientRect(); code.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.left + 1, clientY: r.top + r.height / 2 })); })()`);
+		await w.key('F4');
+		const editor = await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath === uri.fsPath && vscode.window.activeTextEditor, 'F4 opens the file');
+		assert.equal(editor.selection.active.line, 2, 'at the clicked line, not at the current change');
+	} finally {
+		env.openExternal = openExternal;
+		coll.dispose();
+		await api._test.services().context.globalState.update('changeline.diff.viewSettings', undefined);
+		await closeAll();
+		await repo().restore(['ui-parity.txt']);
+	}
+});
+
 test('conflicts dialog and merge window: accept theirs, resolve simple conflicts, apply non-conflicting, accept left, apply', async () => {
 	const r = repo();
 	await commitFile('merge.txt', 'one\ntwo\nthree\nfour\nalpha beta gamma\nfive-b\nsix\n', 'merge base');

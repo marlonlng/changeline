@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { fromGitUri } from '../content';
-import { localChangeTarget, openDiff, revisionTarget } from '../diff';
+import { DiffSide, localChangeTarget, openDiff, revisionTarget } from '../diff';
 import { services } from '../services';
 import type { FileChange } from '../shared/types';
 import { basename, capitalize, config, formatDate, plural, samePath, shortHash } from '../util';
@@ -53,7 +53,17 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 		const change = currentChange(f);
 		await openDiff({ targets: [localChangeTarget(f.repo, change, change.status === '?' ? 'unversioned' : 'changelist')], index: 0 });
 	});
-	ctx.register('changeline.compareWith', (arg?: unknown) => vscode.commands.executeCommand('changeline.compareFiles', arg, [arg]));
+	ctx.register('changeline.compareWith', async (arg?: unknown) => {
+		const editor = vscode.window.activeTextEditor;
+		if (arg === undefined && editor) {
+			const picked = await pickFileFor(editor);
+			if (picked) {
+				await compareTwo(picked, editor.document.uri, editor.document);
+			}
+			return;
+		}
+		await vscode.commands.executeCommand('changeline.compareFiles', arg, [arg]);
+	});
 	ctx.register('changeline.compareFiles', async (arg?: unknown, args?: unknown[]) => {
 		const uris = (Array.isArray(args) && args.length ? args : [arg]).map(uriOf).filter((u): u is vscode.Uri => !!u && u.scheme === 'file');
 		if (uris.length === 1) {
@@ -72,16 +82,23 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 			void vscode.window.showInformationMessage(vscode.l10n.t('Select two or three files to compare.'));
 			return;
 		}
+		if (uris.every((u) => fs.statSync(u.fsPath, { throwIfNoEntry: false })?.isDirectory())) {
+			const { DirDiffPanel } = await import('../webviews/dirDiffPanel');
+			DirDiffPanel.show(uris[0].fsPath, uris[1].fsPath);
+			return;
+		}
 		await compareTwo(uris[0], uris[1]);
 	});
 	ctx.register('changeline.compareWithEditor', async (arg?: unknown) => {
-		const uri = uriOf(arg);
 		const editor = vscode.window.activeTextEditor ?? vscode.window.visibleTextEditors[0];
-		if (!uri || !editor) {
+		if (!editor) {
 			void vscode.window.showInformationMessage(vscode.l10n.t('Open the file to compare with in an editor first.'));
 			return;
 		}
-		await compareTwo(uri, editor.document.uri, editor.document);
+		const uri = arg !== undefined ? uriOf(arg) : await pickFileFor(editor);
+		if (uri) {
+			await compareTwo(uri, editor.document.uri, editor.document);
+		}
 	});
 	ctx.register('changeline.compareDirectories', async (arg?: unknown, args?: unknown[]) => {
 		let dirs = (Array.isArray(args) && args.length ? args : [arg]).map(uriOf).filter((u): u is vscode.Uri => !!u && u.scheme === 'file' && fs.statSync(u.fsPath, { throwIfNoEntry: false })?.isDirectory() === true);
@@ -97,7 +114,48 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 	});
 	ctx.register('changeline.blankDiff', async () => {
 		const [left, right] = await Promise.all([vscode.workspace.openTextDocument({ content: '' }), vscode.workspace.openTextDocument({ content: '' })]);
+		blankDiffs.push({ left: left.uri, right: right.uri });
 		await vscode.commands.executeCommand('vscode.diff', left.uri, right.uri, vscode.l10n.t('Blank Diff (paste the texts to compare)'));
+		await updateBlankDiffContext();
+	});
+	services().context.subscriptions.push(vscode.window.tabGroups.onDidChangeTabs(() => void updateBlankDiffContext()), vscode.window.tabGroups.onDidChangeTabGroups(() => void updateBlankDiffContext()));
+	ctx.register('changeline.externalDiff.test', async () => {
+		const { testExternalDiff } = await import('../externalTools');
+		await testExternalDiff(false);
+	});
+	ctx.register('changeline.externalDiff.testThreeSide', async () => {
+		const { testExternalDiff } = await import('../externalTools');
+		await testExternalDiff(true);
+	});
+	ctx.register('changeline.blankDiff.threeSide', async () => {
+		const pair = activeBlankDiff() ?? blankDiffs[blankDiffs.length - 1];
+		if (!pair) {
+			void vscode.window.showInformationMessage(vscode.l10n.t('Open a blank diff window first.'));
+			return;
+		}
+		const [left, right] = await Promise.all([vscode.workspace.openTextDocument(pair.left), vscode.workspace.openTextDocument(pair.right)]);
+		const pick = await vscode.window.showQuickPick(
+			[
+				{ label: `$(file) ${vscode.l10n.t('From File...')}`, source: 'file' as const },
+				{ label: `$(clippy) ${vscode.l10n.t('From Clipboard')}`, source: 'clipboard' as const },
+				{ label: `$(file-text) ${vscode.l10n.t('Empty')}`, source: 'empty' as const },
+			],
+			{ title: vscode.l10n.t('Third Text for the Three-Side Viewer') },
+		);
+		if (!pick) {
+			return;
+		}
+		let third = { text: '', title: vscode.l10n.t('Empty') };
+		if (pick.source === 'file') {
+			const picked = await vscode.window.showOpenDialog({ title: vscode.l10n.t('Select the third file'), canSelectMany: false });
+			if (!picked?.[0]) {
+				return;
+			}
+			third = { text: (await vscode.workspace.fs.readFile(picked[0])).toString(), title: vscode.workspace.asRelativePath(picked[0]) };
+		} else if (pick.source === 'clipboard') {
+			third = { text: await vscode.env.clipboard.readText(), title: vscode.l10n.t('Clipboard') };
+		}
+		void showThreeSide(vscode.l10n.t('Blank Diff'),path.join(os.tmpdir(), 'blank-diff.txt'), { text: left.getText(), title: vscode.l10n.t('Left') }, { text: right.getText(), title: vscode.l10n.t('Right') }, third);
 	});
 	ctx.register('changeline.compareWithRevision', async (arg?: unknown) => {
 		const f = repoFile(arg);
@@ -751,10 +809,12 @@ async function compareTwo(left: vscode.Uri, right: vscode.Uri, rightDoc?: vscode
 		await vscode.commands.executeCommand('vscode.diff', left, right, `${basename(left.fsPath)} ↔ ${basename(right.fsPath)}`);
 		return;
 	}
-	const side = (uri: vscode.Uri, doc?: vscode.TextDocument) =>
-		uri.scheme === 'file' && repo.contains(uri.fsPath) && !doc?.isUntitled
-			? ({ kind: 'working', path: repo.relativePath(uri.fsPath) } as const)
-			: ({ kind: 'text', text: doc ? doc.getText() : fs.readFileSync(uri.fsPath, 'utf8') } as const);
+	const side = (uri: vscode.Uri, doc?: vscode.TextDocument): DiffSide =>
+		uri.scheme === 'file' && !doc?.isUntitled
+			? repo.contains(uri.fsPath)
+				? { kind: 'working', path: repo.relativePath(uri.fsPath) }
+				: { kind: 'file', path: uri.fsPath }
+			: { kind: 'text', text: doc ? doc.getText() : fs.readFileSync(uri.fsPath, 'utf8') };
 	const r = side(right, rightDoc);
 	await openDiff({
 		targets: [
@@ -766,9 +826,34 @@ async function compareTwo(left: vscode.Uri, right: vscode.Uri, rightDoc?: vscode
 				right: r,
 				leftTitle: vscode.workspace.asRelativePath(left),
 				rightTitle: rightDoc?.isUntitled ? rightDoc.fileName : vscode.workspace.asRelativePath(right),
-				mode: r.kind === 'working' ? 'compare' : 'readonly',
+				mode: r.kind === 'working' || r.kind === 'file' ? 'compare' : 'readonly',
 			},
 		],
 		index: 0,
 	});
+}
+
+/** The untitled documents of the blank diff windows opened so far. */
+const blankDiffs: { left: vscode.Uri; right: vscode.Uri }[] = [];
+
+/** The blank diff in the active tab, if any. */
+function activeBlankDiff(): { left: vscode.Uri; right: vscode.Uri } | undefined {
+	const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+	return input instanceof vscode.TabInputTextDiff ? blankDiffs.find((b) => b.left.toString() === input.original.toString() && b.right.toString() === input.modified.toString()) : undefined;
+}
+
+/** `changeline.blankDiffActive` shows Switch to Three-Side Viewer in the title bar of a blank diff. */
+function updateBlankDiffContext(): Thenable<unknown> {
+	return vscode.commands.executeCommand('setContext', 'changeline.blankDiffActive', !!activeBlankDiff());
+}
+
+/** The file to compare the active editor with (Compare With... and Compare File with Editor without a file). */
+async function pickFileFor(editor: vscode.TextEditor): Promise<vscode.Uri | undefined> {
+	const doc = editor.document;
+	const picked = await vscode.window.showOpenDialog({
+		title: vscode.l10n.t('Compare {0} With', basename(doc.fileName)),
+		defaultUri: doc.uri.scheme === 'file' ? vscode.Uri.file(path.dirname(doc.uri.fsPath)) : vscode.workspace.workspaceFolders?.[0]?.uri,
+		canSelectMany: false,
+	});
+	return picked?.[0];
 }

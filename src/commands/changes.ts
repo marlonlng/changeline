@@ -15,8 +15,8 @@ import { showDialog } from '../webviews/dialogPanel';
 import { newChangelistDialog, pickChangelist } from './changelistPicker';
 import { CommandContext, confirm, resolveRepo, savePatch } from './common';
 
-/** Opens the diff for a file of the Local Changes tree, navigable through all files of its group. */
-export async function openChangeDiff(view: ChangesView, node: FileNode, native = false): Promise<void> {
+/** Opens the diff for a file of the Local Changes tree, navigable through all files of its group; `lockEditing` starts it with editing disabled (Commit dialog). */
+export async function openChangeDiff(view: ChangesView, node: FileNode, native = false, lockEditing = false): Promise<void> {
 	if (node.group === 'conflicts') {
 		const conflict = node.repo.state.conflicts.find((c) => c.path === node.change.path);
 		if (conflict && conflict.ours !== 'deleted' && conflict.theirs !== 'deleted') {
@@ -35,7 +35,7 @@ export async function openChangeDiff(view: ChangesView, node: FileNode, native =
 	const siblings = group ? group.files : [node];
 	const targets = siblings.map((f) => localChangeTarget(f.repo, f.change, f.group));
 	const index = Math.max(0, siblings.findIndex((f) => f.id === node.id));
-	await openDiff({ targets, index }, native);
+	await openDiff({ targets, index, lockEditing }, native);
 }
 
 /** Changed files at or below the given files / folders (from the explorer or an editor). */
@@ -178,7 +178,7 @@ export async function shelveDialog(
 		const selected = source.filter((_, i) => chosen.has(String(i)));
 		if (result.button === 'diff') {
 			if (selected.length) {
-				await openDiff({ targets: selected.map((f) => localChangeTarget(f.repo, f.change, 'changelist')), index: 0 });
+				await openDiff({ targets: selected.map((f) => localChangeTarget(f.repo, f.change, 'changelist')), index: 0, lockEditing: true });
 			}
 			continue;
 		}

@@ -343,7 +343,7 @@
 	"command.logFile.extractSelectedChanges": "Ausgewählte Änderungen in eigenen Commit auslagern...",
 	"command.logFile.dropSelectedChanges": "Ausgewählte Änderungen verwerfen",
 	"command.gitlab.share": "Projekt auf GitLab teilen...",
-	"config.externalDiff.command": "Befehl eines externen Diff-Tools (*Use external diff tool*) mit den Platzhaltern `$LEFT`, `$RIGHT`, `$LEFT_TITLE` und `$RIGHT_TITLE`, z. B. `bcompare $LEFT $RIGHT`. Der Diff-Viewer bietet dann *Show Diff in External Tool* an.",
+	"config.externalDiff.command": "Befehl eines externen Diff-Tools (*Use external diff tool*) mit den Platzhaltern `$LEFT`, `$RIGHT`, `$LEFT_TITLE` und `$RIGHT_TITLE`, z. B. `bcompare $LEFT $RIGHT`. Der Diff-Viewer bietet dann *Show Diff in External Tool* an. [Diff testen](command:changeline.externalDiff.test) · [Drei-Seiten-Diff testen](command:changeline.externalDiff.testThreeSide)",
 	"config.externalMerge.command": "Befehl eines externen Merge-Tools (*Use external merge tool*) mit den Platzhaltern `$BASE`, `$LEFT`, `$RIGHT` und `$OUTPUT`, z. B. `meld $LEFT $BASE $RIGHT -o $OUTPUT`. Das Merge-Fenster bietet dann *Merge in External Tool* an.",
 	"config.codeVision.author": "Über Klassen und Funktionen den Autor der meisten Zeilen zeigen (JetBrains Code Vision *Code author*). Ein Klick annotiert die Datei.",
 	"command.compareFiles": "Dateien vergleichen",
@@ -451,8 +451,8 @@
 	"command.diff.append": "Diff: Änderung anhängen (»)",
 	"command.diff.acceptLeft": "Diff: Änderung in die linke Datei übernehmen («)",
 	"command.diff.appendLeft": "Diff: Änderung an die linke Datei anhängen («)",
-	"config.externalDiff.tools": "Externe Diff-Tools pro Dateityp: Der erste Eintrag, dessen `pattern` (Platzhalter, mehrere durch `;` getrennt) zum Dateinamen passt, wird verwendet, sonst `changeline.externalDiff.command`. Die Drei-Seiten-Ansicht übergibt außerdem `$BASE`.",
-	"config.externalMerge.tools": "Externe Merge-Tools pro Dateityp: Der erste Eintrag, dessen `pattern` zum Dateinamen passt, wird verwendet, sonst `changeline.externalMerge.command`.",
+	"config.externalDiff.tools": "Externe Diff-Tools pro Dateityp: Einträge, deren `pattern` (Platzhalter, mehrere durch `;` getrennt) zum Dateinamen passt, werden verwendet, sonst `changeline.externalDiff.command`; passen mehrere, wird das Tool über seinen `name` gewählt. Die Drei-Seiten-Ansicht übergibt außerdem `$BASE`. [Diff testen](command:changeline.externalDiff.test) · [Drei-Seiten-Diff testen](command:changeline.externalDiff.testThreeSide)",
+	"config.externalMerge.tools": "Externe Merge-Tools pro Dateityp: Einträge, deren `pattern` zum Dateinamen passt, werden verwendet, sonst `changeline.externalMerge.command`; passen mehrere, wird das Tool über seinen `name` gewählt.",
 	"config.externalMerge.trustExitCode": "Dem Exit-Code des externen Merge-Tools vertrauen (*Trust process exit code*): 0 markiert die Datei ohne Rückfrage als aufgelöst, jeder andere Code lässt sie unaufgelöst.",
 	"command.pr.reviewModeOptions": "Review-Mode-Optionen...",
 	"config.shelf.shelveBaseRevisions": "Die Basisversion jeder Datei mit dem Shelf speichern, damit Unshelve auch dann mit lokalen Änderungen zusammenführen kann, wenn der Commit, auf dem die Änderungen zurückgestellt wurden, nicht mehr existiert (*Shelve base revisions of files under distributed version control systems*).",
@@ -482,5 +482,11 @@
 	"color.logRoot9": "Farbe 9 der Repositories im Log aller Repositories (der Farbstreifen der Commits und Zu Hash/Branch/Tag springen).",
 	"color.logRoot10": "Farbe 10 der Repositories im Log aller Repositories (der Farbstreifen der Commits und Zu Hash/Branch/Tag springen).",
 	"color.logRoot11": "Farbe 11 der Repositories im Log aller Repositories (der Farbstreifen der Commits und Zu Hash/Branch/Tag springen).",
-	"color.logRoot12": "Farbe 12 der Repositories im Log aller Repositories (der Farbstreifen der Commits und Zu Hash/Branch/Tag springen)."
+	"color.logRoot12": "Farbe 12 der Repositories im Log aller Repositories (der Farbstreifen der Commits und Zu Hash/Branch/Tag springen).",
+	"command.blankDiff.threeSide": "Zur Drei-Seiten-Ansicht wechseln",
+	"command.externalDiff.test": "Diff testen",
+	"command.externalDiff.testThreeSide": "Drei-Seiten-Diff testen",
+	"command.installLauncher": "Kommandozeilen-Starter installieren",
+	"command.useAsGitTool": "Als Git-Diff- und -Merge-Tool verwenden...",
+	"config.diff.showInSeparateWindow": "Diffs in einem eigenen Fenster statt in einem Editor-Tab öffnen (*Show Diff in Separate Window*; in JetBrains *Open Diff as Editor Tab* ausgeschaltet). Auch im Menü Diff-Einstellungen des Diff-Viewers."
 }

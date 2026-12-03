@@ -27,16 +27,63 @@ function run(command: string): Promise<number> {
 interface ToolAssociation {
 	pattern: string;
 	command: string;
+	name?: string;
+}
+
+type ToolKind = 'externalDiff' | 'externalMerge';
+
+/** A configured tool: an entry of `changeline.<kind>.tools` or the default command. */
+interface Tool {
+	name: string;
+	command: string;
+}
+
+/** The name of a tool for menus and tooltips: its `name`, else the program of its command. */
+function toolName(t: { name?: string; command: string }): string {
+	return t.name?.trim() || path.basename(/^\s*(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(t.command)?.slice(1).find(Boolean) ?? t.command.trim());
+}
+
+/**
+ * The tools that apply to a file: every entry of `changeline.<kind>.tools` whose pattern matches the file name, else
+ * `changeline.<kind>.command`. Without a file name (Test Diff) all entries and the default command.
+ */
+export function toolsFor(kind: ToolKind, fileName?: string): Tool[] {
+	const entries = config<ToolAssociation[]>(`${kind}.tools`, []).filter((t) => t && typeof t.command === 'string' && t.command.trim());
+	const fallback = config(`${kind}.command`, '').trim();
+	const fallbackTool = fallback ? [{ name: toolName({ command: fallback }), command: fallback }] : [];
+	if (fileName === undefined) {
+		return [...entries.map((t) => ({ name: toolName(t), command: t.command.trim() })), ...fallbackTool];
+	}
+	const matches = entries.filter((t) => typeof t.pattern === 'string' && matchesToolPattern(fileName, t.pattern));
+	return matches.length ? matches.map((t) => ({ name: toolName(t), command: t.command.trim() })) : fallbackTool;
 }
 
 /**
  * JetBrains' external tools per file type: the first tool of `changeline.<kind>.tools` whose pattern matches the file
  * name, else `changeline.<kind>.command`.
  */
-export function toolFor(kind: 'externalDiff' | 'externalMerge', fileName?: string): string {
+export function toolFor(kind: ToolKind, fileName?: string): string {
 	const tools = config<ToolAssociation[]>(`${kind}.tools`, []).filter((t) => t && typeof t.command === 'string' && t.command.trim());
 	const match = fileName ? tools.find((t) => typeof t.pattern === 'string' && matchesToolPattern(fileName, t.pattern)) : undefined;
 	return (match?.command ?? config(`${kind}.command`, '')).trim();
+}
+
+/** The names of the tools for a file, shown in the tooltip of the button that starts the tool. */
+export function toolNames(kind: ToolKind, fileName?: string): string[] {
+	return toolsFor(kind, fileName).map((t) => t.name);
+}
+
+/** The command of the tool to run: the only one that applies, or the one picked by name when several apply. */
+export async function chooseTool(kind: ToolKind, fileName?: string): Promise<string | undefined> {
+	const tools = toolsFor(kind, fileName);
+	if (tools.length <= 1) {
+		return tools[0]?.command;
+	}
+	const picked = await vscode.window.showQuickPick(
+		tools.map((t) => ({ label: t.name, description: t.command, command: t.command })),
+		{ title: kind === 'externalDiff' ? vscode.l10n.t('External Diff Tool') : vscode.l10n.t('External Merge Tool'), placeHolder: fileName },
+	);
+	return picked?.command;
 }
 
 export function externalDiffConfigured(fileName?: string): boolean {
@@ -49,13 +96,33 @@ export function externalMergeConfigured(fileName?: string): boolean {
 
 /**
  * JetBrains' "Show Diff in External Tool": the tool for the file with $LEFT, $RIGHT, $LEFT_TITLE and $RIGHT_TITLE, and
- * $BASE for the three-side viewer (JetBrains' %3).
+ * $BASE for the three-side viewer (JetBrains' %3). Returns the exit code of the tool, or undefined when none was run.
  */
-export async function showExternalDiff(fileName: string, left: { content?: Buffer; path?: string; title: string }, right: { content?: Buffer; path?: string; title: string }, base?: { content?: Buffer; path?: string; title: string }): Promise<void> {
+export async function showExternalDiff(fileName: string, left: { content?: Buffer; path?: string; title: string }, right: { content?: Buffer; path?: string; title: string }, base?: { content?: Buffer; path?: string; title: string }, anyTool = false): Promise<number | undefined> {
+	const command = await chooseTool('externalDiff', anyTool ? undefined : fileName);
+	if (!command) {
+		return undefined;
+	}
 	const leftPath = left.path ?? temp(`left-${fileName}`, left.content ?? '');
 	const rightPath = right.path ?? temp(`right-${fileName}`, right.content ?? '');
 	const basePath = base ? base.path ?? temp(`base-${fileName}`, base.content ?? '') : '';
-	void run(toolCommand(toolFor('externalDiff', fileName), { LEFT: leftPath, RIGHT: rightPath, BASE: basePath, LEFT_TITLE: left.title, RIGHT_TITLE: right.title, BASE_TITLE: base?.title ?? '' }, process.platform));
+	return run(toolCommand(command, { LEFT: leftPath, RIGHT: rightPath, BASE: basePath, LEFT_TITLE: left.title, RIGHT_TITLE: right.title, BASE_TITLE: base?.title ?? '' }, process.platform));
+}
+
+/**
+ * JetBrains' Test Diff / Test Three-Side Diff in the external tool settings: starts the diff tool (picked by name when
+ * there are several) on sample texts.
+ */
+export async function testExternalDiff(threeSide: boolean): Promise<number | undefined> {
+	if (!toolsFor('externalDiff').length) {
+		const open = vscode.l10n.t('Open Settings');
+		if ((await vscode.window.showInformationMessage(vscode.l10n.t('No external diff tool is configured.'), open)) === open) {
+			void vscode.commands.executeCommand('workbench.action.openSettings', 'changeline.externalDiff');
+		}
+		return undefined;
+	}
+	const sample = (word: string) => Buffer.from(`Changeline\n${word}\nsame line\n`);
+	return showExternalDiff('test.txt', { content: sample(vscode.l10n.t('Left')), title: vscode.l10n.t('Left') }, { content: sample(vscode.l10n.t('Right')), title: vscode.l10n.t('Right') }, threeSide ? { content: sample(vscode.l10n.t('Base')), title: vscode.l10n.t('Base') } : undefined, true);
 }
 
 /**
@@ -63,8 +130,12 @@ export async function showExternalDiff(fileName: string, left: { content?: Buffe
  * user confirms the result after the tool exits, or right away with `changeline.externalMerge.trustExitCode`.
  */
 export async function runExternalMerge(fileName: string, base: string, left: string, right: string): Promise<string | undefined> {
+	const command = await chooseTool('externalMerge', fileName);
+	if (!command) {
+		return undefined;
+	}
 	const output = temp(`merged-${fileName}`, left);
-	const code = await run(toolCommand(toolFor('externalMerge', fileName), { BASE: temp(`base-${fileName}`, base), LEFT: temp(`left-${fileName}`, left), RIGHT: temp(`right-${fileName}`, right), OUTPUT: output }, process.platform));
+	const code = await run(toolCommand(command, { BASE: temp(`base-${fileName}`, base), LEFT: temp(`left-${fileName}`, left), RIGHT: temp(`right-${fileName}`, right), OUTPUT: output }, process.platform));
 	if (config('externalMerge.trustExitCode', false)) {
 		if (code !== 0) {
 			void vscode.window.showWarningMessage(vscode.l10n.t('The external merge tool exited with code {0}; {1} stays unresolved.', code, fileName));

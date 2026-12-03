@@ -7,9 +7,11 @@ import type { ChangeStatus, FileChange } from './shared/types';
 import { basename, config, shortHash } from './util';
 import type { ChangeGroup } from './views/changesView';
 
+/** A side of a diff; `file` is a file outside the repository (absolute path), editable like the working tree. */
 export type DiffSide =
 	| { kind: 'git'; ref: string; path: string }
 	| { kind: 'working'; path: string }
+	| { kind: 'file'; path: string }
 	| { kind: 'empty' }
 	| { kind: 'text'; text: string };
 
@@ -53,7 +55,8 @@ export interface DiffReview {
 }
 
 export interface DiffTarget {
-	repo: Repository;
+	/** Missing for files that are not in a repository, e.g. the files of Compare Directories. */
+	repo?: Repository;
 	path: string;
 	status: ChangeStatus;
 	left: DiffSide;
@@ -69,6 +72,13 @@ export interface DiffContext {
 	targets: DiffTarget[];
 	index: number;
 	focus?: LineChange;
+	/** JetBrains' Disable editing: the diff starts locked (no typing, no »/«), e.g. when opened from the Commit or Shelve dialog. */
+	lockEditing?: boolean;
+}
+
+/** The absolute path of a side that is a file on disk (working tree or a file outside the repository). */
+export function sideFile(t: DiffTarget, side: DiffSide): string | undefined {
+	return side.kind === 'file' ? side.path : side.kind === 'working' && t.repo ? t.repo.absolutePath(side.path) : undefined;
 }
 
 export function localChangeTarget(repo: Repository, change: FileChange, group: ChangeGroup): DiffTarget {
@@ -128,16 +138,18 @@ export function revisionTarget(repo: Repository, left: string, right: string | u
 	};
 }
 
-export function sideUri(repo: Repository, side: DiffSide, fallbackPath: string): vscode.Uri {
+export function sideUri(repo: Repository | undefined, side: DiffSide, fallbackPath: string): vscode.Uri {
 	switch (side.kind) {
 		case 'git':
-			return toGitUri(repo, side.ref, side.path);
+			return repo ? toGitUri(repo, side.ref, side.path) : textUri('', basename(side.path));
 		case 'working':
-			return vscode.Uri.file(repo.absolutePath(side.path));
+			return repo ? vscode.Uri.file(repo.absolutePath(side.path)) : vscode.Uri.file(side.path);
+		case 'file':
+			return vscode.Uri.file(side.path);
 		case 'text':
 			return textUri(side.text, basename(fallbackPath));
 		default:
-			return toGitUri(repo, EMPTY_REF, fallbackPath);
+			return repo ? toGitUri(repo, EMPTY_REF, fallbackPath) : textUri('', basename(fallbackPath));
 	}
 }
 

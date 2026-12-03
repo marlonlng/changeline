@@ -135,6 +135,18 @@ export interface Settings {
 	indentGuides?: boolean;
 	allInOne?: boolean;
 	errorsOnly?: boolean;
+	codeLens?: boolean;
+	problemsLevel?: 'none' | 'errors' | 'all';
+}
+
+/** A commit shown above a pane (its hash links to the log). */
+export interface RevisionInfo {
+	hash: string;
+	subject: string;
+	body: string;
+	author: string;
+	authorEmail: string;
+	authorDate: number;
 }
 
 export interface Problem {
@@ -157,7 +169,18 @@ export interface DiffData {
 	binary: boolean;
 	tooLarge: boolean;
 	mode: 'local' | 'staged' | 'unstaged' | 'compare' | 'readonly';
-	capabilities: { revert: boolean; include: boolean; stage: boolean; unstage: boolean; source: boolean; acceptLeft?: boolean };
+	/** `remove`: both sides are files, so a change can also be removed from either side (Replace / Insert / Remove). */
+	capabilities: { revert: boolean; include: boolean; stage: boolean; unstage: boolean; source: boolean; acceptLeft?: boolean; remove?: boolean };
+	/** JetBrains' Disable editing: a side could be edited, `locked` turns typing and »/« off. */
+	lockable?: boolean;
+	locked?: boolean;
+	readOnly?: { left: boolean; right: boolean };
+	/** Line separators of the sides, when they differ. */
+	separators?: { left?: string; right?: string };
+	externalDiffNames?: string[];
+	/** `changeline.diff.showInSeparateWindow`. */
+	separateWindow?: boolean;
+	revisions?: { left?: RevisionInfo; right?: RevisionInfo };
 	included: boolean;
 	excluded: string[];
 	fileIndex: number;
@@ -192,7 +215,11 @@ export function swapSides(d: DiffData): DiffData {
 		rightMissing: d.leftMissing,
 		mode: 'readonly',
 		editable: false,
-		capabilities: { ...d.capabilities, revert: false, include: false, stage: false, unstage: false, acceptLeft: false },
+		lockable: false,
+		readOnly: d.readOnly && { left: d.readOnly.right, right: d.readOnly.left },
+		separators: d.separators && { left: d.separators.right, right: d.separators.left },
+		revisions: d.revisions && { left: d.revisions.right, right: d.revisions.left },
+		capabilities: { ...d.capabilities, revert: false, include: false, stage: false, unstage: false, acceptLeft: false, remove: false },
 		excluded: [],
 		chunkLists: undefined,
 		review: undefined,
@@ -338,6 +365,44 @@ export function buildBlocks(m: Model, collapse: boolean, context: number, expand
 	return blocks;
 }
 
+/**
+ * A chevron that applies a change; while Ctrl / Cmd is held it shows the append glyph and tooltip, like JetBrains'
+ * append chevrons.
+ */
+function applyButton(action: string, key: string, title: string, appendTitle: string, glyph: string, appendGlyph = '<span class="codicon codicon-insert"></span>'): string {
+	return `<button class="act" data-action="${action}" data-key="${key}" title="${escapeHtml(title)}" data-title="${escapeHtml(title)}" data-append-title="${escapeHtml(appendTitle)}"><span class="g-apply">${glyph}</span><span class="g-append">${appendGlyph}</span></button>`;
+}
+
+/** Sets the tooltips of the chevrons for the append mode (Ctrl / Cmd held). */
+export function applyAppendMode(): void {
+	const on = document.body.classList.contains('append-mode');
+	for (const el of document.querySelectorAll<HTMLElement>('.act[data-append-title]')) {
+		el.title = (on ? el.dataset.appendTitle : el.dataset.title) ?? el.title;
+	}
+}
+
+/** Follows the Ctrl / Cmd key: while it is held the chevrons turn into append chevrons. Returns the cleanup. */
+export function watchAppendMode(): () => void {
+	const set = (on: boolean) => {
+		if (document.body.classList.contains('append-mode') !== on) {
+			document.body.classList.toggle('append-mode', on);
+			applyAppendMode();
+		}
+	};
+	const follow = (e: KeyboardEvent | MouseEvent) => set(e.ctrlKey || e.metaKey);
+	const off = () => set(false);
+	window.addEventListener('keydown', follow);
+	window.addEventListener('keyup', follow);
+	window.addEventListener('mousemove', follow);
+	window.addEventListener('blur', off);
+	return () => {
+		window.removeEventListener('keydown', follow);
+		window.removeEventListener('keyup', follow);
+		window.removeEventListener('mousemove', follow);
+		window.removeEventListener('blur', off);
+	};
+}
+
 export interface SidesHtml {
 	left: string;
 	right: string;
@@ -412,10 +477,10 @@ export function renderSides(m: Model, blocks: Block[], d: DiffData, s: Settings,
 			const leftActs: string[] = [];
 			const rightActs: string[] = [];
 			if (caps.revert) {
-				leftActs.push(`<button class="act" data-action="revert" data-key="${key}" title="${escapeHtml(t('Revert (Ctrl/Cmd+click: Append)'))}">&raquo;</button>`);
+				leftActs.push(applyButton('revert', key, t('Revert (Ctrl/Cmd+click: Append)'), t('Append on the right'), '&raquo;'));
 			}
 			if (caps.acceptLeft) {
-				rightActs.push(`<button class="act" data-action="acceptLeft" data-key="${key}" title="${escapeHtml(t('Replace on the left (Ctrl/Cmd+click: Append)'))}">&laquo;</button>`);
+				rightActs.push(applyButton('acceptLeft', key, t('Replace on the left (Ctrl/Cmd+click: Append)'), t('Append on the left'), '&laquo;'));
 			}
 			if (caps.stage) {
 				leftActs.push(`<button class="act" data-action="stage" data-key="${key}" title="${escapeHtml(t('Stage this change'))}"><span class="codicon codicon-add"></span></button>`);
@@ -465,10 +530,10 @@ export function renderUnified(m: Model, blocks: Block[], d: DiffData, s: Setting
 			const isExcluded = includeEnabled && (!d.included || excluded.has(key));
 			const actions: string[] = [];
 			if (caps.revert) {
-				actions.push(`<button class="act" data-action="revert" data-key="${key}" title="${escapeHtml(t('Revert'))}">&raquo; ${escapeHtml(t('Revert'))}</button>`);
+				actions.push(applyButton('revert', key, t('Revert'), t('Append on the right'), `&raquo; ${escapeHtml(t('Revert'))}`, `&raquo; ${escapeHtml(t('Append'))}`));
 			}
 			if (caps.acceptLeft) {
-				actions.push(`<button class="act" data-action="acceptLeft" data-key="${key}" title="${escapeHtml(t('Replace on the left (Ctrl/Cmd+click: Append)'))}">&laquo; ${escapeHtml(t('Accept'))}</button>`);
+				actions.push(applyButton('acceptLeft', key, t('Replace on the left (Ctrl/Cmd+click: Append)'), t('Append on the left'), `&laquo; ${escapeHtml(t('Accept'))}`, `&laquo; ${escapeHtml(t('Append'))}`));
 			}
 			if (caps.stage) {
 				actions.push(`<button class="act" data-action="stage" data-key="${key}" title="${escapeHtml(t('Stage this change'))}">+ ${escapeHtml(t('Stage'))}</button>`);
