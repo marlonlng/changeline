@@ -1819,6 +1819,30 @@ test('Shelve Changes dialog: summary of the checked files, collapsible directori
 	}
 });
 
+test('parity: Shelve Changes dialog shows the diff of the clicked file in its diff pane, Ctrl+D shows the differences', async () => {
+	fs.mkdirSync(path.join(ws, 'shelve-pv'), { recursive: true });
+	await commitFile('shelve-pv/one.txt', 'first\n', 'shelve pv one');
+	await commitFile('shelve-pv/two.txt', 'second\n', 'shelve pv two');
+	fs.writeFileSync(path.join(ws, 'shelve-pv/one.txt'), 'first changed\n');
+	fs.writeFileSync(path.join(ws, 'shelve-pv/two.txt'), 'second changed\n');
+	const one = await changed('shelve-pv/one.txt');
+	const two = await changed('shelve-pv/two.txt');
+	const pane = `document.querySelector('.dialog-preview .diff-preview')`;
+	try {
+		void vscode.commands.executeCommand('changeline.changes.shelve', one, [one, two]);
+		const d = await webview('Shelve Changes');
+		await d.waitFor(`${pane}?.querySelector('.titles .path')?.textContent.includes('shelve-pv/one.txt') && [...${pane}.querySelectorAll('.pane.r .code')].some((c) => c.textContent.includes('first changed'))`, 'the diff pane shows the first file', 10000, `${pane}?.textContent`);
+		await d.clickText('.checklist .jg-row', 'shelve-pv/two.txt');
+		await d.waitFor(`${pane}?.querySelector('.titles .path')?.textContent.includes('shelve-pv/two.txt') && [...${pane}.querySelectorAll('.pane.r .code')].some((c) => c.textContent.includes('second changed'))`, 'the diff pane follows the clicked file', 10000, `${pane}?.textContent`);
+		await d.waitFor(`document.querySelector('.checklist-summary')?.textContent === '2 of 2 files selected: 2 modified'`, 'clicking a row does not change its checkbox');
+		await d.key('d', { ctrl: true }, '.jg-dialog');
+		await waitFor(() => vscode.window.tabGroups.all.some((g) => g.tabs.some((t) => t.label.startsWith('Diff: one.txt'))), 'Ctrl+D shows the differences');
+	} finally {
+		await closeAll();
+		await repo().restore(['shelve-pv/one.txt', 'shelve-pv/two.txt']);
+	}
+});
+
 test('interactive rebase dialog: drop with the toolbar, reword with the R key', async () => {
 	await commitFile('rb1.txt', '1\n', 'rb one');
 	await commitFile('rb2.txt', '2\n', 'rb two');

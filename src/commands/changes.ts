@@ -5,6 +5,8 @@ import type { CommitController } from '../commit';
 import { groupByRepo } from '../commit';
 import { listPart, moveToList } from '../listParts';
 import { localChangeTarget, openDiff } from '../diff';
+import { isBinary } from '../shared/diff';
+import type { DiffPreviewData } from '../shared/types';
 import type { Repository } from '../git/repository';
 import { services } from '../services';
 import { basename, config, formatDate, plural, shortHash } from '../util';
@@ -112,6 +114,24 @@ export async function moveToChangelist(files: FileNode[]): Promise<void> {
 
 type ShelveFile = { repo: Repository; change: import('../shared/types').FileChange; listId?: string };
 
+/** The diff of a local change for the diff pane of a dialog: HEAD against the working file, or only the part of the changelist for a split file. */
+export async function localChangePreview(f: ShelveFile): Promise<DiffPreviewData> {
+	const { repo, change } = f;
+	const part = change.status === 'M' ? await listPart(repo, change, f.listId) : undefined;
+	const [head, work] = await Promise.all([
+		change.status === 'A' || change.status === '?' || !repo.state.head ? Promise.resolve(undefined) : repo.getContentOrEmpty('HEAD', change.origPath ?? change.path, { filters: true }),
+		change.status === 'D' ? Promise.resolve(undefined) : part ? Promise.resolve(Buffer.from(part.only, 'utf8')) : repo.readWorkingFile(change.path),
+	]);
+	return {
+		path: change.path,
+		left: head ? head.toString('utf8') : null,
+		right: work ? work.toString('utf8') : null,
+		leftTitle: 'HEAD',
+		rightTitle: vscode.l10n.t('Local'),
+		binary: (!!head && isBinary(head)) || (!!work && isBinary(work)),
+	};
+}
+
 /**
  * JetBrains' Shelve Changes dialog: the name, the changelist whose files are shown (with more than one changelist), the
  * files to shelve and Show Differences for the checked files.
@@ -157,16 +177,21 @@ export async function shelveDialog(
 							})),
 						]
 					: [{ id: 'files', type: 'checklist' as const, label: plural(tracked.length, '{0} file', '{0} files'), value: values.files as string[] | undefined, options: optionsOf(tracked) }]),
+				{ id: 'preview', type: 'diffPreview' },
 				{ id: 'keep', type: 'checkbox', label: vscode.l10n.t('Keep local changes (shelve silently copies only)'), value: values.keep === true },
 			],
 			okLabel: vscode.l10n.t('Shelve Changes'),
 			extraButtons: [
-				{ id: 'diff', label: vscode.l10n.t('Show Differences') },
+				{ id: 'diff', label: vscode.l10n.t('Show Differences'), key: 'Ctrl+D' },
 				{ id: 'revert', label: vscode.l10n.t('Revert') },
 				{ id: 'group', label: byDirectory ? vscode.l10n.t('Show Flat') : vscode.l10n.t('Group by Directory') },
 				...(reload ? [{ id: 'refresh', label: vscode.l10n.t('Refresh'), key: 'Ctrl+F5' }] : []),
 			],
-			width: 640,
+			width: 900,
+		}, undefined, async (field, value) => {
+			const gi = field === 'files' ? -1 : Number(field.slice('files'.length));
+			const file = (gi >= 0 ? groups?.[gi]?.files : tracked)?.[Number(value)];
+			return file && localChangePreview(file);
 		});
 		if (!result) {
 			return;
@@ -423,18 +448,36 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 		};
 		await shelveDialog(files.map((f) => ({ repo: f.repo, change: f.change, listId: f.group === 'changelist' ? f.listId : undefined })), name, listsNow(), reload);
 	});
-	ctx.register('changeline.changes.shelveSilently', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
-		let files = sel(node, nodes);
+	/**
+	 * JetBrains' Shelve Silently and Save to Shelf: the selected (or included) changes go to the shelf without a dialog,
+	 * one shelved changelist per changelist of the files, named like it.
+	 */
+	const shelveByChangelist = async (node: ChangeNode | undefined, nodes: ChangeNode[] | undefined, keepLocal: boolean): Promise<void> => {
+		let files = sel(node, nodes).filter((f) => f.group !== 'ignored' && f.group !== 'conflicts');
 		if (!files.length) {
 			files = view.includedFiles();
 		}
 		if (!files.length) {
+			void vscode.window.showInformationMessage(vscode.l10n.t('No changes to shelve.'));
 			return;
 		}
-		const name = node?.type === 'group' && node.list ? node.list.name : commit.message.split('\n')[0] || services().changelists.active.name;
-		await services().shelf.shelve(name, files.map((f) => ({ repo: f.repo, change: f.change, listId: f.group === 'changelist' ? f.listId : undefined })));
-		vscode.window.setStatusBarMessage(vscode.l10n.t('$(inbox) Shelved {0}: {1}', plural(files.length, '{0} file', '{0} files'), name), 4000);
-	});
+		const cl = services().changelists;
+		const byList = new Map<string, FileNode[]>();
+		for (const f of files) {
+			const key = f.group === 'changelist' && f.listId ? f.listId : '';
+			byList.set(key, [...(byList.get(key) ?? []), f]);
+		}
+		const names: string[] = [];
+		for (const [listId, list] of byList) {
+			const name = (listId && cl.get(listId)?.name) || commit.message.split('\n')[0] || cl.active.name;
+			await services().shelf.shelve(name, list.map((f) => ({ repo: f.repo, change: f.change, listId: f.group === 'changelist' ? f.listId : undefined })), keepLocal);
+			names.push(name);
+		}
+		const what = plural(files.length, '{0} file', '{0} files');
+		vscode.window.setStatusBarMessage(keepLocal ? vscode.l10n.t('$(inbox) Saved {0} to the shelf: {1}', what, names.join(', ')) : vscode.l10n.t('$(inbox) Shelved {0}: {1}', what, names.join(', ')), 4000);
+	};
+	ctx.register('changeline.changes.shelveSilently', (node?: ChangeNode, nodes?: ChangeNode[]) => shelveByChangelist(node, nodes, false));
+	ctx.register('changeline.changes.saveToShelf', (node?: ChangeNode, nodes?: ChangeNode[]) => shelveByChangelist(node, nodes, true));
 	ctx.register('changeline.changes.compareThreeVersions', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
 		const f = sel(node, nodes)[0];
 		if (!f) {

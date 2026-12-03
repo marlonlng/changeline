@@ -1781,5 +1781,7 @@
 	"Amend (on)": "Amend (an)",
 	"Enter commits the change": "Enter committet die Änderung",
 	"Changelists are not used with the staging area.": "Mit der Staging-Area werden keine Changelists verwendet.",
-	"There are no changed lines at the caret.": "An der Cursorposition gibt es keine geänderten Zeilen."
+	"There are no changed lines at the caret.": "An der Cursorposition gibt es keine geänderten Zeilen.",
+	"$(inbox) Saved {0} to the shelf: {1}": "$(inbox) {0} im Shelf gesichert: {1}",
+	"Select shelved changes to unshelve.": "Wählen Sie die Änderungen im Shelf aus, die zurückgeholt werden sollen."
 }

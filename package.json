@@ -696,7 +696,13 @@
 				"command": "changeline.changes.shelveSilently",
 				"title": "%command.changes.shelveSilently%",
 				"category": "Changeline",
-				"icon": "$(inbox)"
+				"icon": "$(package)"
+			},
+			{
+				"command": "changeline.changes.saveToShelf",
+				"title": "%command.changes.saveToShelf%",
+				"category": "Changeline",
+				"icon": "$(save)"
 			},
 			{
 				"command": "changeline.changes.compareThreeVersions",
@@ -1735,10 +1741,6 @@
 					"when": "false"
 				},
 				{
-					"command": "changeline.changes.shelveSilently",
-					"when": "false"
-				},
-				{
 					"command": "changeline.changes.compareThreeVersions",
 					"when": "false"
 				},
@@ -2423,6 +2425,11 @@
 					"group": "navigation@6"
 				},
 				{
+					"command": "changeline.changes.shelveSilently",
+					"when": "view == changeline.changes",
+					"group": "navigation@6b"
+				},
+				{
 					"submenu": "changeline.changes.groupBy",
 					"when": "view == changeline.changes",
 					"group": "navigation@7"
@@ -2475,6 +2482,11 @@
 				{
 					"command": "changeline.resolveConflicts",
 					"when": "view == changeline.changes && changeline.hasConflicts",
+					"group": "navigation@0"
+				},
+				{
+					"command": "changeline.shelf.unshelveSilently",
+					"when": "view == changeline.shelf",
 					"group": "navigation@0"
 				},
 				{
@@ -2695,6 +2707,21 @@
 					"group": "3_shelve@1b"
 				},
 				{
+					"command": "changeline.changes.saveToShelf",
+					"when": "view == changeline.changes && viewItem =~ /^changeline:(file|dir|changelist)/",
+					"group": "3_shelve@1c"
+				},
+				{
+					"command": "changeline.stashChanges",
+					"when": "view == changeline.changes && viewItem =~ /^changeline:(file|dir|changelist|group|repo)/",
+					"group": "3_shelve@4"
+				},
+				{
+					"command": "changeline.stashSilently",
+					"when": "view == changeline.changes && viewItem =~ /^changeline:(file|dir|changelist|group|repo)/",
+					"group": "3_shelve@5"
+				},
+				{
 					"command": "changeline.changes.createPatch",
 					"when": "view == changeline.changes && viewItem =~ /^changeline:(file|dir|changelist)/",
 					"group": "3_shelve@2"
@@ -2811,7 +2838,7 @@
 				},
 				{
 					"command": "changeline.shelf.restore",
-					"when": "view == changeline.shelf && viewItem == 'changeline:shelfList;deleted'",
+					"when": "view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File|Dir);deleted$/",
 					"group": "3_edit@2"
 				},
 				{

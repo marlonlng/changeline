@@ -294,7 +294,12 @@ export function registerStashShelfCommands(ctx: CommandContext, stashView: Stash
 		}
 	});
 	ctx.register('changeline.shelf.unshelveSilently', async (n?: ShelfNode, ns?: ShelfNode[]) => {
-		for (const { list, only } of listsOf(n, ns)) {
+		const lists = listsOf(n, ns).filter((l) => !l.list.deleted);
+		if (!lists.length) {
+			void vscode.window.showInformationMessage(vscode.l10n.t('Select shelved changes to unshelve.'));
+			return;
+		}
+		for (const { list, only } of lists) {
 			await unshelveList(list, only);
 		}
 	});
@@ -312,9 +317,16 @@ export function registerStashShelfCommands(ctx: CommandContext, stashView: Stash
 			}
 		}
 	});
-	ctx.register('changeline.shelf.restore', async (n?: ShelfNode) => {
-		if (n?.type === 'list') {
-			await services().shelf.restore(n.list);
+	ctx.register('changeline.shelf.restore', async (n?: ShelfNode, ns?: ShelfNode[]) => {
+		for (const { list, only } of listsOf(n, ns)) {
+			if (!list.deleted) {
+				continue;
+			}
+			if (only) {
+				await services().shelf.restoreFiles(list, only);
+			} else {
+				await services().shelf.restore(list);
+			}
 		}
 	});
 	ctx.register('changeline.shelf.rename', async (n?: ShelfNode) => {

@@ -76,9 +76,20 @@ export interface RpcEvent {
 
 export type RpcMessage = RpcRequest | RpcResponse | RpcEvent;
 
+/** The read-only diff of one file shown next to a list of changes (log details, dialogs). */
+export interface DiffPreviewData {
+	path: string;
+	left: string | null;
+	right: string | null;
+	leftTitle: string;
+	rightTitle: string;
+	binary: boolean;
+}
+
 export interface DialogField {
 	id: string;
-	type: 'text' | 'textarea' | 'checkbox' | 'select' | 'radio' | 'label' | 'combo' | 'checklist';
+	/** `diffPreview` shows the diff of the row last clicked in a checklist of the dialog (JetBrains' diff pane of the Shelve dialog). */
+	type: 'text' | 'textarea' | 'checkbox' | 'select' | 'radio' | 'label' | 'combo' | 'checklist' | 'diffPreview';
 	label?: string;
 	description?: string;
 	value?: string | boolean | string[];

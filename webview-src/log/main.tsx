@@ -11,7 +11,7 @@ import { DetailsPane, IssueText, setIssuePreviewDelay } from './details';
 import { GraphCell, graphColor, ROW_HEIGHT } from './graph';
 import type { CommitInfo, Details, Filters, InitData, RefLabel, RefsPayload } from './types';
 import { plural, t } from '../common/l10n';
-import { mountDialogLayer } from '../common/dialog';
+import { mountDialogLayer, setDialogPreviewRenderer } from '../common/dialog';
 import { DiffPreview, PreviewData } from '../common/diffPreview';
 import type { FileChange } from '../../src/shared/types';
 
@@ -1149,6 +1149,7 @@ function App() {
 }
 
 render(<App />, document.getElementById('app')!);
+setDialogPreviewRenderer((props) => <DiffPreview {...props} />);
 mountDialogLayer();
 
 /** Tooltip of the signature column, from git's %G? status. */

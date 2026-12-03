@@ -105,7 +105,8 @@ cmd('changeline.changes.setActive', 'Set Active Changelist', 'pass-filled')
 cmd('changeline.changes.editChangelist', 'Edit Changelist...', 'edit')
 cmd('changeline.changes.deleteChangelist', 'Delete Changelist', 'trash')
 cmd('changeline.changes.shelve', 'Shelve Changes...', 'inbox')
-cmd('changeline.changes.shelveSilently', 'Shelve Silently', 'inbox')
+cmd('changeline.changes.shelveSilently', 'Shelve Silently', 'package')
+cmd('changeline.changes.saveToShelf', 'Save to Shelf', 'save')
 cmd('changeline.changes.compareThreeVersions', 'Compare HEAD, Staged and Local Versions', 'split-horizontal')
 cmd('changeline.changes.addToVcs', 'Add to VCS', 'add')
 cmd('changeline.changes.ignore', 'Add to .gitignore...', 'eye-closed')
@@ -293,7 +294,7 @@ cmd('changeline.rollbackLines', 'Rollback Lines', 'discard')
 cmd('changeline.moveLinesToChangelist', 'Move Lines to Another Changelist...', 'arrow-swap')
 
 hidden_prefix = ('changeline.revision.', 'changeline.worktree.', 'changeline.logRemote.', 'changeline.changes.', 'changeline.shelf.', 'changeline.stash.', 'changeline.log.', 'changeline.logFile.', 'changeline.logBranch.', 'changeline.lineStatus.', 'changeline.pr.')
-palette_visible = {'changeline.worktree.new', 'changeline.pr.submitReview', 'changeline.changes.refresh', 'changeline.changes.newChangelist', 'changeline.changes.toggleStagingArea', 'changeline.changes.toggleIgnored', 'changeline.changes.rollback', 'changeline.changes.createPatch', 'changeline.changes.groupByDirectory', 'changeline.changes.groupByNone', 'changeline.changes.includeAll', 'changeline.changes.excludeAll', 'changeline.shelf.importPatch', 'changeline.stash.clear'}
+palette_visible = {'changeline.worktree.new', 'changeline.pr.submitReview', 'changeline.changes.refresh', 'changeline.changes.newChangelist', 'changeline.changes.toggleStagingArea', 'changeline.changes.toggleIgnored', 'changeline.changes.rollback', 'changeline.changes.createPatch', 'changeline.changes.groupByDirectory', 'changeline.changes.groupByNone', 'changeline.changes.includeAll', 'changeline.changes.excludeAll', 'changeline.shelf.importPatch', 'changeline.stash.clear', 'changeline.changes.saveToShelf', 'changeline.changes.shelveSilently'}
 always_hidden = {'changeline.changes.open', 'changeline.copyText', 'changeline.openRevisionFile', 'changeline.annotate.showDiff', 'changeline.annotate.previous', 'changeline.annotate.revision', 'changeline.annotate.showInLog', 'changeline.annotate.copyRevision', 'changeline.annotate.openInBrowser', 'changeline.annotate.hideRevision'}
 palette = []
 for c in commands:
@@ -330,6 +331,7 @@ menus['view/title'] = [
     O(command='changeline.changes.stageAll', when=f'{CH} && changeline.stagingArea', group='navigation@4'),
     O(command='changeline.changes.unstageAll', when=f'{CH} && changeline.stagingArea', group='navigation@5'),
     O(command='changeline.changes.shelve', when=CH, group='navigation@6'),
+    O(command='changeline.changes.shelveSilently', when=CH, group='navigation@6b'),
     O(submenu='changeline.changes.groupBy', when=CH, group='navigation@7'),
     O(command='changeline.changes.expandAll', when=CH, group='navigation@8'),
     O(command='changeline.changes.newChangelist', when=f'{CH} && !changeline.stagingArea', group='1_changelists@1'),
@@ -341,6 +343,7 @@ menus['view/title'] = [
     O(command='changeline.applyPatch', when=CH, group='3_patch@2'),
     O(command='changeline.applyPatchFromClipboard', when=CH, group='3_patch@3'),
     O(command='changeline.resolveConflicts', when=f'{CH} && changeline.hasConflicts', group='navigation@0'),
+    O(command='changeline.shelf.unshelveSilently', when='view == changeline.shelf', group='navigation@0'),
     O(command='changeline.shelf.importPatch', when='view == changeline.shelf', group='navigation@1'),
     O(command='changeline.shelf.refresh', when='view == changeline.shelf', group='navigation@2'),
     O(command='changeline.shelf.emptyDeleted', when='view == changeline.shelf', group='1_more'),
@@ -389,6 +392,9 @@ menus['view/item/context'] = [
     O(command='changeline.changes.showHistory', when=f"{CH} && {FILE} && viewItem =~ /group=(changelist|staged|unstaged)/", group='2_view@4'),
     O(command='changeline.changes.shelve', when=f"{CH} && viewItem =~ /^changeline:(file|dir|changelist)/", group='3_shelve@1'),
     O(command='changeline.changes.shelveSilently', when=f"{CH} && viewItem =~ /^changeline:(file|dir|changelist)/", group='3_shelve@1b'),
+    O(command='changeline.changes.saveToShelf', when=f"{CH} && viewItem =~ /^changeline:(file|dir|changelist)/", group='3_shelve@1c'),
+    O(command='changeline.stashChanges', when=f"{CH} && viewItem =~ /^changeline:(file|dir|changelist|group|repo)/", group='3_shelve@4'),
+    O(command='changeline.stashSilently', when=f"{CH} && viewItem =~ /^changeline:(file|dir|changelist|group|repo)/", group='3_shelve@5'),
     O(command='changeline.changes.createPatch', when=f"{CH} && viewItem =~ /^changeline:(file|dir|changelist)/", group='3_shelve@2'),
     O(command='changeline.changes.copyPatch', when=f"{CH} && viewItem =~ /^changeline:(file|dir|changelist)/", group='3_shelve@3'),
     O(command='changeline.changes.addToVcs', when=f"{CH} && viewItem =~ /group=(unversioned|ignored)/", group='4_vcs@1'),
@@ -412,7 +418,7 @@ menus['view/item/context'] = [
     O(command='changeline.shelf.createPatch', when="view == changeline.shelf && viewItem =~ /^changeline:shelfList/", group='2_view@2'),
     O(command='changeline.shelf.copyPatch', when="view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File|Dir)/", group='2_view@3'),
     O(command='changeline.shelf.rename', when="view == changeline.shelf && viewItem =~ /^changeline:shelfList/", group='3_edit@1'),
-    O(command='changeline.shelf.restore', when="view == changeline.shelf && viewItem == 'changeline:shelfList;deleted'", group='3_edit@2'),
+    O(command='changeline.shelf.restore', when="view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File|Dir);deleted$/", group='3_edit@2'),
     O(command='changeline.shelf.delete', when="view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File)/", group='3_edit@3'),
     O(command='changeline.shelf.emptyDeleted', when="view == changeline.shelf && viewItem == 'changeline:shelfDeleted'", group='3_edit@1'),
     O(command='changeline.stash.pop', when="view =~ /^changeline\\.(stash|shelf)$/ && viewItem == 'changeline:stash'", group='inline@1'),

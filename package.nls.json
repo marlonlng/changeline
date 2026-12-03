@@ -94,6 +94,7 @@
 	"command.changes.deleteChangelist": "Delete Changelist",
 	"command.changes.shelve": "Shelve Changes...",
 	"command.changes.shelveSilently": "Shelve Silently",
+	"command.changes.saveToShelf": "Save to Shelf",
 	"command.changes.compareThreeVersions": "Compare HEAD, Staged and Local Versions",
 	"command.changes.addToVcs": "Add to VCS",
 	"command.changes.ignore": "Add to .gitignore...",

@@ -5346,6 +5346,111 @@ test('parity: gutter colors from the color customizations, added and modified fi
 	}
 });
 
+test('parity: Shelve Silently per changelist, Save to Shelf, Unshelve Silently, Restore single files, Stash from Local Changes, diff pane and Ctrl+D of the Shelve dialog', async () => {
+	const repo = mainRepo();
+	const s = api._test.services();
+	const cl = s.changelists;
+	const view = api._test.changesView;
+	const pkg = vscode.extensions.getExtension(EXTENSION_ID)!.packageJSON.contributes.menus;
+	const listA = cl.create('Shelf list A');
+	const infos: string[] = [];
+	const restore = stubWindow({ info: (m) => (infos.push(m), undefined) });
+	const created: string[] = [];
+	try {
+		api._test.commit.setMessage('');
+		await commitFile('shelf-a.txt', 'a\n', 'shelf a');
+		await commitFile('shelf-b.txt', 'b\n', 'shelf b');
+		fs.writeFileSync(repo.absolutePath('shelf-a.txt'), 'a changed\n');
+		fs.writeFileSync(repo.absolutePath('shelf-b.txt'), 'b changed\n');
+		await repo.refresh();
+		cl.move([repo.absolutePath('shelf-a.txt')], listA.id);
+		const a = await waitFor(() => view.allFiles().find((f) => f.change.path === 'shelf-a.txt' && f.listId === listA.id), 'shelf-a.txt in list A');
+		const b = await waitFor(() => view.allFiles().find((f) => f.change.path === 'shelf-b.txt'), 'shelf-b.txt listed');
+
+		let spec: import('../../shared/types').DialogSpec | undefined;
+		let preview: ((field: string, value: string) => Promise<import('../../shared/types').DiffPreviewData | undefined>) | undefined;
+		api._test.setDialogResponder((sp, p) => ((spec = sp), (preview = p), undefined));
+		await vscode.commands.executeCommand('changeline.changes.shelve', a, [a, b]);
+		assert.equal(spec?.extraButtons?.find((x) => x.id === 'diff')?.key, 'Ctrl+D', 'Show Differences on Ctrl+D');
+		assert.ok(spec?.fields.some((f) => f.type === 'diffPreview'), 'a diff pane in the dialog');
+		const list = spec!.fields.find((f) => f.type === 'checklist' && f.options?.some((o) => o.label.endsWith('shelf-b.txt')))!;
+		const shown = await preview!(list.id, list.options!.find((o) => o.label.endsWith('shelf-b.txt'))!.value);
+		assert.deepEqual([shown?.path, shown?.left, shown?.right], ['shelf-b.txt', 'b\n', 'b changed\n'], 'the pane shows the diff of the file');
+		api._test.setDialogResponder(undefined);
+
+		const before = new Set((await s.shelf.list()).map((l) => l.id));
+		await vscode.commands.executeCommand('changeline.changes.saveToShelf', a, [a]);
+		const saved = (await s.shelf.list()).filter((l) => !before.has(l.id));
+		created.push(...saved.map((l) => l.id));
+		assert.deepEqual(saved.map((l) => l.name), ['Shelf list A'], 'Save to Shelf names the shelf after the changelist');
+		assert.equal(read('shelf-a.txt'), 'a changed\n', 'Save to Shelf keeps the local changes');
+
+		const before2 = new Set((await s.shelf.list()).map((l) => l.id));
+		await vscode.commands.executeCommand('changeline.changes.shelveSilently', a, [a, b]);
+		const shelved = (await s.shelf.list()).filter((l) => !before2.has(l.id));
+		created.push(...shelved.map((l) => l.id));
+		assert.deepEqual(shelved.map((l) => l.name).sort(), [cl.active.name, 'Shelf list A'].sort(), 'one shelf per changelist of the files');
+		assert.equal(read('shelf-a.txt'), 'a\n');
+		assert.equal(read('shelf-b.txt'), 'b\n');
+
+		await vscode.commands.executeCommand('changeline.shelf.unshelveSilently');
+		assert.ok(infos.some((m) => /Select shelved changes/.test(m)), 'the toolbar button without a selection');
+		const fromA = shelved.find((l) => l.name === 'Shelf list A')!;
+		await vscode.commands.executeCommand('changeline.shelf.unshelveSilently', { type: 'list', list: fromA });
+		assert.equal(read('shelf-a.txt'), 'a changed\n', 'Unshelve Silently');
+
+		fs.writeFileSync(repo.absolutePath('shelf-c.txt'), 'c\n');
+		const both = await s.shelf.shelve('Two files', [
+			{ repo, change: { path: 'shelf-a.txt', status: 'M' } },
+			{ repo, change: { path: 'shelf-c.txt', status: '?' } },
+		]);
+		created.push(both.id);
+		await s.shelf.delete(both);
+		const deleted = (await s.shelf.get(both.id))!;
+		const file = deleted.repos[0].files.find((f) => f.path === 'shelf-c.txt')!;
+		const before3 = new Set((await s.shelf.list()).map((l) => l.id));
+		await vscode.commands.executeCommand('changeline.shelf.restore', { type: 'file', list: deleted, repoIndex: 0, file });
+		const restored = (await s.shelf.list()).filter((l) => !before3.has(l.id));
+		created.push(...restored.map((l) => l.id));
+		assert.equal(restored.length, 1);
+		assert.equal(restored[0].deleted, false, 'the file is back on the shelf');
+		assert.deepEqual(restored[0].repos[0].files.map((f) => f.path), ['shelf-c.txt']);
+		assert.match(await s.shelf.readPatch(restored[0]), /shelf-c\.txt/);
+		assert.doesNotMatch(await s.shelf.readPatch(restored[0]), /shelf-a\.txt/, 'the patch of the restored list has only its file');
+		assert.deepEqual((await s.shelf.get(both.id))!.repos[0].files.map((f) => f.path), ['shelf-a.txt'], 'the other file stays deleted');
+		assert.ok((pkg['view/item/context'] as { command: string; when: string }[]).some((m) => m.command === 'changeline.shelf.restore' && m.when.includes('shelf(List|File|Dir);deleted')), 'Restore on files and folders');
+
+		fs.writeFileSync(repo.absolutePath('shelf-b.txt'), 'b stashed\n');
+		await repo.refresh();
+		const bNode = await waitFor(() => view.allFiles().find((f) => f.change.path === 'shelf-b.txt'), 'shelf-b.txt changed');
+		const stashes = (await repo.getStashes()).length;
+		await vscode.commands.executeCommand('changeline.stashSilently', bNode);
+		assert.equal((await repo.getStashes()).length, stashes + 1, 'Stash Silently from the context menu of Local Changes');
+		await repo.stashApply('stash@{0}', { pop: true });
+		assert.equal(read('shelf-b.txt'), 'b stashed\n');
+		const items = pkg['view/item/context'] as { command: string; when: string }[];
+		for (const id of ['changeline.stashChanges', 'changeline.stashSilently', 'changeline.changes.saveToShelf']) {
+			assert.ok(items.some((m) => m.command === id && m.when.includes('view == changeline.changes')), `${id} in the Local Changes context menu`);
+		}
+		assert.ok((pkg['view/title'] as { command: string; when: string }[]).some((m) => m.command === 'changeline.changes.shelveSilently' && m.when === 'view == changeline.changes'), 'Shelve Silently on the Local Changes toolbar');
+		assert.ok((pkg['view/title'] as { command: string; when: string }[]).some((m) => m.command === 'changeline.shelf.unshelveSilently' && m.when === 'view == changeline.shelf'), 'Unshelve Silently on the Shelf toolbar');
+	} finally {
+		restore();
+		api._test.setDialogResponder(undefined);
+		for (const id of created) {
+			const l = await s.shelf.get(id);
+			if (l) {
+				l.deleted = true;
+				await s.shelf.delete(l);
+			}
+		}
+		cl.remove(listA.id);
+		await repo.run(['checkout', '--', 'shelf-a.txt', 'shelf-b.txt']).catch(() => undefined);
+		fs.rmSync(repo.absolutePath('shelf-c.txt'), { force: true });
+		await repo.refresh();
+	}
+});
+
 export function run(): Promise<void> {
 	return runAll();
 }

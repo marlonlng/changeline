@@ -1,10 +1,12 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import type * as vscode from 'vscode';
-import type { DialogResult, DialogSpec, DialogValues } from '../shared/types';
+import type { DialogResult, DialogSpec, DialogValues, DiffPreviewData } from '../shared/types';
 import type { RpcHandlers } from './host';
 
 export type ValidationErrors = Partial<Record<string, string>>;
 export type DialogValidator = (values: DialogValues, button: string) => ValidationErrors | undefined | Promise<ValidationErrors | undefined>;
+/** The diff a `diffPreview` field of a dialog shows for a row (`value`) of a checklist (`field`). */
+export type DialogPreviewProvider = (field: string, value: string) => Promise<DiffPreviewData | undefined>;
 
 export interface DialogSurface {
 	visible(): boolean;
@@ -40,6 +42,7 @@ export function cleanErrors(errors: ValidationErrors | undefined): Record<string
 interface OpenDialog {
 	id: number;
 	validate?: DialogValidator;
+	preview?: DialogPreviewProvider;
 	timer: ReturnType<typeof setTimeout>;
 	finish(result: DialogResult | undefined | typeof UNAVAILABLE): void;
 }
@@ -52,7 +55,7 @@ export class DialogOverlay implements vscode.Disposable {
 	constructor(private readonly emit: (name: string, data: unknown) => void, private readonly surface: DialogSurface) {}
 
 	/** Shows the dialog as a modal overlay; UNAVAILABLE when the webview is hidden, still loading, busy or too small for it. */
-	show(spec: DialogSpec, validate?: DialogValidator): Promise<DialogResult | undefined | typeof UNAVAILABLE> {
+	show(spec: DialogSpec, validate?: DialogValidator, preview?: DialogPreviewProvider): Promise<DialogResult | undefined | typeof UNAVAILABLE> {
 		const blocked = this.current ? 'busy' : !this.ready ? 'loading' : !this.surface.visible() ? 'hidden' : undefined;
 		if (blocked) {
 			this.lastFallback = blocked;
@@ -74,7 +77,7 @@ export class DialogOverlay implements vscode.Disposable {
 				this.lastFallback = 'no answer';
 				finish(UNAVAILABLE);
 			};
-			this.current = { id, validate, finish, timer: setTimeout(timeout, SHOW_TIMEOUT_MS) };
+			this.current = { id, validate, preview, finish, timer: setTimeout(timeout, SHOW_TIMEOUT_MS) };
 			this.surface.reveal();
 			this.emit('dialog.open', { id, spec });
 		});
@@ -94,6 +97,10 @@ export class DialogOverlay implements vscode.Disposable {
 						c.finish(UNAVAILABLE);
 					}
 				}
+			},
+			'dialog.preview': (p: { id: number; field: string; value: string }) => {
+				const c = this.current;
+				return c?.id === p.id ? c.preview?.(p.field, p.value) : undefined;
 			},
 			'dialog.validate': async (p: { id: number; values: DialogValues; button: string }) => {
 				const c = this.current;

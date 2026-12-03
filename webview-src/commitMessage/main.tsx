@@ -7,7 +7,8 @@ import { IssueRule, linkIssues } from '../../src/shared/issueLinks';
 import { Checkbox, IconButton } from '../common/components';
 import { call, on, send } from '../common/rpc';
 import { t } from '../common/l10n';
-import { mountDialogLayer } from '../common/dialog';
+import { mountDialogLayer, setDialogPreviewRenderer } from '../common/dialog';
+import { DiffPreview } from '../common/diffPreview';
 
 interface Options {
 	signOff: boolean;
@@ -428,4 +429,5 @@ function App() {
 }
 
 render(<App />, document.getElementById('app')!);
+setDialogPreviewRenderer((props) => <DiffPreview {...props} />);
 mountDialogLayer();

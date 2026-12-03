@@ -2,7 +2,8 @@ import './dialog.css';
 import { render } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { overlayFits, OVERLAY_PADDING } from '../../src/shared/dialogs';
-import type { DialogField, DialogSpec, DialogValues } from '../../src/shared/types';
+import type { DialogField, DialogSpec, DialogValues, DiffPreviewData } from '../../src/shared/types';
+import type { ComponentChildren } from 'preact';
 import { Checkbox, Icon, IconButton } from './components';
 import { t } from './l10n';
 import { call, on, send } from './rpc';
@@ -12,17 +13,51 @@ export interface DialogSubmitResult {
 	errors?: Record<string, string>;
 }
 
+export type DialogPreview = (field: string, value: string) => Promise<DiffPreviewData | undefined>;
+
 interface DialogFormProps {
 	spec: DialogSpec;
 	active: boolean;
 	validate(values: DialogValues, button: string): Promise<Record<string, string>>;
 	submit(values: DialogValues, button: string): Promise<DialogSubmitResult | undefined>;
+	/** Loads the diff a `diffPreview` field shows for a row of a checklist. */
+	preview?: DialogPreview;
+}
+
+type PreviewRenderer = (props: { data?: DiffPreviewData; loading: boolean }) => ComponentChildren;
+let previewRenderer: PreviewRenderer | undefined;
+
+/** Lets the dialogs of this webview show `diffPreview` fields (only webviews that bundle the diff renderer register it). */
+export function setDialogPreviewRenderer(renderer: PreviewRenderer): void {
+	previewRenderer = renderer;
+}
+
+/** The diff pane of a dialog: the diff of the checklist row that was clicked last. */
+function DialogPreviewPane({ target, load }: { target?: { field: string; value: string }; load?: DialogPreview }) {
+	const [data, setData] = useState<DiffPreviewData | undefined>(undefined);
+	const [loading, setLoading] = useState(false);
+	useEffect(() => {
+		let stale = false;
+		setData(undefined);
+		if (!target || !load) {
+			return;
+		}
+		setLoading(true);
+		load(target.field, target.value).then(
+			(d) => !stale && (setData(d), setLoading(false)),
+			() => !stale && setLoading(false),
+		);
+		return () => {
+			stale = true;
+		};
+	}, [target?.field, target?.value]);
+	return <>{previewRenderer ? previewRenderer({ data, loading }) : null}</>;
 }
 
 function defaults(spec: DialogSpec): DialogValues {
 	const v: DialogValues = {};
 	for (const f of spec.fields) {
-		if (f.type === 'label') {
+		if (f.type === 'label' || f.type === 'diffPreview') {
 			continue;
 		}
 		if (f.type === 'checkbox') {
@@ -37,11 +72,14 @@ function defaults(spec: DialogSpec): DialogValues {
 }
 
 /** The form of a dialog: fields, local and remote validation, Escape / Enter, buttons. */
-export function DialogForm({ spec, active, validate, submit: send }: DialogFormProps) {
+export function DialogForm({ spec, active, validate, submit: send, preview }: DialogFormProps) {
 	const [values, setValues] = useState<DialogValues>(defaults(spec));
 	const [errors, setErrors] = useState<Record<string, string>>({});
 	const [busy, setBusy] = useState(false);
 	const [collapsed, setCollapsed] = useState<Record<string, string[]>>({});
+	const [focusedRow, setFocusedRow] = useState<{ field: string; value: string } | undefined>(undefined);
+	const firstList = spec.fields.find((f) => f.type === 'checklist' && visible(f, values) && f.options?.length);
+	const previewTarget = focusedRow && spec.fields.some((f) => f.id === focusedRow.field && visible(f, values)) ? focusedRow : firstList ? { field: firstList.id, value: firstList.options![0].value } : undefined;
 	const root = useRef<HTMLDivElement | null>(null);
 	const firstInput = useRef<HTMLElement | null>(null);
 
@@ -141,6 +179,12 @@ export function DialogForm({ spec, active, validate, submit: send }: DialogFormP
 					switch (f.type) {
 						case 'label':
 							return <div class={`label-field${f.monospace ? ' jg-code' : ''}`}>{f.label}</div>;
+						case 'diffPreview':
+							return (
+								<div class="field dialog-preview">
+									<DialogPreviewPane target={previewTarget} load={preview} />
+								</div>
+							);
 						case 'checkbox':
 							return (
 								<div class="field check">
@@ -231,7 +275,12 @@ export function DialogForm({ spec, active, validate, submit: send }: DialogFormP
 													</div>
 												)}
 											{!(o.group !== undefined && closed.has(o.group)) && (
-											<div class={`jg-row${o.group !== undefined ? ' in-group' : ''}`}>
+											<div
+												class={`jg-row${o.group !== undefined ? ' in-group' : ''}${previewTarget?.field === f.id && previewTarget.value === o.value && spec.fields.some((x) => x.type === 'diffPreview') ? ' focused' : ''}`}
+												data-value={o.value}
+												onClick={() => setFocusedRow({ field: f.id, value: o.value })}
+												onFocusIn={() => setFocusedRow({ field: f.id, value: o.value })}
+											>
 												<Checkbox
 													checked={sel.has(o.value)}
 													onChange={(v) => {
@@ -306,7 +355,7 @@ export function DialogForm({ spec, active, validate, submit: send }: DialogFormP
 			</div>
 			<div class="buttons">
 				{(spec.extraButtons ?? []).map((b) => (
-					<button class="jg-btn" disabled={busy} onClick={() => submit(b.id)}>
+					<button class="jg-btn" disabled={busy} title={b.key} onClick={() => submit(b.id)}>
 						{b.label}
 					</button>
 				))}
@@ -430,6 +479,7 @@ function DialogLayer() {
 				active={shown}
 				validate={(values, button) => call<Record<string, string>>('dialog.validate', { id, values, button })}
 				submit={(values, button) => call<DialogSubmitResult>('dialog.submit', { id, values, button })}
+				preview={(field, value) => call<DiffPreviewData | undefined>('dialog.preview', { id, field, value })}
 			/>
 		</div>
 	);

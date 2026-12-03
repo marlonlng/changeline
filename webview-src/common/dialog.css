@@ -114,6 +114,36 @@
 	padding: 2px 0;
 }
 
+.jg-dialog .checklist .jg-row.focused {
+	background: var(--jg-selected-inactive);
+}
+
+.jg-dialog .dialog-preview {
+	height: 260px;
+	border: 1px solid var(--jg-border);
+	border-radius: 3px;
+	overflow: hidden;
+}
+
+.jg-dialog .dialog-preview .diff-preview {
+	height: 100%;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.jg-dialog .dialog-preview .diff-body {
+	flex: 1;
+	min-height: 0;
+}
+
+.jg-dialog .dialog-preview .jg-empty {
+	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
 .jg-dialog .checklist-head {
 	font-weight: 600;
 	display: flex;

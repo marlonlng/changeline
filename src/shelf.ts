@@ -5,6 +5,7 @@ import { listPart, ListPart } from './listParts';
 import { Emitter } from './shared/emitter';
 import { autoMerge } from './shared/diff3';
 import { isBinary, splitLines } from './shared/diff';
+import { filterPatch } from './shared/patch';
 import { config } from './util';
 import type { ChangeStatus, FileChange } from './shared/types';
 
@@ -281,17 +282,50 @@ export class ShelfManager {
 	 * Deleted as a copy of the list, from where they can be restored; an empty list moves there as a whole.
 	 */
 	async removeFiles(list: ShelvedList, files: Set<string>): Promise<void> {
+		if (!(await this.splitOff(list, files, true))) {
+			await this.delete(list);
+		}
+	}
+
+	/**
+	 * JetBrains' Restore for single files of a deleted or already unshelved list: they go back to the shelf as a list of
+	 * their own with the same name; restoring every file restores the list.
+	 */
+	async restoreFiles(list: ShelvedList, files: Set<string>): Promise<void> {
+		if (!(await this.splitOff(list, files, false))) {
+			await this.restore(list);
+		}
+	}
+
+	/**
+	 * Moves the given files (`repoIndex:path`) of a list to a copy of it that is deleted or not; false when that would be
+	 * every file, so the list itself changes instead.
+	 */
+	private async splitOff(list: ShelvedList, files: Set<string>, deleted: boolean): Promise<boolean> {
 		const kept = list.repos.map((r, ri) => ({ ...r, files: r.files.filter((f) => !files.has(`${ri}:${f.path}`)) }));
 		if (kept.every((r) => r.files.length === 0)) {
-			await this.delete(list);
-			return;
+			return false;
 		}
-		const removed = list.repos.map((r, ri) => ({ ...r, files: r.files.filter((f) => files.has(`${ri}:${f.path}`)) }));
+		const moved = list.repos.map((r, ri) => ({ ...r, files: r.files.filter((f) => files.has(`${ri}:${f.path}`)) }));
 		const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		await fs.promises.cp(this.listDir(list.id), this.listDir(id), { recursive: true });
-		await this.save({ ...list, id, date: Date.now(), repos: removed, deleted: true });
+		await this.keepPatchesOf(id, moved);
+		await this.keepPatchesOf(list.id, kept);
+		await this.save({ ...list, id, date: Date.now(), repos: moved, deleted });
 		list.repos = kept;
 		await this.save(list);
+		return true;
+	}
+
+	/** Leaves only the given files in the stored patches of a list. */
+	private async keepPatchesOf(id: string, repos: ShelvedRepo[]): Promise<void> {
+		for (let i = 0; i < repos.length; i++) {
+			const file = path.join(this.listDir(id), String(i), 'changes.patch');
+			const patch = await fs.promises.readFile(file, 'utf8').catch(() => undefined);
+			if (patch !== undefined) {
+				await fs.promises.writeFile(file, filterPatch(patch, repos[i].files.flatMap((f) => (f.origPath ? [f.path, f.origPath] : [f.path]))), 'utf8');
+			}
+		}
 	}
 
 	/** Moves a list to "Recently Deleted"; deleting there removes it for good. */

@@ -4,15 +4,9 @@ import { buildBlocks, buildModel, DiffData, renderSides, Settings } from './diff
 import { Icon } from './components';
 import { t } from './l10n';
 import { LinkedPanes } from './linkedPanes';
+import type { DiffPreviewData } from '../../src/shared/types';
 
-export interface PreviewData {
-	path: string;
-	left: string | null;
-	right: string | null;
-	leftTitle: string;
-	rightTitle: string;
-	binary: boolean;
-}
+export type PreviewData = DiffPreviewData;
 
 const SETTINGS: Settings = { whitespace: 'none', sideBySide: true, softWrap: false, collapse: false, highlight: 'words', context: 4 };
 
