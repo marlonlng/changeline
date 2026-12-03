@@ -1398,6 +1398,43 @@ function stubWindow(h: { warning?: Answer; info?: Answer; quickPick?: (items: an
 	return () => Object.assign(w, orig);
 }
 
+interface FakeInputBox {
+	value: string;
+	title?: string;
+	buttons: readonly vscode.QuickInputButton[];
+	validationMessage?: string;
+	accept(): void;
+	hide(): void;
+	trigger(index: number): Promise<void>;
+}
+
+/** Replaces vscode.window.createInputBox with a box that `script` drives once it is shown. */
+function stubInputBox(script: (box: FakeInputBox) => void | Promise<void>): () => void {
+	const w = vscode.window as any;
+	const orig = w.createInputBox;
+	w.createInputBox = () => {
+		const on = { accept: [] as (() => unknown)[], hide: [] as (() => unknown)[], button: [] as ((b: unknown) => unknown)[] };
+		const reg = (list: ((...a: any[]) => unknown)[]) => (f: (...a: any[]) => unknown) => (list.push(f), { dispose: () => undefined });
+		const box: FakeInputBox & Record<string, unknown> = {
+			value: '',
+			buttons: [],
+			onDidAccept: reg(on.accept),
+			onDidHide: reg(on.hide),
+			onDidTriggerButton: reg(on.button),
+			onDidChangeValue: reg([]),
+			show: () => void setTimeout(() => void script(box), 0),
+			dispose: () => undefined,
+			accept: () => on.accept.forEach((f) => f()),
+			hide: () => on.hide.forEach((f) => f()),
+			trigger: async (i: number) => {
+				await Promise.all(on.button.map((f) => f(box.buttons[i])));
+			},
+		};
+		return box;
+	};
+	return () => (w.createInputBox = orig);
+}
+
 function mainRepo() {
 	return api._test.services().repos.repositories.find((r) => fs.realpathSync(r.root) === fs.realpathSync(ws))!;
 }
@@ -1691,8 +1728,11 @@ test('log context menus on commits and changed files', async () => {
 		await onFile('changeline.logFile.getRevision', h1);
 		assert.equal(read('ctx.txt'), 'one\n', 'Get');
 		await repo.restore(['ctx.txt']);
+		api._test.setDialogResponder(() => undefined);
 		await onFile('changeline.logFile.revertSelectedChanges', h2);
 		assert.equal(read('ctx.txt'), 'one\n', 'revert selected changes');
+		assert.match(api._test.commit.message, /^Revert "ctx change"/, 'a commit of the reverted changes is prepared');
+		api._test.commit.setMessage('');
 		await repo.restore(['ctx.txt']);
 
 		api._test.setDialogResponder((spec): DialogResult | undefined => {
@@ -1883,7 +1923,12 @@ test('change popup in the editor gutter: copy, move to another changelist, rollb
 		await vscode.commands.executeCommand('changeline.lineStatus.copy', uri, changes, 0);
 		assert.equal(await vscode.env.clipboard.readText(), '2\n');
 
-		await vscode.commands.executeCommand('changeline.lineStatus.commit', uri, changes, 1);
+		const restoreBox = stubInputBox((box) => box.hide());
+		try {
+			await vscode.commands.executeCommand('changeline.lineStatus.commit', uri, changes, 1);
+		} finally {
+			restoreBox();
+		}
 		{
 			const { chunkKey, diffLines, splitLines } = await import('../../shared/diff');
 			const ol = splitLines('1\n2\n3\n4\n5\n6\n7\n');
@@ -4014,19 +4059,33 @@ test('New Changelist moves the selected changes with changelists.moveChangesOnCr
 	const view = api._test.changesView;
 	const file = await waitFor(() => view.allFiles().find((f) => f.change.path === 'move-on-create.txt'), 'file listed');
 	const cfg = vscode.workspace.getConfiguration('changeline');
-	const names = ['Created empty', 'Created with the selection'];
+	const names = ['Created empty', 'Created with the selection', 'Created with an unversioned file'];
 	api._test.setDialogResponder((spec) => (spec.title === 'New Changelist' ? { button: 'ok', values: { name: names.shift()!, comment: '', active: false, trackContext: false } } : undefined));
+	const unversionedAbs = repo.absolutePath('move-on-create-new.txt');
 	try {
 		await vscode.commands.executeCommand('changeline.changes.newChangelist', file, [file]);
 		assert.equal(cl.listOf(repo.absolutePath('move-on-create.txt')).id, cl.active.id, 'off by default: the file stays');
 		await cfg.update('changelists.moveChangesOnCreate', true, vscode.ConfigurationTarget.Global);
 		await vscode.commands.executeCommand('changeline.changes.newChangelist', file, [file]);
 		assert.equal(cl.listOf(repo.absolutePath('move-on-create.txt')).name, 'Created with the selection');
+		fs.writeFileSync(unversionedAbs, 'new\n');
+		await repo.refresh();
+		const unversioned = await waitFor(() => view.allFiles().find((f) => f.abs === unversionedAbs && f.group === 'unversioned'), 'unversioned file listed');
+		const tracked = await waitFor(() => view.allFiles().find((f) => f.change.path === 'move-on-create.txt'), 'file listed');
+		await vscode.commands.executeCommand('changeline.changes.newChangelist', tracked, [tracked, unversioned]);
+		await repo.refresh();
+		assert.ok(repo.state.changes.some((c) => c.path === 'move-on-create-new.txt' && c.status === 'A'), 'the unversioned file was added');
+		assert.equal(cl.listOf(unversionedAbs).name, 'Created with an unversioned file', 'and moved with the modified file');
+		assert.equal(cl.listOf(repo.absolutePath('move-on-create.txt')).name, 'Created with an unversioned file');
+		const menu = (vscode.extensions.getExtension(EXTENSION_ID)!.packageJSON.contributes.menus['view/item/context'] as { command: string; when: string }[]).filter((m) => m.command === 'changeline.changes.newChangelist');
+		assert.ok(menu.some((m) => m.when.includes('^changeline:(file|dir)')), 'New Changelist is in the context menu of files');
 	} finally {
 		api._test.setDialogResponder(undefined);
 		await cfg.update('changelists.moveChangesOnCreate', undefined, vscode.ConfigurationTarget.Global);
 		await repo.run(['checkout', '--', 'move-on-create.txt']);
-		for (const name of ['Created empty', 'Created with the selection']) {
+		await repo.run(['rm', '-q', '--cached', '--ignore-unmatch', 'move-on-create-new.txt']).catch(() => undefined);
+		fs.rmSync(unversionedAbs, { force: true });
+		for (const name of ['Created empty', 'Created with the selection', 'Created with an unversioned file']) {
 			const l = cl.findByName(name);
 			if (l) {
 				cl.remove(l.id);
@@ -5077,6 +5136,153 @@ test('Show Diff in Separate Window moves new diffs into a window of their own', 
 		await setting('diff.showInSeparateWindow', undefined);
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 		await repo.restore(['a.txt']);
+	}
+});
+
+test('parity: Commit this Change asks for the message inline with Amend; Move Lines to Another Changelist and Rollback Lines at the caret', async () => {
+	const repo = mainRepo();
+	const cl = api._test.services().changelists;
+	const commit = api._test.commit;
+	await commitFile('inline.txt', '1\n2\n3\n4\n5\n6\n7\n8\n', 'add inline');
+	const abs = repo.absolutePath('inline.txt');
+	const uri = vscode.Uri.file(abs);
+	const dialogs: string[] = [];
+	let restoreBox = () => undefined as unknown;
+	try {
+		fs.writeFileSync(abs, '1\nX\n3\n4\n5\n6\n7\nY\n');
+		await repo.refresh();
+		await waitFor(() => api._test.changesView.allFiles().some((f) => f.abs === abs), 'inline.txt changed');
+		const doc = await vscode.workspace.openTextDocument(uri);
+		const editor = await vscode.window.showTextDocument(doc);
+		const changes = [
+			{ originalStartLineNumber: 2, originalEndLineNumber: 2, modifiedStartLineNumber: 2, modifiedEndLineNumber: 2 },
+			{ originalStartLineNumber: 8, originalEndLineNumber: 8, modifiedStartLineNumber: 8, modifiedEndLineNumber: 8 },
+		];
+		const titles: string[] = [];
+		restoreBox = stubInputBox((box) => {
+			titles.push(box.title ?? '');
+			box.value = 'Inline commit';
+			box.accept();
+		});
+		await vscode.commands.executeCommand('changeline.lineStatus.commit', uri, changes, 1);
+		restoreBox();
+		assert.deepEqual(titles, ['Commit this Change']);
+		assert.equal((await repo.getCommit('HEAD')).subject, 'Inline commit', 'committed right from the input box');
+		assert.equal((await repo.getContent('HEAD', 'inline.txt')).toString(), '1\n2\n3\n4\n5\n6\n7\nY\n', 'only the change of the popup');
+
+		restoreBox = stubInputBox(async (box) => {
+			box.value = '';
+			await box.trigger(0);
+			titles.push(box.title ?? '', box.value);
+			box.value = 'Inline amended';
+			box.accept();
+		});
+		await vscode.commands.executeCommand('changeline.lineStatus.commit', uri, [changes[0]], 0);
+		restoreBox();
+		assert.deepEqual([titles[1], titles[2].trim()], ['Amend Commit with this Change', 'Inline commit'], 'Amend fills in the last message');
+		const [last, before] = await repo.log({ limit: 2 });
+		assert.equal(last.subject, 'Inline amended');
+		assert.equal(before.subject, 'add inline', 'the last commit was amended');
+		assert.equal((await repo.getContent('HEAD', 'inline.txt')).toString(), '1\nX\n3\n4\n5\n6\n7\nY\n');
+
+		fs.writeFileSync(abs, '1\nA\n3\n4\n5\nB\n7\nY\n');
+		await repo.refresh();
+		await waitFor(() => doc.getText() === '1\nA\n3\n4\n5\nB\n7\nY\n', 'editor reloaded');
+		const list = cl.create('Lines list');
+		api._test.setDialogResponder((spec) => (spec.fields.some((f) => f.id === 'changelist') ? (dialogs.push(spec.title), { button: 'ok', values: { changelist: 'Lines list', comment: '', active: false } }) : spec.title === 'Rollback Changes' ? (dialogs.push(spec.title), undefined) : undefined));
+		editor.selection = new vscode.Selection(1, 0, 1, 1);
+		await vscode.commands.executeCommand('changeline.moveLinesToChangelist');
+		const { chunkKey, diffLines, splitLines } = await import('../../shared/diff');
+		const oldLines = splitLines('1\nX\n3\n4\n5\n6\n7\nY\n');
+		const newLines = splitLines(doc.getText());
+		const keys = diffLines(oldLines, newLines).map((c) => chunkKey(c, oldLines, newLines));
+		assert.equal(cl.chunkListOf(abs, keys[0]), list.id, 'the change at the selection moved');
+		assert.notEqual(cl.chunkListOf(abs, keys[1]), list.id, 'the other change stayed');
+
+		editor.selection = new vscode.Selection(5, 1, 5, 1);
+		await vscode.commands.executeCommand('changeline.rollbackLines');
+		assert.equal(doc.getText(), '1\nA\n3\n4\n5\n6\n7\nY\n', 'Rollback Lines reverted only the change at the caret');
+		editor.selection = new vscode.Selection(3, 0, 3, 0);
+		await vscode.commands.executeCommand('changeline.rollbackLines');
+		assert.deepEqual(dialogs, ['Move Change to Another Changelist', 'Rollback Changes'], 'without a change at the caret the file is rolled back');
+		const bindings = vscode.extensions.getExtension(EXTENSION_ID)!.packageJSON.contributes.keybindings as { command: string; key: string; when: string }[];
+		assert.ok(bindings.some((k) => k.command === 'changeline.rollbackLines' && k.key === 'ctrl+alt+z' && /editorTextFocus/.test(k.when)), 'Ctrl+Alt+Z in the editor runs Rollback Lines');
+		await doc.save();
+		cl.remove(list.id);
+	} finally {
+		restoreBox();
+		api._test.setDialogResponder(undefined);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await repo.restore(['inline.txt']).catch(() => undefined);
+		commit.setMessage('');
+		await repo.refresh();
+	}
+});
+
+test('parity: changelists created automatically for Revert Commit and a conflicted cherry-pick; Revert Selected Changes asks for the changelist and prepares a commit', async () => {
+	const repo = mainRepo();
+	const cl = api._test.services().changelists;
+	const commit = api._test.commit;
+	await vscode.commands.executeCommand('changeline.showLog');
+	const c = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+	const logId = c.id;
+	c.setSelection([]);
+	const original = repo.state.branch!;
+	const restore = stubWindow({ info: () => undefined, warning: (_m, items) => items[0] });
+	const asked: string[] = [];
+	try {
+		await setting('changelists.createAutomatically', true);
+		await commitFile('auto-rv.txt', 'a\n', 'auto rv base');
+		const reverted = await commitFile('auto-rv.txt', 'b\n', 'auto rv change');
+		await vscode.commands.executeCommand('changeline.log.revertCommit', { logId, hash: reverted });
+		const rvList = await waitFor(() => cl.findByName('Revert "auto rv change"'), 'changelist of the reverted commit');
+		assert.equal(cl.listOf(repo.absolutePath('auto-rv.txt')).id, rvList.id);
+		assert.match(commit.message, /^Revert "auto rv change"/);
+		await repo.restore(['auto-rv.txt'], 'HEAD', { staged: true, worktree: true });
+		cl.remove(rvList.id);
+
+		await commitFile('auto-cp.txt', 'base\n', 'auto cp base');
+		await repo.run(['checkout', '-q', '-b', 'auto-cp-side']);
+		const side = await commitFile('auto-cp.txt', 'side\n', 'auto cp side');
+		await repo.run(['checkout', '-q', original]);
+		await commitFile('auto-cp.txt', 'main\n', 'auto cp main');
+		await vscode.commands.executeCommand('changeline.log.cherryPick', { logId, hash: side });
+		const cpList = await waitFor(() => cl.findByName('auto cp side'), 'changelist of the conflicted cherry-pick');
+		assert.equal(cl.listOf(repo.absolutePath('auto-cp.txt')).id, cpList.id);
+		await repo.abortOperation();
+		await repo.refresh();
+		cl.remove(cpList.id);
+
+		await setting('changelists.createAutomatically', undefined);
+		await commitFile('auto-rs.txt', 'one\n', 'auto rs base');
+		const changed = await commitFile('auto-rs.txt', 'one\ntwo\n', 'auto rs change');
+		api._test.setDialogResponder((spec) => (spec.title === 'Select Target Changelist' ? (asked.push(String(spec.fields[0].value)), { button: 'ok', values: { changelist: 'Reverted here', comment: '', active: false, trackContext: false } }) : undefined));
+		c.setSelection([await repo.getCommit(changed)]);
+		await vscode.commands.executeCommand('changeline.logFile.revertSelectedChanges', { logId, hash: changed, path: 'auto-rs.txt', status: 'M' });
+		c.setSelection([]);
+		assert.deepEqual(asked, ['Revert "auto rs change"'], 'the target changelist is asked for when reverting too');
+		assert.equal(read('auto-rs.txt'), 'one\n');
+		const abs = repo.absolutePath('auto-rs.txt');
+		assert.equal(cl.listOf(abs).name, 'Reverted here');
+		assert.equal(commit.message, `Revert "auto rs change"\n\nThis reverts the changes to auto-rs.txt made in commit ${changed}.`);
+		await waitFor(() => api._test.changesView.includedFiles().map((f) => f.abs).join() === abs, 'only the reverted file is included');
+	} finally {
+		restore();
+		api._test.setDialogResponder(undefined);
+		await setting('changelists.createAutomatically', undefined);
+		await repo.abortOperation().catch(() => undefined);
+		await repo.run(['checkout', '-q', original]).catch(() => undefined);
+		await repo.run(['branch', '-D', 'auto-cp-side']).catch(() => undefined);
+		await repo.restore(['auto-rs.txt']).catch(() => undefined);
+		for (const name of ['Reverted here', 'auto cp side', 'Revert "auto rv change"']) {
+			const l = cl.findByName(name);
+			if (l) {
+				cl.remove(l.id);
+			}
+		}
+		commit.setMessage('');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await repo.refresh();
 	}
 });
 

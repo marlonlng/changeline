@@ -218,7 +218,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Change
 	registerHistoryCommands(ctx, logView, commit, revisionTree);
 	registerFileCommands(ctx, changesView);
 	context.subscriptions.push(watchClipboardPatches(), watchCreatedFiles(), watchDeletedFiles());
-	registerLineStatusCommands(ctx, scm);
+	registerLineStatusCommands(ctx, scm, commit);
 	registerAnnotateCommands(ctx, blame);
 	const worktreesView = new WorktreesView();
 	context.subscriptions.push(worktreesView);

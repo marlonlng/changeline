@@ -122,3 +122,20 @@ export function textDelta(before: string, after: string): { start: number; end: 
 	}
 	return { start, end: before.length - tail, text: after.slice(start, after.length - tail) };
 }
+
+/**
+ * Indexes of the chunks (from diffLines) that touch the given 0-based line ranges of the new text, like the changed
+ * lines at the caret or in the selection JetBrains' Rollback Lines and Move Lines to Another Changelist act on. A
+ * deletion touches the lines next to where the lines were removed.
+ */
+export function chunksAtLines(chunks: readonly DiffChunk[], ranges: readonly { start: number; end: number }[]): number[] {
+	const result: number[] = [];
+	chunks.forEach((c, i) => {
+		const from = c.newStart === c.newEnd ? c.newStart - 1 : c.newStart;
+		const to = c.newStart === c.newEnd ? c.newStart : c.newEnd - 1;
+		if (ranges.some((r) => r.start <= to && from <= r.end)) {
+			result.push(i);
+		}
+	});
+	return result;
+}

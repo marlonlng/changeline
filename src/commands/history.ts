@@ -251,16 +251,43 @@ async function applyPartialPatch(repo: Repository, from: string | undefined, to:
 			}
 		} else {
 			await repo.unstage(files.map((f) => f.path)).catch(() => undefined);
-			const subject = (await repo.getCommit(to).catch(() => undefined))?.subject;
-			const list = subject && (automaticChangelist(reverse ? vscode.l10n.t('Revert "{0}"', subject) : subject) ?? (reverse ? undefined : await selectTargetChangelist(subject)));
+			const commit = await repo.getCommit(to).catch(() => undefined);
+			const subject = commit?.subject;
+			const name = subject && (reverse ? vscode.l10n.t('Revert "{0}"', subject) : subject);
+			const list = name && (automaticChangelist(name) ?? (await selectTargetChangelist(name)));
+			const paths = files.map((f) => repo.absolutePath(f.path));
 			if (list) {
-				services().changelists.move(files.map((f) => repo.absolutePath(f.path)), list);
+				services().changelists.move(paths, list);
 			}
 			void vscode.window.showInformationMessage(reverse ? vscode.l10n.t('Reverted changes of {0} from {1}.', what, shortHash(to)) : vscode.l10n.t('Applied changes of {0} from {1}.', what, shortHash(to)));
+			if (reverse && commit) {
+				if (config('commit.useStagingArea', false)) {
+					await repo.stage(files.map((f) => f.path)).catch(() => undefined);
+				} else {
+					services().changelists.includeOnly(paths);
+				}
+				const message = `Revert "${commit.subject}"\n\nThis reverts the changes to ${files.map((f) => f.path).join(', ')} made in commit ${commit.hash}.`;
+				await vscode.commands.executeCommand('changeline.commit', { message });
+			}
 		}
 	} finally {
 		await fs.promises.rm(tmp, { force: true });
 	}
+}
+
+/**
+ * JetBrains' "Create changelists automatically" for a cherry-pick or revert that stopped on conflicts: the files of the
+ * commit it stopped at go to a changelist named after that commit (`Revert "…"` for a revert).
+ */
+async function changelistForStoppedCommit(repo: Repository, kind: 'cherry-pick' | 'revert'): Promise<void> {
+	const hash = (await repo.readGitFile(kind === 'cherry-pick' ? 'CHERRY_PICK_HEAD' : 'REVERT_HEAD'))?.trim();
+	const c = hash ? await repo.getCommit(hash).catch(() => undefined) : undefined;
+	const id = c && automaticChangelist(kind === 'revert' ? vscode.l10n.t('Revert "{0}"', c.subject) : c.subject);
+	if (!c || !id) {
+		return;
+	}
+	const files = await repo.getCommitFiles(c.hash, c.parents).catch(() => []);
+	services().changelists.move(files.map((f) => repo.absolutePath(f.path)), id);
 }
 
 export async function openInBrowser(repo: Repository, kind: 'commit' | 'file', hash: string, relPath?: string, lines?: [number, number]): Promise<void> {
@@ -426,6 +453,9 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		const ordered = [...commits].reverse().map((c) => c.hash);
 		const recordOrigin = config('cherryPick.addSourceReference', true) && (await pushedToProtectedBranch(repo, ordered));
 		const outcome = await withSmartStash(repo, vscode.l10n.t('Cherry-Pick'), () => repo.cherryPick(ordered, { recordOrigin, mainline }));
+		if (outcome?.conflicts) {
+			await changelistForStoppedCommit(repo, 'cherry-pick');
+		}
 		await handleOutcome(repo, outcome, commits.length === 1 ? vscode.l10n.t('Cherry-picked {0} {1}', shortHash(commits[0].hash), commits[0].subject) : vscode.l10n.t('Cherry-picked {0}', plural(commits.length, '{0} commit', '{0} commits')));
 	});
 	ctx.register('changeline.log.checkoutRevision', async (arg?: LogArg) => {
@@ -569,23 +599,33 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		}
 		if (commits.length > 1) {
 			const outcome = await withSmartStash(repo, vscode.l10n.t('Revert'), () => repo.revert(commits.map((c) => c.hash), { mainline }));
+			if (outcome?.conflicts) {
+				await changelistForStoppedCommit(repo, 'revert');
+			}
 			await handleOutcome(repo, outcome, vscode.l10n.t('Reverted {0}', plural(commits.length, '{0} commit', '{0} commits')));
 			return;
 		}
 		const c = commits[0];
 		const message = `Revert "${c.subject}"\n\nThis reverts commit ${c.hash}.`;
 		const outcome = await withSmartStash(repo, vscode.l10n.t('Revert'), () => repo.revert([c.hash], { mainline, noCommit: true }));
-		if (outcome?.ok) {
-			await repo.runOp(['revert', '--quit']).catch(() => undefined);
+		if (outcome?.ok || outcome?.conflicts) {
 			const files = await repo.getCommitFiles(c.hash, c.parents);
-			if (!config('commit.useStagingArea', false)) {
-				services().changelists.includeOnly(files.map((f) => repo.absolutePath(f.path)));
+			const paths = files.map((f) => repo.absolutePath(f.path));
+			const list = automaticChangelist(vscode.l10n.t('Revert "{0}"', c.subject));
+			if (list) {
+				services().changelists.move(paths, list);
 			}
-		} else if (!outcome?.conflicts) {
+			if (outcome.ok) {
+				await repo.runOp(['revert', '--quit']).catch(() => undefined);
+				if (!config('commit.useStagingArea', false)) {
+					services().changelists.includeOnly(paths);
+				}
+			} else {
+				void vscode.commands.executeCommand('changeline.resolveConflicts');
+			}
+		} else {
 			await handleOutcome(repo, outcome, '');
 			return;
-		} else {
-			void vscode.commands.executeCommand('changeline.resolveConflicts');
 		}
 		await vscode.commands.executeCommand('changeline.commit', { message });
 	});

@@ -1674,6 +1674,18 @@
 				"title": "%command.lineStatus.moveToChangelist%",
 				"category": "Changeline",
 				"icon": "$(arrow-swap)"
+			},
+			{
+				"command": "changeline.rollbackLines",
+				"title": "%command.rollbackLines%",
+				"category": "Changeline",
+				"icon": "$(discard)"
+			},
+			{
+				"command": "changeline.moveLinesToChangelist",
+				"title": "%command.moveLinesToChangelist%",
+				"category": "Changeline",
+				"icon": "$(arrow-swap)"
 			}
 		],
 		"menus": {
@@ -2369,6 +2381,14 @@
 				{
 					"command": "changeline.annotate.restoreHidden",
 					"when": "changeline.annotateHidden"
+				},
+				{
+					"command": "changeline.rollbackLines",
+					"when": "changeline.hasRepository && editorIsOpen"
+				},
+				{
+					"command": "changeline.moveLinesToChangelist",
+					"when": "changeline.hasRepository && editorIsOpen && !changeline.stagingArea"
 				}
 			],
 			"view/title": [
@@ -2707,6 +2727,11 @@
 				{
 					"command": "changeline.changes.newChangelist",
 					"when": "view == changeline.changes && viewItem =~ /^changeline:changelist/",
+					"group": "5_cl@2"
+				},
+				{
+					"command": "changeline.changes.newChangelist",
+					"when": "view == changeline.changes && viewItem =~ /^changeline:(file|dir)/ && viewItem =~ /group=(changelist|unversioned)/ && !changeline.stagingArea",
 					"group": "5_cl@2"
 				},
 				{
@@ -3759,7 +3784,13 @@
 				"command": "changeline.changes.rollback",
 				"key": "ctrl+alt+z",
 				"mac": "cmd+alt+z",
-				"when": "config.changeline.jetbrainsKeymap && !focusedView"
+				"when": "config.changeline.jetbrainsKeymap && !focusedView && !editorTextFocus"
+			},
+			{
+				"command": "changeline.rollbackLines",
+				"key": "ctrl+alt+z",
+				"mac": "cmd+alt+z",
+				"when": "config.changeline.jetbrainsKeymap && editorTextFocus && !editorReadonly && resourceScheme == file"
 			},
 			{
 				"command": "changeline.showDiff",

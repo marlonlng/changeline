@@ -62,6 +62,11 @@ export async function pickChangelist(title: string, current?: string): Promise<s
 
 /** Moves one chunk of a file to a changelist the user picks. */
 export async function moveChunkToChangelist(absPath: string, key: string): Promise<void> {
+	await moveChunksToChangelist(absPath, [key]);
+}
+
+/** Moves chunks of a file (or, without partial changelists, the whole file) to a changelist the user picks. */
+export async function moveChunksToChangelist(absPath: string, keys: string[]): Promise<void> {
 	const cl = services().changelists;
 	if (!partialChangelists()) {
 		const target = await pickChangelist(vscode.l10n.t('Move {0} to Another Changelist', basename(absPath)), cl.listOf(absPath).id);
@@ -70,9 +75,11 @@ export async function moveChunkToChangelist(absPath: string, key: string): Promi
 		}
 		return;
 	}
-	const id = await pickChangelist(vscode.l10n.t('Move Change to Another Changelist'), cl.chunkListOf(absPath, key));
+	const id = await pickChangelist(keys.length === 1 ? vscode.l10n.t('Move Change to Another Changelist') : vscode.l10n.t('Move {0} Changes to Another Changelist', keys.length), cl.chunkListOf(absPath, keys[0]));
 	if (id) {
-		cl.moveChunk(absPath, key, id);
+		for (const key of keys) {
+			cl.moveChunk(absPath, key, id);
+		}
 	}
 }
 

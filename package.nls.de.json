@@ -501,5 +501,7 @@
 	"config.commit.updateCopyright": "Voreinstellung für „Copyright aktualisieren“ vor dem Commit: setzt den Hinweis aus `changeline.commit.copyrightNotice` an den Anfang der committeten Dateien oder aktualisiert ihren vorhandenen Hinweis.",
 	"config.commit.copyrightNotice": "Copyright-Hinweis für *Update copyright* (Copyright-Profil in JetBrains), ohne Kommentarzeichen; die Kommentarsyntax richtet sich nach dem Dateityp. `$year` ist das aktuelle Jahr, `$years` der Zeitraum ab dem ersten Jahr des bisherigen Hinweises der Datei, z. B. `Copyright (c) $years Jane Doe`. Mehrere Zeilen sind möglich (`\\n`).",
 	"config.commit.copyrightScope": "Dateien, für die *Update copyright* gilt: Glob-Muster relativ zum Repository, getrennt durch `,` oder `;`, z. B. `src/**/*.ts`. Leer: jede Datei mit bekannter Kommentarsyntax.",
-	"config.commit.checkMaliciousDependencies": "Voreinstellung für „Schädliche Abhängigkeiten prüfen“ vor dem Commit: Die in package.json, requirements*.txt und pyproject.toml hinzugefügten Abhängigkeiten werden bei OSV.dev nachgeschlagen; Meldungen zu schädlichen Paketen (MAL-…) fragen, ob trotzdem committet werden soll. Ohne Verbindung zu OSV.dev entfällt die Prüfung."
+	"config.commit.checkMaliciousDependencies": "Voreinstellung für „Schädliche Abhängigkeiten prüfen“ vor dem Commit: Die in package.json, requirements*.txt und pyproject.toml hinzugefügten Abhängigkeiten werden bei OSV.dev nachgeschlagen; Meldungen zu schädlichen Paketen (MAL-…) fragen, ob trotzdem committet werden soll. Ohne Verbindung zu OSV.dev entfällt die Prüfung.",
+	"command.rollbackLines": "Zeilen-Rollback",
+	"command.moveLinesToChangelist": "Zeilen in andere Changelist verschieben…"
 }

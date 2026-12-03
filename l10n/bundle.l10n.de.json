@@ -1774,5 +1774,12 @@
 	"Run tests ({0})": "Tests ausführen ({0})",
 	"Choose task…": "Task auswählen…",
 	"After Commit": "Nach dem Commit",
-	"Run tool:": "Tool ausführen:"
+	"Run tool:": "Tool ausführen:",
+	"Move {0} Changes to Another Changelist": "{0} Änderungen in andere Changelist verschieben",
+	"Amend Commit with this Change": "Commit mit dieser Änderung amenden",
+	"Commit this Change": "Diese Änderung committen",
+	"Amend (on)": "Amend (an)",
+	"Enter commits the change": "Enter committet die Änderung",
+	"Changelists are not used with the staging area.": "Mit der Staging-Area werden keine Changelists verwendet.",
+	"There are no changed lines at the caret.": "An der Cursorposition gibt es keine geänderten Zeilen."
 }

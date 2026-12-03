@@ -1,13 +1,63 @@
 import * as vscode from 'vscode';
+import type { CommitController } from '../commit';
 import { localChangeTarget, openDiff } from '../diff';
 import type { Repository } from '../git/repository';
 import { services } from '../services';
-import { chunkKey, diffLines, splitLines } from '../shared/diff';
-import { applyLineChanges, chunkForLineChange, LineChange, originalText, revertLineChange, textDelta } from '../shared/lineChanges';
+import { applyLines, chunkKey, diffLines, splitLines } from '../shared/diff';
+import { applyLineChanges, chunkForLineChange, chunksAtLines, LineChange, originalText, revertLineChange, textDelta } from '../shared/lineChanges';
 import { config } from '../util';
 import type { ScmIntegration } from '../views/scmProvider';
-import { moveChunkToChangelist } from './changelistPicker';
+import { moveChunkToChangelist, moveChunksToChangelist } from './changelistPicker';
 import type { CommandContext } from './common';
+
+/** The 0-based line ranges of the selections of an editor; a selection ending at the start of a line leaves that line out. */
+function selectedLines(editor: vscode.TextEditor): { start: number; end: number }[] {
+	return editor.selections.map((s) => ({ start: s.start.line, end: s.end.line > s.start.line && s.end.character === 0 ? s.end.line - 1 : s.end.line }));
+}
+
+/**
+ * JetBrains' commit field of the change popup: asks for the message in an input box with an Amend toggle (the
+ * message of the last commit is filled in when amending with an empty message). Undefined when cancelled.
+ */
+export async function askCommitMessage(repo: Repository, initial: string): Promise<{ message: string; amend: boolean } | undefined> {
+	const box = vscode.window.createInputBox();
+	let amend = false;
+	const update = () => {
+		box.title = amend ? vscode.l10n.t('Amend Commit with this Change') : vscode.l10n.t('Commit this Change');
+		box.buttons = [{ iconPath: new vscode.ThemeIcon(amend ? 'pass-filled' : 'circle-large-outline'), tooltip: amend ? vscode.l10n.t('Amend (on)') : vscode.l10n.t('Amend') }];
+	};
+	box.value = initial;
+	box.placeholder = vscode.l10n.t('Commit Message');
+	box.prompt = vscode.l10n.t('Enter commits the change');
+	update();
+	return new Promise((resolve) => {
+		let done = false;
+		const finish = (r: { message: string; amend: boolean } | undefined) => {
+			if (!done) {
+				done = true;
+				resolve(r);
+				box.dispose();
+			}
+		};
+		box.onDidTriggerButton(async () => {
+			amend = !amend;
+			if (amend && !box.value.trim() && repo.state.head) {
+				box.value = (await repo.getCommit('HEAD').catch(() => undefined))?.body ?? '';
+			}
+			update();
+		});
+		box.onDidChangeValue(() => (box.validationMessage = undefined));
+		box.onDidAccept(() => {
+			if (!box.value.trim()) {
+				box.validationMessage = vscode.l10n.t('Specify a commit message.');
+				return;
+			}
+			finish({ message: box.value, amend });
+		});
+		box.onDidHide(() => finish(undefined));
+		box.show();
+	});
+}
 
 interface ChangeAt {
 	uri: vscode.Uri;
@@ -33,7 +83,7 @@ async function changeAt(scm: ScmIntegration, uri: unknown, changes: unknown, ind
 }
 
 /** Commands of the change popup in the editor gutter (JetBrains: Rollback Lines, Show Diff, Copy, Move to Another Changelist). */
-export function registerLineStatusCommands(ctx: CommandContext, scm: ScmIntegration): void {
+export function registerLineStatusCommands(ctx: CommandContext, scm: ScmIntegration, commit: CommitController): void {
 	ctx.register('changeline.lineStatus.rollback', async (uri?: unknown, changes?: unknown, index?: unknown) => {
 		const c = await changeAt(scm, uri, changes, index);
 		if (!c) {
@@ -87,7 +137,59 @@ export function registerLineStatusCommands(ctx: CommandContext, scm: ScmIntegrat
 			});
 		}
 		await c.repo.refresh();
-		await vscode.commands.executeCommand('changeline.commit');
+		const answer = await askCommitMessage(c.repo, commit.message);
+		if (answer) {
+			commit.setMessage(answer.message);
+			await commit.commit({ message: answer.message, amend: answer.amend, push: false, options: commit.options });
+		}
+	});
+	ctx.register('changeline.rollbackLines', async () => {
+		const editor = vscode.window.activeTextEditor;
+		const uri = editor?.document.uri;
+		const repo = uri?.scheme === 'file' ? services().repos.getRepository(uri) : undefined;
+		if (!editor || !uri || !repo) {
+			await vscode.commands.executeCommand('changeline.changes.rollback');
+			return;
+		}
+		const originalUri = await scm.originalResource(repo, uri);
+		if (originalUri) {
+			const before = editor.document.getText();
+			const oldLines = splitLines((await vscode.workspace.openTextDocument(originalUri)).getText());
+			const newLines = splitLines(before);
+			const chunks = diffLines(oldLines, newLines);
+			const hit = new Set(chunksAtLines(chunks, selectedLines(editor)));
+			if (hit.size) {
+				const delta = textDelta(before, applyLines(oldLines, newLines, chunks, (_c, i) => !hit.has(i), () => false));
+				const edit = new vscode.WorkspaceEdit();
+				edit.replace(uri, new vscode.Range(editor.document.positionAt(delta.start), editor.document.positionAt(delta.end)), delta.text);
+				await vscode.workspace.applyEdit(edit);
+				return;
+			}
+		}
+		await vscode.commands.executeCommand('changeline.rollbackFile', uri);
+	});
+	ctx.register('changeline.moveLinesToChangelist', async () => {
+		const editor = vscode.window.activeTextEditor;
+		const uri = editor?.document.uri;
+		const repo = uri?.scheme === 'file' ? services().repos.getRepository(uri) : undefined;
+		if (!editor || !uri || !repo) {
+			return;
+		}
+		if (config('commit.useStagingArea', false)) {
+			void vscode.window.showInformationMessage(vscode.l10n.t('Changelists are not used with the staging area.'));
+			return;
+		}
+		const rel = repo.relativePath(uri.fsPath);
+		const head = await repo.getContentOrEmpty('HEAD', rel, { filters: true });
+		const oldLines = splitLines(head?.toString('utf8') ?? '');
+		const newLines = splitLines(editor.document.getText());
+		const chunks = diffLines(oldLines, newLines);
+		const hit = chunksAtLines(chunks, selectedLines(editor));
+		if (!hit.length) {
+			void vscode.window.showInformationMessage(vscode.l10n.t('There are no changed lines at the caret.'));
+			return;
+		}
+		await moveChunksToChangelist(repo.absolutePath(rel), hit.map((i) => chunkKey(chunks[i], oldLines, newLines)));
 	});
 	ctx.register('changeline.lineStatus.copy', async (uri?: unknown, changes?: unknown, index?: unknown) => {
 		const c = await changeAt(scm, uri, changes, index);

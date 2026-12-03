@@ -328,10 +328,18 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 	ctx.register('changeline.changes.moveToChangelist', async (node?: ChangeNode, nodes?: ChangeNode[]) => moveToChangelist(sel(node, nodes)));
 	ctx.register('changeline.changes.newChangelist', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
 		const picked = nodes?.length ? nodes : node ? [node] : view.treeView.selection;
-		const files = config('changelists.moveChangesOnCreate', false) && !picked.some((n) => n.type === 'group') ? sel(node, nodes).filter((f) => f.group === 'changelist') : [];
+		const selected = config('changelists.moveChangesOnCreate', false) && !picked.some((n) => n.type === 'group') ? sel(node, nodes) : [];
+		const files = selected.filter((f) => f.group === 'changelist');
+		const unversioned = files.length ? selected.filter((f) => f.group === 'unversioned') : [];
 		const id = await newChangelistDialog();
 		if (id && files.length) {
+			for (const [repo, list] of groupByRepo(unversioned)) {
+				await repo.add(list.map((f) => f.change.path));
+			}
 			await moveToList(files, id);
+			if (unversioned.length) {
+				services().changelists.move(unversioned.map((f) => f.abs), id);
+			}
 		}
 		return id;
 	});

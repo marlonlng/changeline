@@ -263,6 +263,8 @@
 	"command.lineStatus.stage": "Stage",
 	"command.lineStatus.commit": "Commit this Change...",
 	"command.lineStatus.moveToChangelist": "Move to Another Changelist...",
+	"command.rollbackLines": "Rollback Lines",
+	"command.moveLinesToChangelist": "Move Lines to Another Changelist...",
 	"viewsContainer.changeline-commit": "Commit",
 	"viewsContainer.changeline-panel": "Git",
 	"viewsContainer.changeline-pullrequests": "Pull Requests",

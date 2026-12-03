@@ -289,6 +289,8 @@ cmd('changeline.lineStatus.copy', 'Copy', 'copy')
 cmd('changeline.lineStatus.stage', 'Stage', 'add')
 cmd('changeline.lineStatus.commit', 'Commit this Change...', 'check')
 cmd('changeline.lineStatus.moveToChangelist', 'Move to Another Changelist...', 'arrow-swap')
+cmd('changeline.rollbackLines', 'Rollback Lines', 'discard')
+cmd('changeline.moveLinesToChangelist', 'Move Lines to Another Changelist...', 'arrow-swap')
 
 hidden_prefix = ('changeline.revision.', 'changeline.worktree.', 'changeline.logRemote.', 'changeline.changes.', 'changeline.shelf.', 'changeline.stash.', 'changeline.log.', 'changeline.logFile.', 'changeline.logBranch.', 'changeline.lineStatus.', 'changeline.pr.')
 palette_visible = {'changeline.worktree.new', 'changeline.pr.submitReview', 'changeline.changes.refresh', 'changeline.changes.newChangelist', 'changeline.changes.toggleStagingArea', 'changeline.changes.toggleIgnored', 'changeline.changes.rollback', 'changeline.changes.createPatch', 'changeline.changes.groupByDirectory', 'changeline.changes.groupByNone', 'changeline.changes.includeAll', 'changeline.changes.excludeAll', 'changeline.shelf.importPatch', 'changeline.stash.clear'}
@@ -312,6 +314,8 @@ for _id in ['changeline.history.getRevision', 'changeline.history.annotate', 'ch
 palette.append(O(command='changeline.stagedMarkers.showDiff', when='false'))
 palette.append(O(command='changeline.blankDiff.threeSide', when='changeline.blankDiffActive'))
 palette.append(O(command='changeline.annotate.restoreHidden', when='changeline.annotateHidden'))
+palette.append(O(command='changeline.rollbackLines', when='changeline.hasRepository && editorIsOpen'))
+palette.append(O(command='changeline.moveLinesToChangelist', when='changeline.hasRepository && editorIsOpen && !changeline.stagingArea'))
 
 CH = "view == changeline.changes"
 FILE = "viewItem =~ /^changeline:file/"
@@ -392,6 +396,7 @@ menus['view/item/context'] = [
     O(command='changeline.changes.delete', when=f"{CH} && {FILE} && viewItem =~ /status=[^D]/", group='4_vcs@3'),
     O(command='changeline.changes.setActive', when=f"{CH} && viewItem =~ /^changeline:changelist/ && viewItem =~ /removable/ && !(viewItem =~ /;active/)", group='5_cl@1'),
     O(command='changeline.changes.newChangelist', when=f"{CH} && viewItem =~ /^changeline:changelist/", group='5_cl@2'),
+    O(command='changeline.changes.newChangelist', when=f"{CH} && viewItem =~ /^changeline:(file|dir)/ && viewItem =~ /group=(changelist|unversioned)/ && !changeline.stagingArea", group='5_cl@2'),
     O(command='changeline.changes.editChangelist', when=f"{CH} && viewItem =~ /^changeline:changelist/", group='5_cl@3'),
     O(command='changeline.changes.deleteChangelist', when=f"{CH} && viewItem =~ /^changeline:changelist/ && viewItem =~ /removable/", group='5_cl@4'),
     O(command='changeline.resolveConflicts', when=f"{CH} && viewItem =~ /group=conflicts/", group='1_commit@0'),
@@ -624,7 +629,8 @@ keybindings = [
     O(command='changeline.push', key='ctrl+shift+k', mac='cmd+shift+k', when=JB),
     O(command='changeline.updateProject', key='ctrl+t', mac='cmd+t', when=JB),
     O(command='changeline.branches', key='ctrl+shift+`', mac='ctrl+shift+`', when=f'{JB} && !terminalFocus'),
-    O(command='changeline.changes.rollback', key='ctrl+alt+z', mac='cmd+alt+z', when=f'{JB} && !focusedView'),
+    O(command='changeline.changes.rollback', key='ctrl+alt+z', mac='cmd+alt+z', when=f'{JB} && !focusedView && !editorTextFocus'),
+    O(command='changeline.rollbackLines', key='ctrl+alt+z', mac='cmd+alt+z', when=f'{JB} && editorTextFocus && !editorReadonly && resourceScheme == file'),
     O(command='changeline.showDiff', key='ctrl+d', mac='cmd+d', when=f'{JB} && editorTextFocus && resourceScheme == file'),
     O(command='changeline.log.focus', key='alt+9', mac='cmd+9', when=JB),
     O(command='changeline.changes.focus', key='alt+0', mac='cmd+0', when=JB),
