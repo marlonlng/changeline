@@ -247,7 +247,8 @@ export class ChangesView implements vscode.TreeDataProvider<ChangeNode>, vscode.
 			const c = node.change;
 			const item = new vscode.TreeItem(basename(c.path), vscode.TreeItemCollapsibleState.None);
 			item.id = node.id;
-			item.resourceUri = changeUri(node.abs, c.status);
+			const locallyDeleted = c.status === 'D' && !node.repo.state.staged.some((s) => s.path === c.path && s.status === 'D');
+			item.resourceUri = changeUri(node.abs, c.status, locallyDeleted ? '&local=1' : '');
 			item.iconPath = vscode.ThemeIcon.File;
 			const parentIsDir = node.parent?.type === 'dir';
 			const parts: string[] = [];

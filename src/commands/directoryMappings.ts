@@ -5,6 +5,7 @@ import { Repository } from '../git/repository';
 import { mappedDirs, mappingBase, updateMappedDirs } from '../git/repositoryManager';
 import { mappingEntry, pathKey } from '../paths';
 import { services } from '../services';
+import { config } from '../util';
 import type { CommandContext } from './common';
 
 type RootKind = 'registered' | 'mapped' | 'invalid' | 'unregistered' | 'ignored';
@@ -13,6 +14,7 @@ interface RootItem extends vscode.QuickPickItem {
 	dir?: string;
 	root?: RootKind;
 	add?: boolean;
+	toggleAutoDetect?: boolean;
 }
 
 const same = (a: string, b: string) => {
@@ -62,6 +64,8 @@ async function rootItems(): Promise<RootItem[]> {
 		items.push({ label: vscode.l10n.t('No version control'), kind: vscode.QuickPickItemKind.Separator });
 		items.push(...ignored.map((dir) => ({ label: `$(circle-slash) ${label(dir)}`, description: vscode.l10n.t('None'), detail: dir, dir, root: 'ignored' as const })));
 	}
+	const auto = config('repositories.autoDetect', true);
+	items.push({ label: '', kind: vscode.QuickPickItemKind.Separator }, { label: `${auto ? '$(check)' : '$(blank)'} ${vscode.l10n.t('Enable automatic mapping detection')}`, toggleAutoDetect: true });
 	return items;
 }
 
@@ -83,6 +87,11 @@ export async function directoryMappings(): Promise<void> {
 			return;
 		}
 		const base = mappingBase();
+		if (pick.toggleAutoDetect) {
+			await vscode.workspace.getConfiguration('changeline').update('repositories.autoDetect', !config('repositories.autoDetect', true), vscode.ConfigurationTarget.Global);
+			await repos.scan();
+			continue;
+		}
 		if (pick.add) {
 			const dir = await pickFolder(vscode.l10n.t('Add VCS Directory Mapping'), base ? vscode.Uri.file(base) : undefined);
 			if (dir) {

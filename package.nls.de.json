@@ -243,7 +243,7 @@
 	"config.jetbrainsKeymap": "JetBrains-Tastenkürzel für Git aktivieren: ⌘K Commit, ⇧⌘K Push, ⌘T Projekt aktualisieren, ⌘D Diff, ⌥⌘Z Rollback, ⌘9 Log, ⌘0 Commit-Fenster (Strg unter Windows/Linux). **Überschreibt VS-Code-Tastenkürzel wie die ⌘K-Akkorde.**",
 	"color.modifiedForeground": "Geänderte Dateien (JetBrains-Blau).",
 	"color.addedForeground": "Hinzugefügte Dateien.",
-	"color.deletedForeground": "Gelöschte Dateien.",
+	"color.deletedForeground": "Gelöschte Dateien (zum Löschen vorgemerkt, *Deleted*).",
 	"color.renamedForeground": "Umbenannte / verschobene Dateien.",
 	"color.unversionedForeground": "Unversionierte Dateien.",
 	"color.conflictForeground": "Dateien mit Merge-Konflikten.",
@@ -512,5 +512,10 @@
 	"command.changes.saveToShelf": "Im Shelf sichern",
 	"command.configureIssueNavigation": "Issue-Navigation konfigurieren...",
 	"command.consumeKey": "Vom Changeline-Fenster verarbeitet",
-	"command.changes.selectOpenedFile": "Geöffnete Datei in „Lokale Änderungen“ auswählen"
+	"command.changes.selectOpenedFile": "Geöffnete Datei in „Lokale Änderungen“ auswählen",
+	"config.repositories.autoDetect": "Die Git-Repositories unterhalb der Arbeitsbereichsordner finden und nicht registrierte anbieten (*Enable automatic mapping detection*). Aus: nur die Arbeitsbereichsordner und die Roots aus `changeline.repositories.roots`.",
+	"config.confirmDropCommits": "Vor dem Verwerfen von Commits im Log nachfragen (*Ask for confirmation to drop commits*).",
+	"color.deletedFromFileSystemForeground": "Dateien, die im Dateisystem gelöscht, aber noch nicht aus Git entfernt sind (*Deleted from file system*).",
+	"color.copiedForeground": "Kopierte Dateien (*Copied*).",
+	"color.changelistConflictForeground": "Dateien mit einem Changelist-Konflikt: bearbeitet, obwohl sie zu einer nicht aktiven Changelist gehören (*Changelist conflict*)."
 }

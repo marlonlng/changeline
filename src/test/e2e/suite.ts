@@ -2231,6 +2231,7 @@ test('changelist conflicts without partial changelists: highlight, notification,
 		answer = undefined;
 		await edit(a);
 		await waitFor(() => conflicts.isConflict(a), 'unresolved conflict highlighted');
+		assert.equal(((api._test.decorations.provideFileDecoration(vscode.Uri.file(a)) as vscode.FileDecoration | undefined)?.color as { id?: string } | undefined)?.id, 'changeline.changelistConflictForeground', 'the color of its own for changelist conflicts');
 		assert.match(asked[0].message, /^File from non-active changelist is modified: conf-a\.txt \('Conflict Other'\)$/);
 		assert.deepEqual(asked[0].items, ['Move Changes', 'Switch Changelist', 'Ignore']);
 		await setting('changelists.highlightConflicts', false);
@@ -3339,6 +3340,81 @@ test('Create Patch saves the patch file in the chosen encoding', async () => {
 		await repo.restore(['enc.txt']);
 		await repo.refresh();
 		await removeTree(path.dirname(out));
+	}
+});
+
+test('Drop Commits asks for confirmation only while "Ask for confirmation to drop commits" is on', async () => {
+	const repo = mainRepo();
+	await commitFile('noask-a.txt', 'a\n', 'noask keep');
+	const dropped = await commitFile('noask-b.txt', 'b\n', 'noask drop me');
+	await vscode.commands.executeCommand('changeline.showLog');
+	const c = await waitFor(() => api._test.logView.current, 'log controller', 15000);
+	c.setSelection([]);
+	const warned: string[] = [];
+	const restore = stubWindow({ warning: (m) => (warned.push(m), undefined), info: () => undefined });
+	try {
+		await vscode.commands.executeCommand('changeline.log.dropCommits', { logId: c.id, hash: dropped });
+		assert.ok(warned.some((m) => m.startsWith('Drop commit "noask drop me"?')), `asked while the setting is on: ${warned.join(' | ')}`);
+		assert.equal(await repo.revParse('HEAD'), dropped, 'nothing dropped without the answer');
+		await setting('confirmDropCommits', false);
+		warned.length = 0;
+		await vscode.commands.executeCommand('changeline.log.dropCommits', { logId: c.id, hash: dropped });
+		await waitFor(async () => (await repo.getCommit('HEAD')).subject === 'noask keep', 'dropped without asking', 15000);
+		assert.ok(!warned.some((m) => m.startsWith('Drop commit')), 'no confirmation');
+	} finally {
+		restore();
+		await setting('confirmDropCommits', undefined);
+		await repo.refresh();
+	}
+});
+
+test('directory mappings: without automatic mapping detection only the workspace folder and the mapped roots are registered', async () => {
+	const s = api._test.services();
+	const dir = path.join(ws, 'autodetect-sub');
+	fs.mkdirSync(dir, { recursive: true });
+	await s.git.exec(dir, ['init', '-q', '-b', 'main']);
+	const registered = () => s.repos.repositories.some((r) => canon(r.root) === canon(dir));
+	try {
+		await s.repos.scan();
+		await waitFor(registered, 'found by the automatic detection');
+		await setting('repositories.autoDetect', false);
+		await s.repos.scan();
+		await waitFor(() => !registered(), 'not registered without automatic detection');
+		assert.ok(s.repos.repositories.some((r) => canon(r.root) === canon(ws)), 'the workspace folder stays');
+		assert.deepEqual(s.repos.unregisteredRoots, [], 'nothing offered');
+		await setting('repositories.roots', [dir]);
+		await s.repos.scan();
+		await waitFor(registered, 'a mapped root is registered without automatic detection');
+	} finally {
+		await setting('repositories.roots', undefined);
+		await setting('repositories.autoDetect', undefined);
+		await s.repos.scan();
+		await removeTree(dir);
+		await s.repos.scan();
+	}
+});
+
+test('file status colors: Deleted from file system and Copied have colors of their own', async () => {
+	const repo = mainRepo();
+	const view = api._test.changesView;
+	const deco = api._test.decorations;
+	const colorOf = (uri: vscode.Uri | undefined) => ((uri && (deco.provideFileDecoration(uri) as vscode.FileDecoration | undefined))?.color as { id?: string } | undefined)?.id;
+	await commitFile('gone.txt', 'gone\n', 'file to delete');
+	const itemOf = async (rel: string) => {
+		await repo.refresh();
+		const node = await waitFor(() => view.allFiles().find((f) => f.change.path === rel && f.change.status === 'D'), `${rel} deleted in Local Changes`);
+		return view.getTreeItem(node);
+	};
+	try {
+		fs.rmSync(repo.absolutePath('gone.txt'));
+		assert.equal(colorOf((await itemOf('gone.txt')).resourceUri), 'changeline.deletedFromFileSystemForeground', 'deleted from the file system only');
+		await repo.run(['rm', '-q', '--cached', 'gone.txt']);
+		await waitFor(async () => colorOf((await itemOf('gone.txt')).resourceUri) === 'changeline.deletedForeground', 'scheduled for deletion');
+		assert.equal(colorOf(vscode.Uri.file(repo.absolutePath('copy.txt')).with({ scheme: 'changeline-change', query: 'status=C' })), 'changeline.copiedForeground');
+	} finally {
+		await repo.run(['reset', '-q', 'HEAD', '--', 'gone.txt']).catch(() => undefined);
+		await repo.run(['checkout', '--', 'gone.txt']).catch(() => undefined);
+		await repo.refresh();
 	}
 });
 

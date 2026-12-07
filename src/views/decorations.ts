@@ -18,8 +18,9 @@ export function statusColor(status: ChangeStatus): vscode.ThemeColor | undefined
 		case 'T':
 			return new vscode.ThemeColor('changeline.modifiedForeground');
 		case 'A':
-		case 'C':
 			return new vscode.ThemeColor('changeline.addedForeground');
+		case 'C':
+			return new vscode.ThemeColor('changeline.copiedForeground');
 		case 'D':
 			return new vscode.ThemeColor('changeline.deletedForeground');
 		case 'R':
@@ -274,10 +275,13 @@ export class StatusDecorationProvider implements vscode.FileDecorationProvider, 
 			if (/(?:^|&)dir=1/.test(uri.query)) {
 				return undefined;
 			}
+			if (status === 'D' && /(?:^|&)local=1/.test(uri.query)) {
+				return { badge: 'D', color: new vscode.ThemeColor('changeline.deletedFromFileSystemForeground'), tooltip: vscode.l10n.t('Deleted from file system'), propagate: false };
+			}
 		} else if (uri.scheme === 'file') {
 			status = this.explorerStatus.get(pathKey(uri.fsPath))?.status;
 			if (this.conflicts?.isConflict(uri.fsPath)) {
-				return { badge: '!', color: new vscode.ThemeColor('changeline.conflictForeground'), tooltip: vscode.l10n.t('Changelist conflict'), propagate: false };
+				return { badge: '!', color: new vscode.ThemeColor('changeline.changelistConflictForeground'), tooltip: vscode.l10n.t('Changelist conflict'), propagate: false };
 			}
 			const inactive = this.inactive.get(pathKey(uri.fsPath));
 			if (inactive) {

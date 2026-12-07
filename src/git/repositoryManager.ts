@@ -104,7 +104,7 @@ export class RepositoryManager implements vscode.Disposable {
 
 	private async doScan(): Promise<void> {
 		const found = new Map<string, Repository>();
-		const depth = config<number>('repositoryScanMaxDepth', 1);
+		const depth = config('repositories.autoDetect', true) ? config<number>('repositoryScanMaxDepth', 1) : 0;
 		for (const folder of vscode.workspace.workspaceFolders ?? []) {
 			if (folder.uri.scheme !== 'file') {
 				continue;
@@ -172,6 +172,10 @@ export class RepositoryManager implements vscode.Disposable {
 	 * depth that is not registered is still being created (git init, clone) and is registered by the next scan.
 	 */
 	private async findUnregistered(): Promise<void> {
+		if (!config('repositories.autoDetect', true)) {
+			this.unregistered = [];
+			return;
+		}
 		const scanDepth = config<number>('repositoryScanMaxDepth', 1);
 		const registered = new Set(this.repos.map((r) => realKey(r.root)));
 		const ignored = new Set(mappedDirs('ignored').map(realKey));

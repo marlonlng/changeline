@@ -1818,5 +1818,7 @@
 	"Analyze code": "Code analysieren",
 	"Reports the problems of the changed files": "Meldet die Probleme der geänderten Dateien",
 	"Failed checks will not prevent a commit": "Fehlgeschlagene Prüfungen verhindern keinen Commit",
-	"last commit": "letzter Commit"
+	"last commit": "letzter Commit",
+	"Deleted from file system": "Aus dem Dateisystem gelöscht",
+	"Enable automatic mapping detection": "Zuordnungen automatisch erkennen"
 }

@@ -683,6 +683,7 @@ def setting(type_, default, desc, **kw):
 
 configuration = O(title='Changeline', properties=O([
     ('changeline.path', setting('string', '', 'Path to the git executable. Empty: use `git.path` or find git automatically.', scope='machine')),
+    ('changeline.repositories.autoDetect', setting('boolean', True, 'Find the Git repositories below the workspace folders and offer unregistered ones (*Enable automatic mapping detection*). Off: only the workspace folders and the roots of `changeline.repositories.roots`.')),
     ('changeline.repositoryScanMaxDepth', setting('number', 1, 'How many folder levels below each workspace folder are scanned for nested repositories.')),
     ('changeline.repositories.roots', setting('array', [], 'Directory mappings (*Settings › Version Control › Directory Mappings*): further Git roots, absolute or relative to the first workspace folder, e.g. repositories deeper than `changeline.repositoryScanMaxDepth`. Edited with *Directory Mappings...* and *Add Roots* of the *Unregistered VCS root detected* notification.', items=O(type='string'))),
     ('changeline.repositories.ignored', setting('array', [], 'Directories without version control (*None* in the directory mappings): repositories found there are not registered, absolute or relative to the first workspace folder.', items=O(type='string'))),
@@ -798,6 +799,7 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.shelf.combineWithStashes', setting('boolean', False, 'Show the stashes in the Shelf view instead of a Stash view of their own (*Combine stashes and shelves in one tab*).')),
     ('changeline.shelf.shelveBaseRevisions', setting('boolean', False, 'Store the base version of each shelved file with the shelf, so Unshelve can merge with local changes even when the commit the changes were shelved on no longer exists (*Shelve base revisions of files under distributed version control systems*).')),
     ('changeline.shelf.location', setting('string', '', 'Folder of the shelf (*Change Shelves Location*). Relative paths are below the first workspace folder, e.g. `.shelf` to keep it with the project. Empty: the extension\'s workspace storage.')),
+    ('changeline.confirmDropCommits', setting('boolean', True, 'Ask for confirmation to drop commits from the log (*Ask for confirmation to drop commits*).')),
     ('changeline.stash.showDiffWith', setting('string', 'local', 'What *Show Diff* on a stashed file compares the stashed version with.', enum=['local', 'parent'], enumDescriptions=['The local version', 'The parent commit of the stash'])),
     ('changeline.autoFetch.interval', setting('number', 0, 'Fetch all remotes every N minutes (0 = off).')),
     ('changeline.statusBar.showBranch', setting('boolean', True, 'Show the current branch in the status bar.')),
@@ -827,10 +829,13 @@ def color(id, desc, dark, light, hc=None):
 colors = [
     color('changeline.modifiedForeground', 'Modified files (JetBrains blue).', '#6897BB', '#0032A0'),
     color('changeline.addedForeground', 'Added files.', '#629755', '#067D17'),
-    color('changeline.deletedForeground', 'Deleted files.', '#8C8C8C', '#6C6C6C'),
+    color('changeline.deletedForeground', 'Deleted files (scheduled for deletion, *Deleted*).', '#8C8C8C', '#6C6C6C'),
+    color('changeline.deletedFromFileSystemForeground', 'Files deleted from the file system but not yet removed from Git (*Deleted from file system*).', '#8C8C8C', '#6C6C6C'),
+    color('changeline.copiedForeground', 'Copied files (*Copied*).', '#629755', '#067D17'),
     color('changeline.renamedForeground', 'Renamed / moved files.', '#6897BB', '#0032A0'),
     color('changeline.unversionedForeground', 'Unversioned files.', '#D1675A', '#993300'),
     color('changeline.conflictForeground', 'Files with merge conflicts.', '#D5756C', '#E10000'),
+    color('changeline.changelistConflictForeground', 'Files with a changelist conflict: edited while they belong to a changelist that is not active (*Changelist conflict*).', '#D5756C', '#E10000'),
     color('changeline.ignoredForeground', 'Ignored files.', '#848504', '#827717'),
     color('changeline.addedInactiveChangelistForeground', 'Added files from changelists that are not active (*Added in not active changelist*, `changeline.changelists.highlightInactive`).', '#7E9F76', '#4E8A48'),
     color('changeline.modifiedInactiveChangelistForeground', 'Modified files from changelists that are not active (*Modified in not active changelist*, `changeline.changelists.highlightInactive`).', '#7C98B3', '#4B6A9B'),

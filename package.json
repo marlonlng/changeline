@@ -4040,6 +4040,11 @@
 					"markdownDescription": "%config.path%",
 					"scope": "machine"
 				},
+				"changeline.repositories.autoDetect": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.repositories.autoDetect%"
+				},
 				"changeline.repositoryScanMaxDepth": {
 					"type": "number",
 					"default": 1,
@@ -4902,6 +4907,11 @@
 					"default": "",
 					"markdownDescription": "%config.shelf.location%"
 				},
+				"changeline.confirmDropCommits": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "%config.confirmDropCommits%"
+				},
 				"changeline.stash.showDiffWith": {
 					"type": "string",
 					"default": "local",
@@ -5091,6 +5101,26 @@
 				}
 			},
 			{
+				"id": "changeline.deletedFromFileSystemForeground",
+				"description": "%color.deletedFromFileSystemForeground%",
+				"defaults": {
+					"dark": "#8C8C8C",
+					"light": "#6C6C6C",
+					"highContrast": "#8C8C8C",
+					"highContrastLight": "#6C6C6C"
+				}
+			},
+			{
+				"id": "changeline.copiedForeground",
+				"description": "%color.copiedForeground%",
+				"defaults": {
+					"dark": "#629755",
+					"light": "#067D17",
+					"highContrast": "#629755",
+					"highContrastLight": "#067D17"
+				}
+			},
+			{
 				"id": "changeline.renamedForeground",
 				"description": "%color.renamedForeground%",
 				"defaults": {
@@ -5113,6 +5143,16 @@
 			{
 				"id": "changeline.conflictForeground",
 				"description": "%color.conflictForeground%",
+				"defaults": {
+					"dark": "#D5756C",
+					"light": "#E10000",
+					"highContrast": "#D5756C",
+					"highContrastLight": "#E10000"
+				}
+			},
+			{
+				"id": "changeline.changelistConflictForeground",
+				"description": "%color.changelistConflictForeground%",
 				"defaults": {
 					"dark": "#D5756C",
 					"light": "#E10000",

@@ -796,7 +796,7 @@ export function registerHistoryCommands(ctx: CommandContext, logView: LogViewPro
 		if (!check) {
 			return;
 		}
-		if (!(await confirm(commits.length === 1 ? vscode.l10n.t('Drop commit "{0}"? Its changes will be lost.', commits[0].subject) : vscode.l10n.t('Drop {0} commits? The changes of the dropped commits will be lost.', commits.length), vscode.l10n.t('Drop')))) {
+		if (config('confirmDropCommits', true) && !(await confirm(commits.length === 1 ? vscode.l10n.t('Drop commit "{0}"? Its changes will be lost.', commits[0].subject) : vscode.l10n.t('Drop {0} commits? The changes of the dropped commits will be lost.', commits.length), vscode.l10n.t('Drop')))) {
 			return;
 		}
 		const preset = Object.fromEntries(commits.map((c) => [c.hash, { action: 'drop' as const }]));
