@@ -1200,6 +1200,8 @@ test('real keys: F1 and Shift+Cmd/Ctrl+D in the diff viewer, Cmd/Ctrl+F and Ctrl
 		await d.waitFor(`document.hasFocus()`, 'the diff viewer has the focus again');
 		await pressKey('F4', 'F4', 115);
 		await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath === path.join(ws, 'real-keys.txt'), 'F4 jumps to the source of the diff, not to the next search result', 10000);
+		await new Promise((r) => setTimeout(r, 1000));
+		assert.ok(!vscode.window.tabGroups.all.some((g) => g.tabs.some((t) => t.label === 'real-keys-search.txt')), 'the search result was not opened by F4');
 		await vscode.commands.executeCommand('search.action.clearSearchResults');
 		await closeAll();
 

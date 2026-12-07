@@ -153,6 +153,7 @@ async function find(title: string | RegExp, timeout: number): Promise<{ sessionI
 					const { sessionId } = await c.send('Target.attachToTarget', { targetId: t.targetId, flatten: true });
 					sessions.set(t.targetId, { sessionId, contexts: new Map() });
 					await c.send('Runtime.enable', {}, sessionId);
+					await c.send('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId).catch(() => undefined);
 				}
 			}
 			let best: { sessionId: string; contextId: number; title: string; seq: number } | undefined;
@@ -201,6 +202,7 @@ export async function workbench(): Promise<Webview> {
 		const { sessionId } = await c.send('Target.attachToTarget', { targetId: page.targetId, flatten: true });
 		sessions.set(page.targetId, { sessionId, contexts: new Map() });
 		await c.send('Runtime.enable', {}, sessionId);
+		await c.send('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId).catch(() => undefined);
 	}
 	const s = sessions.get(page.targetId)!;
 	const contextId = await waitFor(async () => {
