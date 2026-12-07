@@ -355,6 +355,17 @@ Three features first judged impossible got a workaround: Ctrl+Alt+A in the Explo
 - keepBackup = false (no .orig file): Git's own mergetool option, independent of the tool
 - Tutorial steps with the Git CLI (create branches, git merge feature1, cat the result): plain Git / shell
 
+## Fixed during the verification
+
+The second pass also found behavior that the feature list did not show; it was fixed and tested as well:
+
+| Finding | Test |
+| --- | --- |
+| Key presses in a webview also reach VS Code's own keybindings: Ctrl+Tab opened the editor switcher, F1 the Command Palette, F4 the next search result, Cmd/Ctrl+F the Find widget, Ctrl+F5 Run Without Debugging. Changeline now consumes these keys while its window is active (also Shift+Cmd/Ctrl+D, Alt+Left/Right, Ctrl+Q, Ctrl+O, Ctrl+M). | ui (real key and mouse events): 'real keys: Ctrl+Tab in the folder diff and Ctrl+Shift+Tab in the diff viewer switch panes without the editor switcher of VS Code', 'real keys: F1 and Shift+Cmd/Ctrl+D in the diff viewer, Cmd/Ctrl+F and Ctrl+F5 in a log tab stay in Changeline'; both fail without the bindings |
+| The three-side viewer of the blank diff was read-only; every side can now be typed into and the comparison follows | ui 'blank diff in the three-side viewer: every side can be typed into and the comparison follows' |
+| A command-line merge with an empty output file made the whole file one conflict; it is now a two-way merge | unit 'two-way merge without a base: only the lines that differ are a conflict'; suite 'command line: …' |
+| The Windows launchers (.cmd wrapper and PowerShell script) were only checked as generated text | unit 'Windows launchers run: …' runs them on Windows (CI job windows-latest) and wherever PowerShell is installed; it is skipped on a Mac without PowerShell |
+
 ## Evidence for the features implemented after the audit
 
 After the implementation was merged, each of these 208 features was looked up again in the final code, and the test that exercises it was named: unit and integration tests in `src/test/unit` and `src/test/integration`, end-to-end tests through commands in `src/test/e2e/suite.ts` (suite) and in the real UI in `src/test/e2e/ui.ts` (ui).
