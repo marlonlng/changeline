@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { askpassSocketPath, fromGitPath, isInside, mappingEntry, pathKey, resolveMappedRoot, shellPath, toGitPath } from '../../paths';
+import { askpassSocketPath, basename, dirname, fromGitPath, isInside, mappingEntry, pathKey, resolveMappedRoot, shellPath, toGitPath } from '../../paths';
 
 const win = path.win32;
 const root = win.normalize('C:/Users/me/repo');
@@ -62,4 +62,14 @@ test('directory mappings: entries relative to the first workspace folder or abso
 	assert.equal(resolveMappedRoot('/elsewhere/repo/', '/work/app', px), '/elsewhere/repo/');
 	assert.equal(resolveMappedRoot('libs\\core', 'C:\\work\\app', win), 'C:\\work\\app\\libs\\core');
 	assert.equal(mappingEntry('C:\\work\\app\\libs', 'C:\\work\\app', win), 'libs');
+});
+
+test('basename and dirname of Git paths and of Windows and POSIX file system paths', () => {
+	assert.equal(basename('src/sub/a.txt'), 'a.txt');
+	assert.equal(dirname('src/sub/a.txt'), 'src/sub');
+	assert.equal(basename('C:\\Users\\me\\repo\\cmp-third.txt'), 'cmp-third.txt');
+	assert.equal(dirname('C:\\Users\\me\\repo\\cmp-third.txt'), 'C:\\Users\\me\\repo');
+	assert.equal(basename('/home/me/a.txt'), 'a.txt');
+	assert.equal(basename('a.txt'), 'a.txt');
+	assert.equal(dirname('a.txt'), '');
 });

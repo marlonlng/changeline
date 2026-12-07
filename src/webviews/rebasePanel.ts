@@ -4,7 +4,7 @@ import * as vscode from 'vscode';
 import type { InteractiveRebaseOptions, RebaseTodoEntry, Repository } from '../git/repository';
 import { services } from '../services';
 import type { CommitInfo } from '../shared/types';
-import { config, showError } from '../util';
+import { config, samePath, showError } from '../util';
 import { notifyWithUndo, saveLocalChanges } from '../commands/common';
 import { commitFileTarget, openDiff } from '../diff';
 import { RpcHandlers, WebviewPanelBase } from './host';
@@ -90,12 +90,12 @@ export async function editRebaseTodo(repo: Repository, base: string | undefined,
 	await vscode.window.showTextDocument(doc, { preview: false });
 	const start = vscode.l10n.t('Start Rebasing');
 	const choice = await vscode.window.showInformationMessage(vscode.l10n.t('The commits contain merges. Edit the todo list of git (pick, edit, fixup, drop, label, reset, merge), then start rebasing.'), start);
-	const edited = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === file);
+	const edited = vscode.workspace.textDocuments.find((d) => samePath(d.uri.fsPath, file));
 	const text = edited?.getText() ?? todo;
 	if (edited?.isDirty) {
 		await edited.save();
 	}
-	const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.input instanceof vscode.TabInputText && t.input.uri.fsPath === file);
+	const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.input instanceof vscode.TabInputText && samePath(t.input.uri.fsPath, file));
 	await vscode.window.tabGroups.close(tabs).then(undefined, () => undefined);
 	if (choice !== start) {
 		return false;

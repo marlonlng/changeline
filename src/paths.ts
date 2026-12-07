@@ -50,3 +50,15 @@ export function mappingEntry(dir: string, base: string | undefined, api: PathApi
 	}
 	return api.normalize(dir);
 }
+
+/** The last segment of a Git path or a file system path (also with Windows backslashes). */
+export function basename(p: string): string {
+	const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
+	return i === -1 ? p : p.slice(i + 1);
+}
+
+/** Everything before the last segment of a Git path or a file system path (also with Windows backslashes). */
+export function dirname(p: string): string {
+	const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
+	return i === -1 ? '' : p.slice(0, i);
+}

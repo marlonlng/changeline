@@ -7,10 +7,16 @@ import { services } from './services';
 import { gitToolConfig, launcherScripts, matchesToolPattern, toolCommand } from './shared/toolCommand';
 import { config } from './util';
 
-/** The command line of this VS Code installation (`bin/code` next to the application), for the launchers. */
+/**
+ * The command line of this VS Code installation (`bin/code` next to the application), for the launchers. On Windows
+ * the application can sit in a folder named after its version (`<install>/<commit>/resources/app`), with `bin` in the
+ * install folder.
+ */
 function codeCli(): string {
 	const win = process.platform === 'win32';
-	for (const dir of [path.join(vscode.env.appRoot, 'bin'), path.join(vscode.env.appRoot, '..', '..', 'bin')]) {
+	const appRoot = vscode.env.appRoot;
+	const dirs = [path.join(appRoot, 'bin'), path.join(appRoot, '..', '..', 'bin'), ...(win ? [path.join(appRoot, '..', '..', '..', 'bin')] : [])];
+	for (const dir of dirs) {
 		const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => (win ? n.endsWith('.cmd') : !n.includes('.')) && !n.includes('tunnel')) : [];
 		const name = names.find((n) => n.startsWith('code')) ?? names[0];
 		if (name) {

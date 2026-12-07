@@ -83,15 +83,7 @@ export function shortHash(hash: string): string {
 	return hash.slice(0, 8);
 }
 
-export function basename(p: string): string {
-	const i = p.lastIndexOf('/');
-	return i === -1 ? p : p.slice(i + 1);
-}
-
-export function dirname(p: string): string {
-	const i = p.lastIndexOf('/');
-	return i === -1 ? '' : p.slice(0, i);
-}
+export { basename, dirname } from './paths';
 
 export function formatDate(unixSeconds: number, style: 'relative' | 'absolute' = 'absolute'): string {
 	const d = new Date(unixSeconds * 1000);

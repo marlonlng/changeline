@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { partialChangelists } from './changelists';
 import { services } from './services';
-import { config, pathKey } from './util';
+import { config, pathKey, samePath } from './util';
 
 const IGNORED_KEY = 'changeline.changelistConflicts.ignored';
 
@@ -24,7 +24,8 @@ export class ChangelistConflicts implements vscode.Disposable {
 		this.subscriptions = [
 			vscode.workspace.onDidChangeTextDocument((e) => {
 				if (e.contentChanges.length && e.document.uri.scheme === 'file') {
-					void this.edited(e.document.uri.fsPath);
+					const repo = services().repos.getRepository(e.document.uri);
+					void this.edited(repo ? repo.absolutePath(repo.relativePath(e.document.uri.fsPath)) : e.document.uri.fsPath);
 				}
 			}),
 			services().changelists.onDidChange(() => {
@@ -103,7 +104,7 @@ export class ChangelistConflicts implements vscode.Disposable {
 			cl.setActive(list.id);
 		} else if (choice === shelve) {
 			const repo = services().repos.getRepository(vscode.Uri.file(abs))!;
-			await vscode.workspace.textDocuments.find((d) => d.uri.fsPath === abs)?.save();
+			await vscode.workspace.textDocuments.find((d) => samePath(d.uri.fsPath, abs))?.save();
 			await repo.refresh();
 			const change = repo.state.changes.find((c) => c.path === repo.relativePath(abs));
 			if (change) {
