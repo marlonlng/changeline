@@ -5,7 +5,7 @@ export interface TargetInfo {
 	title: string;
 }
 
-type Pending = { resolve: (v: any) => void; reject: (e: Error) => void };
+type Pending = { resolve: (v: any) => void; reject: (e: Error) => void; method: string; origin: Error };
 
 export class CdpTimeoutError extends Error {}
 
@@ -23,7 +23,11 @@ export class Cdp {
 				const p = this.pending.get(msg.id);
 				this.pending.delete(msg.id);
 				if (msg.error) {
-					p?.reject(new Error(`${msg.error.message} ${msg.error.data ?? ''}`));
+					const error = new Error(`${msg.error.message} ${msg.error.data ?? ''}`.trim() + (p ? ` (${p.method})` : ''));
+					if (p?.origin.stack) {
+						error.stack = `${error.message}\n${p.origin.stack.split('\n').slice(1).join('\n')}`;
+					}
+					p?.reject(error);
 				} else {
 					p?.resolve(msg.result);
 				}
@@ -50,6 +54,7 @@ export class Cdp {
 	/** Sends a command; rejects with CdpTimeoutError when the browser does not answer in time, so a hung frame cannot block a test. */
 	send<T = any>(method: string, params: object = {}, sessionId?: string): Promise<T> {
 		const id = this.nextId++;
+		const origin = new Error();
 		this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
 		return new Promise<T>((resolve, reject) => {
 			const timer = setTimeout(() => {
@@ -57,6 +62,8 @@ export class Cdp {
 				reject(new CdpTimeoutError(`CDP ${method} got no answer within ${ANSWER_TIMEOUT_MS} ms`));
 			}, ANSWER_TIMEOUT_MS);
 			this.pending.set(id, {
+				method,
+				origin,
 				resolve: (v) => {
 					clearTimeout(timer);
 					resolve(v);

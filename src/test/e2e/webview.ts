@@ -27,17 +27,14 @@ export class Webview {
 	}
 
 	/**
-	 * Runs a user action (click, key) whose effect may close the webview: when the frame goes away while answering,
+	 * Runs a user action (click, key) whose effect may close the webview: when the frame goes away or stops answering,
 	 * the action counts as done unless the webview is still there, then it is tried once more there.
 	 */
 	private async act<T>(expression: string, done: T): Promise<T> {
 		try {
 			return await this.evalOnce<T>(expression);
 		} catch (e) {
-			if (e instanceof CdpTimeoutError) {
-				return this.evalOnce<T>(expression);
-			}
-			if (!frameGone(e)) {
+			if (!(e instanceof CdpTimeoutError) && !frameGone(e)) {
 				throw e;
 			}
 			forgetSession(this.target.sessionId);
@@ -49,7 +46,7 @@ export class Webview {
 			try {
 				return await this.evalOnce<T>(expression);
 			} catch (e2) {
-				if (!frameGone(e2)) {
+				if (!(e2 instanceof CdpTimeoutError) && !frameGone(e2)) {
 					throw e2;
 				}
 				forgetSession(this.target.sessionId);

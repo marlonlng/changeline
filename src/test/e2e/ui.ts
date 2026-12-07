@@ -2726,6 +2726,7 @@ test('request details (GitLab API mock): Merge and Close need the rights, Restor
 		await v.select('.jg-toolbar select', 'open');
 
 		await repo().addWorktree(wtDir, 'HEAD', 'pr/21-feature/21');
+		await setting('repositories.roots', [wtDir]);
 		const wtRepo = (await s.repos.openRepository(wtDir))!;
 		view.repoRoot = wtRepo.root;
 		view.details.clear();
@@ -2751,6 +2752,7 @@ test('request details (GitLab API mock): Merge and Close need the rights, Restor
 		await repo().run(['branch', '-D', 'pr/21-feature/21']).catch(() => undefined);
 		await repo().removeRemote('upstream');
 		await vscode.workspace.getConfiguration('changeline').update('gitlab.hosts', undefined, vscode.ConfigurationTarget.Global);
+		await setting('repositories.roots', undefined);
 		await s.context.secrets.delete('changeline.token.gitlab.127.0.0.1');
 		api._test.hosting.forgetHosting();
 		await s.repos.scan();
