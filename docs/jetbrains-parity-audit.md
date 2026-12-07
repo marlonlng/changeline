@@ -365,6 +365,8 @@ The second pass also found behavior that the feature list did not show; it was f
 | The three-side viewer of the blank diff was read-only; every side can now be typed into and the comparison follows | ui 'blank diff in the three-side viewer: every side can be typed into and the comparison follows' |
 | A command-line merge with an empty output file made the whole file one conflict; it is now a two-way merge | unit 'two-way merge without a base: only the lines that differ are a conflict'; suite 'command line: …' |
 | The Windows launchers (.cmd wrapper and PowerShell script) were only checked as generated text | unit 'Windows launchers run: …' runs them on Windows (CI job windows-latest) and wherever PowerShell is installed; it is skipped on a Mac without PowerShell |
+| A chunk moved to another changelist went back to the active changelist when the file watcher brought an older chunk layout afterwards (seen on Windows, where watcher events come late); an explicit move now wins | suite 'partial changelists: a chunk moved to another changelist stays there when a late refresh brings an older chunk layout' |
+| The PowerShell launcher passed the link to code.cmd without quotes, so cmd.exe cut it at the first & and only the done file reached VS Code; it now calls cmd.exe with the link in quotes | unit 'Windows launchers run: …' (CI job windows-latest) |
 
 ## Evidence for the features implemented after the audit
 
@@ -802,3 +804,19 @@ After the implementation was merged, each of these 208 features was looked up ag
 | Feature | Test |
 | --- | --- |
 | Project: a GitLab project from the list (beyond the first 100) | integration: GitLab: project paging, reviewer states, merge request from a fork (105 projects, pages 1 and 2) |
+
+## Comparison in PhpStorm
+
+On 2026-12-07 the Commit and Git tool windows of PhpStorm 2025.3 were opened next to Changeline and compared item by item: toolbars, popups and option lists (sample, read-only, in an existing project).
+
+| Area | PhpStorm | Changeline | Result |
+| --- | --- | --- | --- |
+| Commit tool window toolbar | Refresh, Rollback, Show Diff, Shelve, View Options (Group By Directory, Show Ignored Files), Select Opened File in Changes View, Expand All, Collapse All | the same; Select Opened File was missing | added: `changeline.changes.selectOpenedFile` (suite 'Select Opened File in Changes View …') |
+| Commit options | sections Git (Author, Sign-off), Commit Checks (Reformat, Rearrange, Optimize imports, Cleanup, Check malicious dependencies, Run external formatter, Update copyright), Advanced Commit Checks (Analyze code, Check TODO, Run Configuration; Run advanced checks after a commit is done, "Failed checks will not prevent a commit"), After Commit | sections were named Commit Options and Before Commit, in another order, without the hint | aligned (ui 'commit message view: …'); Run external formatter configures PHP formatters (PHP CS Fixer, Laravel Pint), in VS Code the formatter extension behind Reformat code; Run Configuration is a VS Code task |
+| Amend | Amend with a "last commit" link that lists the earlier commits | Amend with Amend Specific Commit (chevron) listing the earlier commits | same function, other control |
+| Stash tab | stashes with message, date and branch; Apply, Pop | the same in the Stash view | same |
+| Log toolbar | text or hash (regex, match case), Branch, User, Date, Paths, Graph Options, Refresh, Cherry-Pick, View Options, Go to Hash/Branch/Tag; Enable Git Log Indexing | the same; Graph Options are a section of View Options | same function; Git log indexing has no counterpart (Changeline asks Git directly) |
+| Log View Options | Compact References View, Tag Names, Long Edges, Commit Timestamp, References on the Left, Columns; Highlight My Commits, Merge Commits, Current Branch, Not Cherry-Picked Commits | the same | same |
+| Graph Options | Sort by Commit Date / Topologically, First Parent, No Merges, Collapse / Expand Linear Branches | the same | same |
+| Commit details | Show Diff, Revert Selected Changes, View Options (Group By Directory, Show Details, Show Diff Preview), Expand / Collapse All | the same, as single buttons | same |
+| Branches popup | search for branches and actions, Fetch, settings; Update Project, Commit, Push, New Branch, New Worktree, Checkout Tag or Revision; Recent, Local, Remote, Tags with favorites, incoming commits and tracked branch | the same | same |
