@@ -2,7 +2,7 @@
 
 Changeline aims at the Git workflow of JetBrains IDEs. This audit compared every page of the **Version control** section of the IntelliJ IDEA help (2026.3) with the code of Changeline: the Git, GitHub and GitLab chapters, the version control settings and the Version Control tool window, plus the pages of the Diff Viewer and of the command-line diff and merge tools.
 
-Method: each page was read in full. Every action, menu item, button, dialog field, option, setting, keyboard shortcut and described behavior was listed and looked up in the code (not in this documentation). Each feature was found implemented, impossible because of a limit of VS Code, or out of scope (other version control systems such as SVN and Perforce, IDE-only features, or features VS Code itself provides). Everything found partly or not implemented was then implemented and tested. Audit: 2026-12-03.
+Method: each page was read in full. Every action, menu item, button, dialog field, option, setting, keyboard shortcut and described behavior was listed and looked up in the code (not in this documentation). Each feature was found implemented, impossible because of a limit of VS Code, or out of scope (other version control systems such as SVN and Perforce, IDE-only features, or features VS Code itself provides). Everything found partly or not implemented was then implemented and tested; a second pass checked each of these features again in the final code and named the test that covers it (see the evidence at the end). Audit: 2026-12-03, verification: 2026-12-07.
 
 ## Result
 
@@ -354,3 +354,440 @@ Three features first judged impossible got a workaround: Ctrl+Alt+A in the Explo
 - Prerequisite: install Git: not an IDE feature
 - keepBackup = false (no .orig file): Git's own mergetool option, independent of the tool
 - Tutorial steps with the Git CLI (create branches, git merge feature1, cat the result): plain Git / shell
+
+## Evidence for the features implemented after the audit
+
+After the implementation was merged, each of these 208 features was looked up again in the final code, and the test that exercises it was named: unit and integration tests in `src/test/unit` and `src/test/integration`, end-to-end tests through commands in `src/test/e2e/suite.ts` (suite) and in the real UI in `src/test/e2e/ui.ts` (ui).
+
+### Version control integration support
+
+| Feature | Test |
+| --- | --- |
+| Settings › Version Control › Directory Mappings: list of directories and their VCS | suite directory mappings: unregistered root notification, Add, Remove, None and invalid roots; configurable VCS operations popup; unit directory mappings: entries relative to the first workspace folder or absolute |
+| Add → Add VCS Directory Mapping dialog (Directory path or Browse, VCS, OK) | suite directory mappings: unregistered root notification, … (Add maps the chosen folder) |
+| Scan for Git repositories not controlled by the IDE and notify | suite directory mappings: unregistered root notification, … |
+| Add roots link in the notification | suite directory mappings: unregistered root notification, … (repository at mapdeep/a/b/repo registered, setting = ['mapdeep/a/b/repo']) |
+| Unregistered roots shown grey in the settings page, added from there | suite directory mappings: unregistered root notification, … checks that the root is listed. The "Add Root" action on that row is not clicked in the test; it calls the same addRoots that the notification test runs |
+| Ignore link (no more notifications, notified again for new repositories) | suite directory mappings: unregistered root notification, … ("Ignore remembers the root", "an ignored root is not offered again") |
+| Select None to disable VCS integration for a directory | suite directory mappings: unregistered root notification, … (None / Use Git Again) |
+
+### Main version control shortcuts
+
+| Feature | Test |
+| --- | --- |
+| List of VCS Operations popup commands is configurable (Menus and Toolbars) | suite directory mappings: unregistered root notification, Add, Remove, None and invalid roots; configurable VCS operations popup |
+| Rollback Ctrl+Alt+Z (in the editor: changed lines at the caret, else the file) | suite parity: Commit this Change asks for the message inline with Amend; Move Lines to Another Changelist and Rollback Lines at the caret; unit chunksAtLines: the changes touching the caret or the selection; deletions touch the lines next to them |
+
+### Add files to Git and track changes
+
+| Feature | Test |
+| --- | --- |
+| Customize line status colors (whitespace-only and staged markers) | suite parity: gutter colors from the color customizations, added and modified files of inactive changelists, ignored files in the Explorer; unit customizedColor: the block of the active theme wins over the entry for all themes |
+| Status: Added in not active changelist | suite parity: gutter colors from the color customizations, … |
+| Status: Ignored (Explorer decorations) | suite parity: gutter colors from the color customizations, … |
+| Status: Modified in not active changelist | suite parity: gutter colors from the color customizations, … |
+
+### Commit and push changes to Git repository
+
+| Feature | Test |
+| --- | --- |
+| Commit message rules on the Version Control › Commit page | unit messageProblems: each inspection can be turned off on its own; ui parity: commit options with Configure for Check TODO, Choose task, Run tool from the tasks; inspections one by one |
+| Commit check: Update copyright | suite parity: Update copyright, Check malicious dependencies, Check TODO after the commit, TODO filter, test task and Run tool; unit updateCopyright: adds a notice in the comment syntax of the file, keeps shebang and <?php first, updateCopyright: replaces an existing notice, keeps the first year with $years, leaves other comments alone, inScope: globs with , *, ? and braces; names without a slash match in every folder |
+| Commit check: Check malicious dependencies (NPM, PyPI) | suite parity: Update copyright, Check malicious dependencies, …; unit parseDependencies: package.json, requirements*.txt and pyproject.toml, changedDependencies: only new and changed dependencies are checked; integration findMaliciousPackages: one batch query, only MAL advisories count, findMaliciousPackages: fails when the service does not answer properly, so the check can be skipped |
+| Run advanced checks after a commit is done (incl. Check TODO; Commit and Push checks first) | suite parity: Update copyright, Check malicious dependencies, Check TODO after the commit, … ("Check TODO does not block…", "1 new TODO item was committed") |
+| Advanced check: Check TODO (Configure filter) | suite parity: Update copyright, … TODO filter, …; ui parity: commit options with Configure for Check TODO, Choose task, Run tool from the tasks; inspections one by one |
+| Advanced check: Run Configuration (Choose configuration) | same suite and ui tests |
+| Move to Another Changelist… from the context menu of a chunk | ui diff viewer parity: commit link, append chevrons with Ctrl, highlighting level, code lens toggle, Disable Editing, context menu, help, F4 at the clicked place (entry in the context menu of a changed line); the move itself runs through moveChunksToChangelist, exercised in suite parity: Commit this Change asks for the message inline with Amend; … |
+| Move Lines to Another Changelist… (assignable in Keymap) | suite parity: Commit this Change asks for the message inline with Amend; Move Lines to Another Changelist and Rollback Lines at the caret |
+| Split Chunks and Include Selected Lines into Commit (right-click a line) | suite diff viewer parity: HEAD commit above the left pane, caret for F4, read-only files, Disable editing, line separators, selected lines, help; ui diff viewer parity: commit link, …, context menu, … |
+| Commit selected changes from the editor: gutter marker → message field → Commit this change | suite parity: Commit this Change asks for the message inline with Amend; … |
+| Amend in the inline commit field | suite parity: Commit this Change asks for the message inline with Amend; … |
+| Diff Viewer Settings › Show Diff in Separate Window | suite Show Diff in Separate Window moves new diffs into a window of their own |
+| Advanced: Open Diff as Editor Tab (clear → separate window) | suite Show Diff in Separate Window moves new diffs into a window of their own |
+| Click the repository/remote to change it, or Define remote for a new one | ui push dialog: file toolbar, Show Diff with Ctrl+D and the context menu, Edit Source, Edit and Define Remote |
+| Select a commit: its changes on the right; toolbar buttons to examine the commit | ui push dialog: file toolbar, Show Diff with Ctrl+D and the context menu, … |
+| Enter on a file switches to editing mode | ui: 'push dialog: file toolbar, Show Diff with Ctrl+D and the context menu, Edit Source, Edit and Define Remote' |
+
+### Commit (settings page)
+
+| Feature | Test |
+| --- | --- |
+| Commit message inspections (select the inspections to apply) | unit messageProblems: each inspection can be turned off on its own; ui parity: commit options with Configure for Check TODO, Choose task, Run tool from the tasks; inspections one by one |
+| Commit check: Update copyright | same as above |
+| Commit check: Check malicious dependencies | same as above |
+| Advanced check: Check TODO (<filter name>), Configure | ui parity: commit options with Configure for Check TODO, … (asserts "Check TODO (HACK)"); suite parity: Update copyright, … TODO filter, … |
+| Advanced check: Run tool (pick an external tool) | ui parity: commit options with Configure for Check TODO, Choose task, Run tool from the tasks; …; suite parity: Update copyright, … test task and Run tool |
+| Run advanced checks after a commit is done | suite parity: Update copyright, Check malicious dependencies, Check TODO after the commit, … |
+
+### Changelists (settings page)
+
+| Feature | Test |
+| --- | --- |
+| Create changelists automatically (Cherry-pick and Revert commit, also a conflicted cherry-pick) | suite parity: changelists created automatically for Revert Commit and a conflicted cherry-pick; Revert Selected Changes asks for the changelist and prepares a commit |
+| Unshelve…, Apply patch… and Revert… dialogs offer a target changelist | suite parity: changelists created automatically for Revert Commit and a conflicted cherry-pick; Revert Selected Changes asks for the changelist … |
+
+### Group changes into changelists
+
+| Feature | Test |
+| --- | --- |
+| New Changelist from the context menu of a file | suite New Changelist moves the selected changes with changelists.moveChangesOnCreate (asserts the menu entry) |
+| Selected unversioned files are moved and added if the selection contains a modified file | suite New Changelist moves the selected changes with changelists.moveChangesOnCreate |
+
+### Confirmation (settings page)
+
+| Feature | Test |
+| --- | --- |
+| Limit history to N rows | ui file history: diff preview on by default and shared by History tabs, All branches, history limit, commits of HEAD rewritable |
+
+### Directory Mappings (settings page)
+
+| Feature | Test |
+| --- | --- |
+| Directory column: project directories / roots and their mapping | suite directory mappings: unregistered root notification, Add, Remove, None and invalid roots; … |
+| Unregistered roots listed grey, added with Add | same suite test (listing checked; the Add Root action calls the tested addRoots) |
+| Registered roots without a valid repository marked red | invalid: …) |
+| Add button: Add VCS Directory Mapping dialog | suite directory mappings: … |
+| Edit button: Edit VCS Directory Mapping | suite directory mappings: … ("Edit changes the directory of a mapping") |
+| Remove button | suite directory mappings: … ("Remove deletes the mapping") |
+
+### Shelve or stash changes
+
+| Feature | Test |
+| --- | --- |
+| Show Differences (Ctrl+D) | ui parity: Shelve Changes dialog shows the diff of the clicked file in its diff pane, Ctrl+D shows the differences; suite parity: Shelve Silently per changelist, Save to Shelf, Unshelve Silently, Restore single files, Stash from Local Changes, diff pane and Ctrl+D of the Shelve dialog |
+| Diff pane inside the Shelve dialog | same ui and suite tests |
+| Disable editing (editing off by default, enable for last-minute changes) | suite diff viewer parity: HEAD commit above the left pane, caret for F4, read-only files, Disable editing, line separators, selected lines, help; ui diff viewer parity: commit link, …, Disable Editing, … |
+| Help (F1) | suite diff viewer parity: HEAD commit above …, help; ui diff viewer parity: commit link, …, help, F4 at the clicked place |
+| Shelve Silently (toolbar, Ctrl+Shift+H; changelist name used as shelf name) | suite parity: Shelve Silently per changelist, Save to Shelf, … |
+| Save to Shelf (copy to shelf without reverting; Find Action) | suite parity: Shelve Silently per changelist, Save to Shelf, … |
+| Unshelve Silently (toolbar, Ctrl+Alt+U) into the active changelist | suite parity: Shelve Silently per changelist, Save to Shelf, Unshelve Silently, … |
+| Restore selected files or the shelf | suite parity: Shelve Silently per changelist, …, Restore single files, … |
+| Git › Stash Changes in the Commit tool window context menu | suite parity: Shelve Silently per changelist, …, Stash from Local Changes, … (menu entries checked, Stash Silently run from a node) |
+
+### Use patches
+
+| Feature | Test |
+| --- | --- |
+| Dialog: check the selected changes, enter commit comment (= patch file name), Create Patch | suite parity: Create Patch from Local Changes with files and commit message; Apply Patch with Remove All and Restore Leading Directory, Ctrl+D |
+| Right-click a revision in History › Create Patch (only the file) | suite log tabs: another tab keeps the range, the title and all repositories; history of several folders; Create Patch of the history file |
+| Show Diff (Ctrl+D) in Apply Patch | suite parity: Create Patch from Local Changes …; Apply Patch …, Ctrl+D |
+| Remove All Leading Directories | same suite test |
+| Restore Leading Directory (undo the last removal, repeatable) | same suite test |
+
+### Undo changes in Git repository
+
+| Feature | Test |
+| --- | --- |
+| Branch protected on GitHub is automatically marked protected | suite Git settings: Download Git, forget remembered passwords, protected branches as regular expressions and from GitLab; integration GitHub client: list page with review decisions, create with assignees and labels, checks, protection, reactions, revoke approval, multi-line comment (GitHub protectedBranches()); unit protected branches: regular expressions for the whole name |
+| Revert Selected Changes: new commit reversing the chosen changes | suite parity: changelists created automatically for Revert Commit and a conflicted cherry-pick; Revert Selected Changes asks for the changelist and prepares a commit |
+
+### Edit Git project history
+
+| Feature | Test |
+| --- | --- |
+| Branch protected on GitHub automatically marked protected | suite Git settings: Download Git, …, protected branches as regular expressions and from GitLab |
+| Fixup / Squash Into from the History tab | ui file history: diff preview on by default and shared by History tabs, All branches, history limit, commits of HEAD rewritable |
+
+### Use tags to mark specific Git commits
+
+| Feature | Test |
+| --- | --- |
+| Go To Hash/Branch/Tag icon on the toolbar or Ctrl+F (with completion) | ui log tab: date pattern, current branch, collapse one linear branch, commit details, diff preview at the bottom, Go to, user filter, issue preview, branches pane keys |
+
+### Git integration with issue trackers
+
+| Feature | Test |
+| --- | --- |
+| Issue Navigation: list of patterns with Issue and Link columns | suite parity: Configure Issue Navigation lists the links, adds JIRA and YouTrack patterns, adds, edits and removes a link with a preview |
+| Add JIRA Pattern | same suite test; unit JIRA and YouTrack patterns and the preview of an issue navigation link |
+| Add YouTrack Pattern | same suite and unit tests |
+| Add Issue Navigation Link dialog (regex and replacement) | suite parity: Configure Issue Navigation …; ui parity: Add Issue Navigation Link dialog previews the links of the example while typing |
+| Edit an existing entry | suite parity: Configure Issue Navigation … adds, edits and removes a link … |
+
+### Tutorial: Getting started with Git
+
+| Feature | Test |
+| --- | --- |
+| Git executable detected; offers to download Git when missing | suite Git settings: Download Git, forget remembered passwords, protected branches as regular expressions and from GitLab |
+| Share dialog: Share by (account) | suite: 'GitHub login choice without an account, account choice of Share Project, GitLab project pages and Share on GitLab account (network stubbed)' |
+| Push dialog: right-click file › Show Diff or Ctrl+D | ui push dialog: file toolbar, Show Diff with Ctrl+D and the context menu, Edit Source, Edit and Define Remote |
+
+### Set up a Git repository
+
+| Feature | Test |
+| --- | --- |
+| Offer to download Git when no executable is found | suite: 'Git settings: Download Git, forget remembered passwords, protected branches as regular expressions and from GitLab' |
+| Project tool window: Git / Add / Ctrl+Alt+A (Explorer) | suite: 'parity: Add asks to force-add ignored files (Cancel skips only them), from the Explorer and Local Changes; Ctrl+Alt+A in the Explorer' |
+| Adding a file listed in .gitignore offers force-add (Cancel skips only the ignored files) | suite: 'parity: Add asks to force-add ignored files (Cancel skips only them), from the Explorer and Local Changes; Ctrl+Alt+A in the Explorer' |
+| Edit a remote by clicking its name in the Push dialog (and Define Remote with existing remotes) | ui: 'push dialog: file toolbar, Show Diff with Ctrl+D and the context menu, Edit Source, Edit and Define Remote' |
+| Clear stored passwords | suite: 'Git settings: Download Git, forget remembered passwords, protected branches as regular expressions and from GitLab' |
+
+### Sync with a remote Git repository (fetch, pull, update)
+
+| Feature | Test |
+| --- | --- |
+| Branch checked out in other worktrees: fetch and fast-forward there, in each worktree | suite: 'pull and update: Git root field of the Pull dialog, a branch fast-forwarded in every worktree that has it' |
+| Repository drop-down in multi-repository projects (Pull dialog) | suite: 'pull and update: Git root field of the Pull dialog, a branch fast-forwarded in every worktree that has it' |
+
+### Merge, rebase, or cherry-pick to apply changes
+
+| Feature | Test |
+| --- | --- |
+| On a stop, a notification offers Continue or Abort | ui: 'Rebase dialog with --interactive: autosquash, --update-refs, --onto with old and new base; Abort Rebase after a stop' |
+| Git / Rebase with --interactive combined with --onto, another branch, --rebase-merges, --keep-empty, --update-refs, --autosquash (and rebase.autoSquash) | ui: 'Rebase dialog with --interactive: autosquash, --update-refs, --onto with old and new base; Abort Rebase after a stop'; suite: 'Rebase dialog with --interactive and --rebase-merges: the todo list of git as text keeps the merges'; integ: 'interactive rebase: todo of git with --rebase-merges edited as text, --onto, --update-refs' (also --keep-empty); unit: 'autosquash: …' (3 tests) |
+| Create changelists automatically when a cherry-pick fails | suite: 'parity: changelists created automatically for Revert Commit and a conflicted cherry-pick; Revert Selected Changes asks for the changelist and prepares a commit' |
+| Swap Branches link (Show Diff with Working Tree) | ui: 'compare panel: Show Diff and Ctrl+D for the selected file, Swap Branches for Show Diff with Working Tree' |
+
+### Manage Git branches
+
+| Feature | Test |
+| --- | --- |
+| Select a branch and press Space to mark it as a favorite (log Branches pane; popup part is a VS Code limit) | ui: 'log tab: date pattern, current branch, collapse one linear branch, commit details, diff preview at the bottom, Go to, user filter, issue preview, branches pane keys' |
+| Swap Branches (Show Diff with Working Tree) | ui: 'compare panel: Show Diff and Ctrl+D for the selected file, Swap Branches for Show Diff with Working Tree' |
+| Diff icon on the toolbar / Ctrl+D for the selected file (compare panel) | ui: 'compare panel: Show Diff and Ctrl+D for the selected file, Swap Branches for Show Diff with Working Tree' |
+| If an operation fails in some repositories, offer to roll it back where it succeeded (New Branch, Rename, Delete, Merge, Rebase, Pull) | suite: 'synchronous branch control: rollback where it succeeded when New Branch, Rename, Delete, Merge, Rebase or Pull fail in a repository' |
+
+### Use Git worktrees
+
+| Feature | Test |
+| --- | --- |
+| Type a worktree or branch name to find it | suite: 'worktrees: directory in the label, last location remembered, current worktree not locked or deleted, window setting' |
+| Main menu Git / New Worktree | suite: 'worktrees: directory in the label, last location remembered, current worktree not locked or deleted, window setting' (asserts the commandPalette entry) |
+| Project name and Location (defaults to the last-used location) | suite: 'worktrees: directory in the label, last location remembered, current worktree not locked or deleted, window setting' |
+| Copies matching untracked, ignored or staged files; keeps the committed version | integ: '.worktreeinclude: untracked, ignored and staged files are copied, committed ones are not' |
+| No file copying or setup script when opening a pull/merge request in a worktree | suite: 'merge requests: base repository choice, offer after a push, delete and restore the head branch, Open in Worktree (GitLab API mock + git server)' |
+| Opens in a new or the existing window depending on settings | suite: 'worktrees: directory in the label, last location remembered, current worktree not locked or deleted, window setting' |
+| Open Worktree on a branch in the Log tab | suite: 'log branches: In All Repositories with synchronous branch control, Open Worktree of a branch checked out elsewhere' |
+| The main worktree and the open worktree can't be locked | suite: 'worktrees: directory in the label, last location remembered, current worktree not locked or deleted, window setting' (uses the main worktree, which is also the current one; the current-but-linked case is covered only through the menu when assertion) |
+| The main worktree and the open worktree can't be deleted | same test as above (same caveat) |
+
+### Resolve Git conflicts
+
+| Feature | Test |
+| --- | --- |
+| Resolve All Simple Conflicts (all files, Conflicts dialog) | ui: 'conflicts dialog: Resolve All Simple Conflicts for every file; after Apply the merge window opens the next conflicting file' |
+| Apply Changes: the file closes and the next conflicted file opens | ui: 'conflicts dialog: Resolve All Simple Conflicts for every file; after Apply the merge window opens the next conflicting file' |
+| The Diff Viewer shows line-ending differences so you can fix them | suite: 'diff viewer parity: HEAD commit above the left pane, caret for F4, read-only files, Disable editing, line separators, selected lines, help' (asserts the payload {left:'LF', right:'CRLF'}; the badge rendering itself isn't asserted) |
+
+### Git (settings)
+
+| Feature | Test |
+| --- | --- |
+| Protected branches (regular expressions; shared with the team) | unit: 'protected branches: regular expressions for the whole name', 'protected branches: * wildcards as fallback, invalid expressions do not throw'; suite: 'Git settings: Download Git, forget remembered passwords, protected branches as regular expressions and from GitLab' |
+| Use credential helper (choice to override the helpers) | unit: 'Use credential helper off: remote commands run without git credential helpers' (the setting → GitCli wiring isn't exercised by a test) |
+
+### Investigate changes in Git repository
+
+| Feature | Test |
+| --- | --- |
+| Hover over the stripe shows the root path | ui: 'log: all repositories in one log with a root column' |
+| Add (+) opens a new tab with the current filters (All Repositories and Roots filter kept) | ui: 'log: all repositories in one log with a root column'; suite: 'log tabs: another tab keeps the range, the title and all repositories; history of several folders; Create Patch of the history file' |
+| Customize date format (log.dateFormat honored, date pattern) | ui: 'log tab: date pattern, current branch, collapse one linear branch, commit details, diff preview at the bottom, Go to, user filter, issue preview, branches pane keys' |
+| Compare list: Show Diff (Ctrl+D) | ui: 'compare panel: Show Diff and Ctrl+D for the selected file, Swap Branches for Show Diff with Working Tree' |
+| Selecting a revision instantly shows its diff (History preview on by default, remembered) | ui: 'file history: diff preview on by default and shared by History tabs, All branches, history limit, commits of HEAD rewritable' |
+| Display all branches in file history | ui: 'file history: diff preview on by default and shared by History tabs, All branches, history limit, commits of HEAD rewritable' |
+| History for several directories → one tab filtered by those folders | suite: 'log tabs: another tab keeps the range, the title and all repositories; history of several folders; Create Patch of the history file' |
+| Merge without conflicts: message and link to review changes to both parents | ui: 'log: Update Info branch filter, merged without conflicts, changes to each merged commit separately, another log tab' |
+| Hidden revisions listed at the top of the editor with a restore link | suite: 'annotate gutter: commands per line, hide and restore a revision, blame options' |
+
+### Log tab
+
+| Feature | Test |
+| --- | --- |
+| Label colors: yellow current branch head | ui: 'log tab: date pattern, current branch, …, branches pane keys' |
+| Commits on the current branch on a light blue background | ui: 'log tab: date pattern, current branch, …, branches pane keys' |
+| Multi-repo stripe; hover shows the root path | ui: 'log: all repositories in one log with a root column' |
+| User filter: all authors, typed names | ui: 'log tab: date pattern, …, user filter, …'; unit: 'user filter: all authors of the index, the most active first, and of the shortlog' |
+| Collapse / expand an individual linear branch by clicking it | unit: 'a single linear branch collapses on its own (clicking it in the graph)'; ui: 'log tab: date pattern, current branch, collapse one linear branch, …' |
+| Highlight: Current Branch | ui: 'log tab: date pattern, current branch, …' |
+| Go to Hash/Branch/Tag across repositories with color and repository name | ui: 'log: all repositories in one log with a root column' |
+| Context: In All Repositories (synchronous branch control) | suite: 'log branches: In All Repositories with synchronous branch control, Open Worktree of a branch checked out elsewhere' |
+| View Options: Show Commit Details separately from Changed Files | ui: 'log tab: date pattern, …, commit details, …' |
+
+### Log (Settings › Version Control › Git › Log)
+
+| Feature | Test |
+| --- | --- |
+| Display changes to each merged commit separately (persistent) | ui: 'log: Update Info branch filter, merged without conflicts, changes to each merged commit separately, another log tab' |
+| Show the issue preview on hover after N ms | ui: 'log tab: …, issue preview, …'; unit: 'issue preview: the issue or request an issue link of the hosting points to'; integ: 'GitHub client: list page with review decisions, …' and 'GitLab client: create with assignees, …' (issueInfo asserts) |
+| Show the diff preview panel at the bottom or on the right | ui: 'log tab: …, diff preview at the bottom, …' |
+| File History: Show the diff preview panel (default, remembered) | ui: 'file history: diff preview on by default and shared by History tabs, …' |
+
+### History tab
+
+| Feature | Test |
+| --- | --- |
+| Indexing: display of all branches in file history | ui: 'file history: diff preview on by default and shared by History tabs, All branches, …' |
+
+### Update Info tab
+
+| Feature | Test |
+| --- | --- |
+| Branch filter (branch, favorites, all) in tabs with a revision range | ui: 'log: Update Info branch filter, merged without conflicts, …'; unit: 'Update Info branch filter: the range restricted to the commits reachable from a branch' |
+| User filter (all authors) | ui: 'log tab: …, user filter, …' (in a regular log tab); unit: 'user filter: all authors of the index, …' |
+| Collapse Linear Branches, also a single branch by clicking it | unit: 'a single linear branch collapses on its own (clicking it in the graph)'; ui: 'log tab: …, collapse one linear branch, …' |
+| Highlight: Current Branch (blue background) | ui: 'log tab: date pattern, current branch, …' (regular log tab) |
+| Highlight: Non-Picked Commits (needs the Branch filter) | ui: 'log: highlight not cherry-picked commits of a filtered branch' + ui: 'log: Update Info branch filter, …' (no single test combines Non-Picked with an Update Info tab) |
+| Open Another Log Tab (+) in log editor tabs, with the current filters and range | ui: 'log: Update Info branch filter, merged without conflicts, changes to each merged commit separately, another log tab'; suite: 'log tabs: another tab keeps the range, the title and all repositories; …' |
+| Go to Hash/Branch/Tag: repositories distinguished; Favorites entry | ui: 'log tab: …, Go to, …' (Favorites); ui: 'log: all repositories in one log with a root column' (repositories) |
+| View Options: Show Details (commit details separately) | ui: 'log tab: …, commit details, …' |
+
+### Compare file and folder versions using Diff viewer
+
+| Feature | Test |
+| --- | --- |
+| Hover the commit hash above the left pane → tooltip (message, author, date/time, full hash); click → commit in Log (also for local changes) | suite diff viewer parity: HEAD commit above the left pane, caret for F4, read-only files, Disable editing, line separators, selected lines, help; ui diff viewer parity: commit link, append chevrons with Ctrl, highlighting level, code lens toggle, Disable Editing, context menu, help, F4 at the clicked place (asserts the tooltip contains the message). No test clicks the link.; ui: 'diff viewer parity: commit link, append chevrons with Ctrl, highlighting level, code lens toggle, Disable Editing, context menu, help, F4 at the clicked place' |
+| Jump to Source (F4), caret at the same position | suite diff viewer parity: HEAD commit above the left pane, … (line + column); ui diff viewer parity: commit link, … F4 at the clicked place (clicked line) |
+| Text editable only on the right / lower line; read-only files cannot be edited | suite diff viewer parity: HEAD commit above the left pane, … (chmod 444 → no editing, no chevrons, editText rejected) |
+| Show Diff in Editor Tab / Show Diff in Separate Window (persistent) | suite Show Diff in Separate Window moves new diffs into a window of their own |
+| Ignore whitespaces and empty lines (also line splits/joins) | unit/diff diffLines: "ignore whitespaces and empty lines" drops lines split or joined without other changes |
+| Ignore imports and formatting (whitespace inside string literals respected) | unit/diff diffLines: "ignore imports and formatting" respects whitespace inside string literals |
+| Help (F1) | suite diff viewer parity: HEAD commit above the left pane, …; ui diff viewer parity: commit link, …; ui real keys: F1 and Shift+Cmd/Ctrl+D in the diff viewer, Cmd/Ctrl+F and Ctrl+F5 in a log tab stay in Changeline |
+
+### Compare files, folders, and text sources
+
+| Feature | Test |
+| --- | --- |
+| Compare active editor with any file (editor tab menu, choose any file) | suite compare files outside the repository are editable; Compare With without a file; blank diff in the three-side viewer |
+| Hold Ctrl: chevrons turn into append chevrons | ui diff viewer parity: commit link, append chevrons with Ctrl, … |
+| Folder diff from the command line <exe> diff <path_1> <path_2> | suite command line: folders, three files, blank diff, merge without base, exit codes for the launcher, external tool for a file of the folder diff, launchers and Git settings |
+| Switch to Three-Side Viewer in the blank diff (three text sources) | suite compare files outside the repository are editable; Compare With without a file; blank diff in the three-side viewer |
+| Open the Diff Viewer in a separate window (persistent option) | suite Show Diff in Separate Window moves new diffs into a window of their own |
+| Test Diff / Test Three-Side Diff | suite external diff tools: names in the tooltip, chosen by name, Test Diff and Test Three-Side Diff |
+
+### Diff Viewer for files
+
+| Feature | Test |
+| --- | --- |
+| Changes applied in the viewer are written to the files immediately, also outside a repository | suite compare files outside the repository are editable; Compare With without a file; blank diff in the three-side viewer (Insert, Remove on both sides, typing) |
+| Jump to Source (F4), caret at the same position | see first page |
+| Editing rules: right pane / lower line, local files only, not read-only files | suite diff viewer parity: HEAD commit above the left pane, … |
+| Show Diff in Editor Tab / Show Diff in Separate Window | suite Show Diff in Separate Window moves new diffs into a window of their own |
+| Ignore whitespaces and empty lines (incl. line splits/joins) | unit/diff diffLines: "ignore whitespaces and empty lines" drops lines split or joined without other changes |
+| Ignore imports and formatting (string-literal whitespace respected) | unit/diff diffLines: "ignore imports and formatting" respects whitespace inside string literals |
+| Help (F1) | see first page |
+| Press Ctrl: chevrons become append chevrons | ui diff viewer parity: commit link, append chevrons with Ctrl, … |
+| Highlighting level | ui diff viewer parity: commit link, …, highlighting level, … (Errors Only, None, All Problems) |
+| Right panel: Customize highlighting level (slider) | ui diff viewer parity: commit link, … |
+| Right panel: Show code lens on scrollbar hover (option) | ui diff viewer parity: commit link, …, code lens toggle, … |
+
+### Diff Viewer for folders
+
+| Feature | Test |
+| --- | --- |
+| Open the folder Diff Viewer from the command line | suite command line: folders, three files, blank diff, … |
+| Compare by: Text (charset and line separators ignored) | unit/dirDiff compare by text decodes UTF-16 and UTF-8 byte order marks and the configured encoding; ui compare directories: the differences pane is a diff viewer (F7, Alt+arrows, Ctrl+Tab, typing, Replace / Insert / Remove), Set Delete, help, text in UTF-16 |
+| Help (F1) (toolbar and differences pane) | ui compare directories: the differences pane is a diff viewer … (F1 key + ? button) |
+| Ctrl+Tab switches between the panes | ui compare directories: the differences pane is a diff viewer … (synthetic); ui real keys: Ctrl+Tab in the folder diff and Ctrl+Shift+Tab in the diff viewer switch panes without the editor switcher of VS Code (real key events) |
+| Differences pane: Previous / Next Difference inside the file | ui compare directories: the differences pane is a diff viewer … |
+| Differences pane: Compare Previous / Next File (Alt+Left / Alt+Right) | ui compare directories: the differences pane is a diff viewer … (synthetic keys only) |
+| Differences pane: Side-by-side / Unified viewer | ui compare directories: the differences pane is a diff viewer … (Viewer select present); switching itself: ui diff viewer: highlighting, word diff, whitespace, collapse, F7, unified, include and revert |
+| Differences pane: edit text (right part / lower line) | ui compare directories: the differences pane is a diff viewer … (typing saved to the right file) |
+| Differences pane: Collapse Unchanged Fragments (toggle, context lines setting) | the pane test shows it is the full viewer; the collapse toggle is tested in ui diff viewer: highlighting, word diff, whitespace, collapse, F7, unified, include and revert |
+| Differences pane: Settings and gutter context menu | ui compare directories: the differences pane is a diff viewer … (Diff Settings button, context menu) |
+| Differences pane: Show diff in external tool (selected file) | suite command line: folders, three files, blank diff, …, external tool for a file of the folder diff, … (calls the externalFile handler) |
+| Context menu: Set Delete only for one-sided files | unit/dirDiff syncOpsFor offers Delete only for files on one side; ui compare directories: the differences pane is a diff viewer … |
+| Files not identical: Replace / Insert / Remove buttons and context-menu commands in the lower pane | ui compare directories: the differences pane is a diff viewer …; suite compare files outside the repository are editable; … |
+
+### External Diff Tools
+
+| Feature | Test |
+| --- | --- |
+| Add: Tool name; choose by name when several tools match | suite external diff tools: names in the tooltip, chosen by name, Test Diff and Test Three-Side Diff; merge name: suite command line: … (externalNames = ['Meld']) |
+
+### Compare files from the command line
+
+| Feature | Test |
+| --- | --- |
+| [<path3>]: third file, three-way comparison | suite command line: folders, three files, blank diff, …; unit/toolCommand launchers encode absolute paths, pass them to the VS Code CLI and exit with the code of the result |
+| idea diff without arguments: blank diff viewer | suite command line: folders, three files, blank diff, … |
+| Launcher on PATH + URL encoding of + & % # | unit/toolCommand tool links survive paths with + & % # and spaces, launchers encode absolute paths, …, Windows launchers run: the PowerShell script (and on Windows the .cmd files) encode the paths and pass on the exit code (skipped where there is no PowerShell; runs on CI Windows/Ubuntu), launchers for Windows and the Git settings for difftool and mergetool; suite command line: … |
+
+### Merge files from the command line
+
+| Feature | Test |
+| --- | --- |
+| Base omitted: current contents of the output file are the common origin; empty output → two-way merge | unit: 'two-way merge without a base: only the lines that differ are a conflict'; suite: 'command line: folders, three files, blank diff, merge without base, exit codes for the launcher, external tool for a file of the folder diff, launchers and Git settings' |
+| Launcher on PATH / launcher script | unit/toolCommand launchers encode absolute paths, … (merge without base, usage error); suite command line: … |
+
+### Use IntelliJ IDEA as default command-line merge tool
+
+| Feature | Test |
+| --- | --- |
+| .gitconfig [merge] tool = … (and diff.tool) makes Changeline the default | unit/toolCommand launchers for Windows and the Git settings for difftool and mergetool; suite command line: … (reads back merge.tool, trustExitCode, difftool.changeline.cmd from git config --global) |
+| trustExitCode = true (exit code says whether the conflict was resolved) | suite command line: … (Apply → 0, Cancel → 1, folder diff closed → 0); unit/toolCommand launchers encode absolute paths, … (exit code passed on) |
+
+### Manage projects hosted on GitHub
+
+| Feature | Test |
+| --- | --- |
+| Log in: Use token → Token field → Log In (clone flow had no token option without an account) | suite: GitHub login choice without an account, account choice of Share Project, GitLab project pages and Share on GitLab account (network stubbed). Note: the test enters through Create Gist. Clone calls the same pickServer → gitHubComToken |
+| Login to GitHub dialog when no account is registered (token or new token) in Share Project | suite: GitHub login choice without an account, account choice of Share Project, … (login choice through Create Gist; Share Project account choice asserted directly, token tok-second used for /user/orgs) |
+
+### Create and merge GitHub pull requests
+
+| Feature | Test |
+| --- | --- |
+| Notification after a push offers to open a new pull request (also when the remote branch existed without a request) | suite: merge requests: base repository choice, offer after a push, delete and restore the head branch, Open in Worktree (GitLab API mock + git server) (requestOffer: existing branch without request → Create, with request → View, default branch → none); integration: GitHub and GitLab: mention candidates with names, rights, branch existence, open request of a branch (GitHub findOpen). The E2E check runs on the GitLab mock; the GitHub side differs only in findOpen |
+| Mention search by username or full name | unit: mentions: matched by username or full name, login prefix first; integration: GitHub and GitLab: mention candidates with names, rights, branch existence, open request of a branch; suite: editor review threads: edit and delete pending comments, Upload File and Comment, @-mention completion by full name; ui: diff viewer review threads: edit and delete pending and own comments, reactions, @-mention links and completion by name, Upload File; ui: request details (GitLab API mock): Merge and Close need the rights, Restore Branch, branch popup, mentions by full name, Delete the worktree |
+| Merge options depend on the review stage and push access rights | ui: 'request details (GitLab API mock): Merge and Close need the rights, Restore Branch, branch popup, mentions by full name, Delete the worktree' |
+| Restore the deleted branch via the link shown afterwards (also without a local branch; lasting action in details) | suite: merge requests: base repository choice, offer after a push, delete and restore the head branch, Open in Worktree (…); ui: request details (GitLab API mock): … Restore Branch …; integration: GitHub and GitLab: … branch existence … |
+
+### Review incoming GitHub pull requests
+
+| Feature | Test |
+| --- | --- |
+| Before submitting, comments are marked Pending and can be edited or deleted (editor) | suite: editor review threads: edit and delete pending comments, Upload File and Comment, @-mention completion by full name |
+| Mention search by username or full name | unit: mentions: matched by username or full name, login prefix first; integration: GitHub and GitLab: mention candidates with names, …; suite: editor review threads: …; ui: diff viewer review threads: … |
+| Open in Worktree from the request details via the branch | ui: request details (GitLab API mock): … branch popup … (asserts the three items; clicks Show in Git Log) |
+| Open in Worktree: fetch, worktree in the temp directory, separate project with the request details | suite: merge requests: … Open in Worktree (GitLab API mock + git server) (temp directory, new window, global state, showReview called for the worktree repository) |
+| Merge options depend on the review stage and push access rights | ui: 'request details (GitLab API mock): Merge and Close need the rights, Restore Branch, branch popup, mentions by full name, Delete the worktree' |
+| Restore the deleted branch via the link afterwards | Same as the create page |
+
+### Fork GitHub projects
+
+| Feature | Test |
+| --- | --- |
+| Reuses an existing remote that points to the original; error if upstream has a different URL | suite: Sync Fork: refuses another upstream, reuses the remote of the original, rebases onto the default branch of the API (GitHub API mock); integration: remote URLs of one repository compare equal; every hosting remote is a base repository |
+| Fetches and rebases the current branch onto the original's default branch | suite: Sync Fork: refuses another upstream, … (default branch develop from the API, no merge commit with update.method = merge) |
+
+### GitHub Actions
+
+| Feature | Test |
+| --- | --- |
+| .github/workflows › New › GitHub Workflow (New GitHub Workflow File dialog) | suite: New GitHub Workflow and Action files in .github/workflows and .github/actions; unit: GitHub workflow and action files: names and skeletons |
+| .github/actions › New › GitHub Action (New GitHub Action File dialog) | suite: New GitHub Workflow and Action files in .github/workflows and .github/actions; unit: GitHub workflow and action files: names and skeletons |
+
+### Manage projects hosted on GitLab
+
+| Feature | Test |
+| --- | --- |
+| GitLab tab: list of all GitLab projects of your account and organization (was: first 100 only) | suite: GitHub login choice without an account, account choice of Share Project, GitLab project pages and Share on GitLab account (network stubbed) (103 projects over pages 1 and 2) |
+| Share dialog: select your GitLab account | suite: GitHub login choice without an account, …, GitLab project pages and Share on GitLab account (network stubbed) (/api/v4/namespaces requested with gl2-token) |
+
+### Create and merge GitLab merge requests
+
+| Feature | Test |
+| --- | --- |
+| Base repository (left) and the branch that receives the updates | suite: merge requests: base repository choice, offer after a push, … (options upstream/glfork, per-remote branches, request created in me/project with base dev); integration: remote URLs of one repository compare equal; every hosting remote is a base repository |
+| Head repository with several remotes: merge request from a fork | integration: GitLab: project paging, reviewer states, merge request from a fork. Note: the E2E test uses the same remote for base and head, so the headProject derivation in createPullRequest is checked only through the provider test |
+| Branch popup in the request details (Checkout / Show in Git Log) | ui: request details (GitLab API mock): … branch popup … (items asserted; Show in Git Log runs changeline.showLog with upstream/feature/21) |
+| Mentions: username or full name; groups; author and participants first; ≥ 3 characters for other members and groups | integration: GitHub and GitLab: mention candidates with names, rights, branch existence, open request of a branch (participants first, no groups below 3 characters, member and group search); ui: request details (GitLab API mock): … mentions by full name …; ui: diff viewer review threads: … (group from 3 characters); suite: editor review threads: … |
+| Re-request review for reviewers who commented or requested changes | integration: GitLab: project paging, reviewer states, merge request from a fork (state mapping); integration: GitHub and GitLab: re-request review (mutation) |
+
+### Review incoming GitLab merge requests
+
+| Feature | Test |
+| --- | --- |
+| Branch popup in the request details (Checkout / Show in Git Log / Open in Worktree) | ui: request details (GitLab API mock): … branch popup … |
+| Edit or delete pending comments before submitting (editor) | suite: editor review threads: edit and delete pending comments, Upload File and Comment, @-mention completion by full name |
+| Mentions: username or full name; groups; author and participants first; ≥ 3 characters | Same as the create page |
+| Attachments: Upload File in the diff line-comment composer; editor threads | ui: diff viewer review threads: edit and delete pending and own comments, reactions, @-mention links and completion by name, Upload File; suite: editor review threads: edit and delete pending comments, Upload File and Comment, @-mention completion by full name |
+| Delete the worktree (checkbox) when submitting any review in a linked worktree | ui: request details (GitLab API mock): … Delete the worktree (Comment with the checkbox: worktree removed, window closed) |
+| Open in Worktree: fetch, worktree in the system temp directory, opened as a separate project with the request details | suite: merge requests: base repository choice, offer after a push, delete and restore the head branch, Open in Worktree (GitLab API mock + git server) |
+
+### Share code with GitLab snippets
+
+| Feature | Test |
+| --- | --- |
+| Project: a GitLab project from the list (beyond the first 100) | integration: GitLab: project paging, reviewer states, merge request from a fork (105 projects, pages 1 and 2) |
