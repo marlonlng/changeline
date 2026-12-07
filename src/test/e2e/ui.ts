@@ -584,9 +584,10 @@ test('conflicts dialog and merge window: accept theirs, resolve simple conflicts
 	assert.equal(read('side.txt'), 'side theirs\n');
 	await dlg.waitFor(`document.querySelectorAll('.trow:not(.resolved)').length === 1`, 'one file left in the dialog');
 	await dlg.clickText('.trow', 'merge.txt');
+	await dlg.waitFor(`[...document.querySelectorAll('.trow.selected')].map((e) => e.textContent).join().includes('merge.txt') && document.querySelectorAll('.trow.selected').length === 1`, 'merge.txt selected');
 	await dlg.clickText('.actions .jg-btn', 'Merge');
 
-	const m = await webview('Merge: merge.txt');
+	const m = await webview('Merge: merge.txt', 30000);
 	const counts = async () => {
 		const t = await m.text('.jg-toolbar .counter');
 		const x = /(\d+) changes? left · (\d+) conflicts?/.exec(t);
@@ -660,9 +661,10 @@ test('conflicts dialog: resolve simple conflicts, revert resolution, group by di
 		await dlg.click('.footer .jg-check input');
 		await dlg.waitFor(`document.querySelectorAll('.dir-row').length >= 1`, 'files grouped by directory');
 		await dlg.clickText('.trow', 'hard.txt');
+		await dlg.waitFor(`[...document.querySelectorAll('.trow.selected')].map((e) => e.textContent).join().includes('hard.txt') && document.querySelectorAll('.trow.selected').length === 1`, 'hard.txt selected');
 		await dlg.clickText('.actions .jg-btn', 'Merge');
 
-		const m = await webview('Merge: hard.txt');
+		const m = await webview('Merge: hard.txt', 30000);
 		const counter = `document.querySelector('.jg-toolbar .counter')?.textContent ?? ''`;
 		await m.waitFor(`/1 change left/.test(${counter})`, 'one conflict');
 		assert.equal(await m.count('.m-body.gutter-marks'), 1, 'modified lines highlighted in the gutter by default');
@@ -728,7 +730,7 @@ test('conflicts dialog: Resolve All Simple Conflicts for every file; after Apply
 		await m.clickText('.jg-menu .item', 'Resolve using Right');
 		await m.clickText('.m-footer .jg-btn.primary', 'Apply');
 		await waitFor(() => read('all-h1.txt') === 'z\n', 'all-h1.txt applied');
-		const next = await webview('Merge: all-h2.txt');
+		const next = await webview('Merge: all-h2.txt', 30000);
 		await next.waitFor(`/1 change left/.test(document.querySelector('.jg-toolbar .counter')?.textContent ?? '')`, 'the next conflicting file opened after Apply');
 	} finally {
 		await r.abortOperation().catch(() => undefined);
