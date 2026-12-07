@@ -85,7 +85,8 @@ test('Windows launchers run: the PowerShell script (and on Windows the .cmd file
 test('launchers for Windows and the Git settings for difftool and mergetool', () => {
 	const win = launcherScripts('C:\\Program Files\\Code\\bin\\code.cmd', 'vscode://marlonlange.changeline', 'win32');
 	assert.ok(win['changeline-diff.cmd'].includes('changeline-tool.ps1" diff %*'));
-	assert.ok(win['changeline-tool.ps1'].includes("& 'C:\\Program Files\\Code\\bin\\code.cmd' --open-url"));
+	assert.ok(win['changeline-tool.ps1'].includes("$cli = 'C:\\Program Files\\Code\\bin\\code.cmd'"));
+	assert.ok(win['changeline-tool.ps1'].includes(`'" --open-url "' + $url + '""'`), 'cmd.exe gets the link in quotes, so & does not split it');
 	const cfg = Object.fromEntries(gitToolConfig('/home/me/bin', 'linux'));
 	assert.deepEqual([cfg['diff.tool'], cfg['merge.tool'], cfg['mergetool.changeline.trustExitCode']], ['changeline', 'changeline', 'true']);
 	assert.equal(cfg['mergetool.changeline.cmd'], '"/home/me/bin/changeline-merge" "$LOCAL" "$REMOTE" "$BASE" "$MERGED"');
