@@ -5309,7 +5309,7 @@ test('command line: folders, three files, blank diff, merge without base, exit c
 			await vscode.commands.executeCommand('changeline.useAsGitTool');
 			assert.equal((await git.exec(ws, ['config', '--global', 'merge.tool'])).stdout.trim(), 'changeline');
 			assert.equal((await git.exec(ws, ['config', '--global', 'mergetool.changeline.trustExitCode'])).stdout.trim(), 'true');
-			assert.match((await git.exec(ws, ['config', '--global', 'difftool.changeline.cmd'])).stdout, /changeline-diff" "\$LOCAL" "\$REMOTE"/);
+			assert.match((await git.exec(ws, ['config', '--global', 'difftool.changeline.cmd'])).stdout, /changeline-diff(\.cmd)?" "\$LOCAL" "\$REMOTE"/, 'the launcher (changeline-diff.cmd on Windows) as diff tool');
 		} finally {
 			restore();
 		}
