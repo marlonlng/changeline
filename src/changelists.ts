@@ -283,7 +283,7 @@ export class ChangelistManager implements vscode.Disposable {
 		if (prev) {
 			const known = new Set(prev.map((p) => p.key));
 			for (const c of chunks) {
-				if (known.has(c.key)) {
+				if (known.has(c.key) || this.chunkLists.get(absPath)?.has(c.key)) {
 					continue;
 				}
 				const near = prev.find((p) => c.oldStart <= p.oldEnd && p.oldStart <= c.oldEnd);

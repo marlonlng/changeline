@@ -212,6 +212,72 @@ test('partial changelists: chunks of one file in two changelists are committed s
 	cl.remove(second.id);
 });
 
+test('partial changelists: a chunk moved to another changelist stays there when a late refresh brings an older chunk layout', async () => {
+	const cl = api._test.services().changelists;
+	const abs = path.join(ws, 'late-layout.txt');
+	const second = cl.create('Late Layout');
+	try {
+		cl.trackChunks(abs, [{ key: 'first', oldStart: 0, oldEnd: 1 }]);
+		cl.moveChunk(abs, 'last', second.id);
+		cl.trackChunks(abs, [
+			{ key: 'first', oldStart: 0, oldEnd: 1 },
+			{ key: 'last', oldStart: 9, oldEnd: 10 },
+		]);
+		assert.equal(cl.chunkListOf(abs, 'last'), second.id, 'the explicit move wins over the layout of the watcher');
+		cl.trackChunks(abs, [
+			{ key: 'first', oldStart: 0, oldEnd: 1 },
+			{ key: 'last', oldStart: 9, oldEnd: 10 },
+			{ key: 'middle', oldStart: 5, oldEnd: 6 },
+		]);
+		assert.equal(cl.chunkListOf(abs, 'middle'), cl.active.id, 'a new chunk still goes to the active changelist');
+	} finally {
+		cl.remove(second.id);
+	}
+});
+
+test('partial changelists with core.autocrlf: a file with LF on disk keeps its chunks, only the first chunk is committed', async () => {
+	const cp = await import('child_process');
+	const s = api._test.services();
+	const repo = s.repos.repositories[0];
+	const lines = Array.from({ length: 10 }, (_, i) => `crlf line ${i + 1}\n`);
+	await commitFile('crlf.txt', lines.join(''), 'add crlf.txt');
+	cp.execFileSync('git', ['config', 'core.autocrlf', 'true'], { cwd: ws });
+	const cl = s.changelists;
+	let second: { id: string } | undefined;
+	try {
+		assert.ok((await repo.getContentOrEmpty('HEAD', 'crlf.txt', { filters: true }))!.toString().includes('\r\n'), 'the checkout of HEAD has CRLF');
+		const edited = ['FIRST ' + lines[0], ...lines.slice(1, -1), 'LAST ' + lines[9]].join('');
+		fs.writeFileSync(path.join(ws, 'crlf.txt'), edited);
+		await repo.refresh();
+		const view = api._test.changesView;
+		const file = await waitFor(() => view.allFiles().find((f) => f.change.path === 'crlf.txt' && f.group === 'changelist'), 'crlf.txt changed');
+		const { diffLines, splitLines, chunkKey } = await import('../../shared/diff');
+		const ol = splitLines(lines.join(''));
+		const nl = splitLines(edited);
+		const keys = diffLines(ol, nl).map((c) => chunkKey(c, ol, nl));
+		assert.equal(keys.length, 2);
+		second = cl.create('Second CRLF');
+		cl.setIncluded([file.abs], true);
+		cl.moveChunk(file.abs, keys[1], second.id);
+		const commit = api._test.commit;
+		assert.equal(await commit.commit({ message: 'first crlf chunk', amend: false, push: false, options: commit.options }), true);
+		const committed = cp.execFileSync('git', ['show', 'HEAD:crlf.txt'], { cwd: ws, encoding: 'utf8' });
+		assert.ok(committed.startsWith('FIRST '), 'first chunk committed');
+		assert.ok(!committed.includes('LAST '), 'second chunk not committed');
+		assert.ok(!committed.includes('\r'), 'Git stores LF');
+		await repo.refresh();
+		cl.move([file.abs], second.id);
+		cl.setIncluded([file.abs], true);
+		assert.equal(await commit.commit({ message: 'second crlf chunk', amend: false, push: false, options: commit.options }), true);
+	} finally {
+		cp.execFileSync('git', ['config', '--unset', 'core.autocrlf'], { cwd: ws });
+		if (second) {
+			cl.remove(second.id);
+		}
+		await repo.refresh();
+	}
+});
+
 test('compare with clipboard, log in a new tab and ignored files', async () => {
 	const services = api._test.services;
 	const repo = services().repos.repositories[0];
