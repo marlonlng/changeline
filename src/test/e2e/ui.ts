@@ -1058,6 +1058,8 @@ test('compare directories: the differences pane is a diff viewer (F7, Alt+arrows
 
 		await w.eval(`${row('one.txt')}.dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
 		await w.waitFor(`document.querySelectorAll('.preview .diff-view .pane.r [data-chunk]').length === 2 && !!document.querySelector('.preview .diff-view select[title="Viewer"]') && !!document.querySelector('.preview button[title="Diff Settings"]')`, 'the full diff viewer below the table', 15000);
+		await w.waitFor(`!!document.querySelector('.preview .pane.r .ch.current[data-chunk="0"]')`, 'the first change of the file is the current one');
+		await new Promise((r) => setTimeout(r, 300));
 		await w.key('F7');
 		await w.waitFor(`!!document.querySelector('.preview .pane.r .ch.current[data-chunk="1"]') && ${row('one.txt')}.classList.contains('selected')`, 'F7 goes to the next change of the file first');
 		await w.key('F7');
