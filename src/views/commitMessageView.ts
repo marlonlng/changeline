@@ -245,6 +245,7 @@ export class CommitMessageView implements vscode.WebviewViewProvider, vscode.Dis
 		return {
 			message: includeMessage ? this.controller.message : undefined,
 			amend: this.controller.amend,
+			amendTarget: this.controller.amendTarget?.subject,
 			rebaseTarget: this.controller.pendingRebase?.hash.slice(0, 8),
 			options: this.controller.options,
 			summary: summary.text,

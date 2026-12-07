@@ -21,6 +21,27 @@ body {
 	flex: 1;
 }
 
+.amend-target {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	min-width: 0;
+	max-width: 60%;
+	margin-left: 2px;
+}
+
+.amend-target-label {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.options-gear {
+	margin-left: auto;
+	display: inline-flex;
+	align-items: center;
+}
+
 .message {
 	flex: 1;
 	min-height: 60px;

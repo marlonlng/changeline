@@ -50,6 +50,7 @@ export class CommitController implements vscode.Disposable {
 	private _amend = false;
 	private amendedFrom?: string;
 	private rebaseTarget?: { repo: Repository; hash: string };
+	private _amendTarget?: { repo: Repository; hash: string; subject: string };
 	private readonly onDidChangeEmitter = new vscode.EventEmitter<{ message?: boolean }>();
 	readonly onDidChange = this.onDidChangeEmitter.event;
 	private readonly onDidCommitEmitter = new vscode.EventEmitter<void>();
@@ -118,8 +119,29 @@ export class CommitController implements vscode.Disposable {
 		this.onDidChangeEmitter.fire({});
 	}
 
+	/** The earlier commit chosen in the "last commit" chooser next to Amend; undefined for the last commit. */
+	get amendTarget(): { repo: Repository; hash: string; subject: string } | undefined {
+		return this._amend ? this._amendTarget : undefined;
+	}
+
+	/** Chooses the commit that Amend changes, like the chooser next to JetBrains' Amend checkbox; its message is loaded for editing. */
+	async setAmendTarget(repo: Repository, hash: string): Promise<void> {
+		const target = await repo.getCommit(hash);
+		const editable = !this._message.trim() || this._message === this.amendedFrom;
+		this._amendTarget = target.hash === repo.state.head ? undefined : { repo, hash: target.hash, subject: target.subject };
+		this._amend = true;
+		if (editable) {
+			this.amendedFrom = target.body;
+			this.setMessage(target.body);
+		}
+		this.onDidChangeEmitter.fire({});
+	}
+
 	async setAmend(amend: boolean): Promise<void> {
 		this._amend = amend;
+		if (!amend) {
+			this._amendTarget = undefined;
+		}
 		if (amend && !this._message.trim()) {
 			const repo = this.targetRepositories()[0] ?? services().repos.current();
 			if (repo && repo.state.head) {
@@ -236,6 +258,10 @@ export class CommitController implements vscode.Disposable {
 		if (this.busy) {
 			return false;
 		}
+		const target = req.amend ? this.amendTarget : undefined;
+		if (target) {
+			return this.amendSpecific(target.repo, target.hash, req.message);
+		}
 		const message = req.message.trim() ? req.message.replace(/\s+$/, '') + '\n' : '';
 		const rebase = req.rebase && this.rebaseTarget && /^(fixup|squash|amend)! /.test(message) ? this.rebaseTarget : undefined;
 		if (!message.trim()) {
@@ -350,6 +376,7 @@ export class CommitController implements vscode.Disposable {
 			await this.remember(message.trim());
 			this.amendedFrom = undefined;
 			this._amend = false;
+			this._amendTarget = undefined;
 			const cl = services().changelists;
 			const active = cl.active;
 			if (config('commit.clearInitialMessage', false)) {
@@ -872,15 +899,19 @@ export class CommitController implements vscode.Disposable {
 	 * Amends an earlier commit of the current branch with the included changes: commits them as "fixup!" and folds
 	 * them into the chosen commit with a non-interactive autosquash rebase (other local changes are stashed meanwhile).
 	 */
-	async amendSpecific(repo: Repository, hash: string): Promise<boolean> {
+	async amendSpecific(repo: Repository, hash: string, message?: string): Promise<boolean> {
 		const target = await repo.getCommit(hash);
 		if (target.hash === repo.state.head) {
 			this.setAmend(true);
 			return true;
 		}
-		if (!(await this.commit({ message: `fixup! ${target.subject}`, amend: false, push: false, options: this.options }))) {
+		const edited = message?.trim() && message.trim() !== target.body.trim() && services().git.versionAtLeast(2, 32);
+		if (!(await this.commit({ message: edited ? `amend! ${target.subject}\n\n${message!.trim()}` : `fixup! ${target.subject}`, amend: false, push: false, options: this.options }))) {
 			return false;
 		}
+		this._amendTarget = undefined;
+		this.amendedFrom = undefined;
+		this.setMessage('');
 		if (!(await this.autosquash(repo, target))) {
 			return false;
 		}

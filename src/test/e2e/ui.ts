@@ -796,6 +796,15 @@ test('commit message view: inspections, options, commit button, amend, message h
 		await cfg.update('commit.bodyLineLengthLimit', undefined, vscode.ConfigurationTarget.Global);
 	}
 
+	assert.ok(await v.eval(`!!document.querySelector('.footer .options-gear button[title^="Commit Options"]') && !document.querySelector('.top-row button[title^="Commit Options"]')`), 'the gear of the commit options is at the bottom right, next to the commit buttons');
+	assert.equal(await v.text('.top-row .amend-target-label'), 'last commit', 'Amend with the link to choose the commit');
+	const messageBefore = api._test.commit.message;
+	const earlier = await repo().getCommit('HEAD~1');
+	await api._test.commit.setAmendTarget(repo(), earlier.hash);
+	await v.waitFor(`document.querySelector('.top-row .amend-target-label')?.textContent === ${JSON.stringify(earlier.subject)} && document.querySelector('.top-row input[type=checkbox]').checked`, 'the chosen commit in the link, Amend checked');
+	await api._test.commit.setAmend(false);
+	api._test.commit.setMessage(messageBefore);
+	await v.waitFor(`document.querySelector('.top-row .amend-target-label')?.textContent === 'last commit'`, 'back to the last commit');
 	await v.click('button[title^="Commit Options"]');
 	await v.waitFor(`!!document.querySelector('.options')`, 'commit options');
 	assert.deepEqual(await v.eval(`[...document.querySelectorAll('.options .options-title')].map((e) => e.textContent)`), ['Git', 'Commit Checks', 'Advanced Commit Checks', 'After Commit'], 'the sections of the commit options as in JetBrains');

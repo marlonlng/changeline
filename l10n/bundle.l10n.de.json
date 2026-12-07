@@ -1817,5 +1817,6 @@
 	"Applies all quick fixes of the changed files (Fix All)": "Wendet alle Quick-Fixes der geänderten Dateien an (Fix All)",
 	"Analyze code": "Code analysieren",
 	"Reports the problems of the changed files": "Meldet die Probleme der geänderten Dateien",
-	"Failed checks will not prevent a commit": "Fehlgeschlagene Prüfungen verhindern keinen Commit"
+	"Failed checks will not prevent a commit": "Fehlgeschlagene Prüfungen verhindern keinen Commit",
+	"last commit": "letzter Commit"
 }

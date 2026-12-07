@@ -1272,6 +1272,49 @@ test('amend a specific earlier commit with the included changes (fixup and autos
 	}
 });
 
+test('Amend with an earlier commit chosen next to the checkbox: Amend Commit folds the changes in, an edited message replaces the old one', async () => {
+	const s = api._test.services();
+	const repo = mainRepo();
+	const commit = api._test.commit;
+	const target = await commitFile('amend-t.txt', 't\n', 'amend target two');
+	await commitFile('amend-u.txt', 'u\n', 'amend later two');
+	try {
+		fs.writeFileSync(repo.absolutePath('amend-t.txt'), 't amended\n');
+		await repo.refresh();
+		await waitFor(() => api._test.changesView.allFiles().some((f) => f.change.path === 'amend-t.txt'), 'change listed');
+		s.changelists.includeOnly([repo.absolutePath('amend-t.txt')]);
+		commit.setMessage('');
+		await commit.setAmendTarget(repo, target);
+		assert.equal(commit.amend, true, 'choosing a commit checks Amend');
+		assert.equal(commit.amendTarget?.subject, 'amend target two');
+		assert.equal(commit.message.trim(), 'amend target two', 'its message is loaded');
+		assert.equal(await commit.commit({ message: commit.message, amend: true, push: false, options: commit.options }), true);
+		assert.equal((await repo.getCommit('HEAD')).subject, 'amend later two', 'the later commit stays on top');
+		assert.equal((await repo.getCommit('HEAD~1')).subject, 'amend target two');
+		assert.equal((await repo.getContent('HEAD~1', 'amend-t.txt')).toString(), 't amended\n', 'the change went into the chosen commit');
+		assert.equal(commit.amend, false);
+		assert.equal(commit.amendTarget, undefined, 'back to the last commit');
+
+		fs.writeFileSync(repo.absolutePath('amend-t.txt'), 't amended twice\n');
+		await repo.refresh();
+		await waitFor(() => api._test.changesView.allFiles().some((f) => f.change.path === 'amend-t.txt'), 'second change listed');
+		s.changelists.includeOnly([repo.absolutePath('amend-t.txt')]);
+		await commit.setAmendTarget(repo, (await repo.revParse('HEAD~1'))!);
+		assert.equal(await commit.commit({ message: 'amend target renamed', amend: true, push: false, options: commit.options }), true);
+		assert.equal((await repo.getCommit('HEAD~1')).subject, 'amend target renamed', 'the edited message replaced the old one');
+		assert.equal((await repo.getContent('HEAD~1', 'amend-t.txt')).toString(), 't amended twice\n');
+		assert.equal((await repo.getCommit('HEAD')).subject, 'amend later two');
+
+		await commit.setAmendTarget(repo, (await repo.revParse('HEAD'))!);
+		assert.equal(commit.amendTarget, undefined, 'the last commit is the plain Amend');
+		await commit.setAmend(false);
+	} finally {
+		await commit.setAmend(false);
+		commit.setMessage('');
+		await repo.refresh();
+	}
+});
+
 test('drag and drop between Local Changes and the shelf shelves and unshelves into a changelist', async () => {
 	const s = api._test.services();
 	const repo = mainRepo();

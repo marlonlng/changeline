@@ -407,12 +407,14 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 			void vscode.window.showInformationMessage(vscode.l10n.t('There are no local commits to amend.'));
 			return;
 		}
+		const current = commit.amendTarget?.hash ?? (commit.amend ? commits[0].hash : undefined);
+		const mark = (hash: string, label: string) => (hash === current ? `$(check) ${label}` : label);
 		const pick = await vscode.window.showQuickPick(
-			commits.map((c) => ({ label: c.subject, description: shortHash(c.hash), detail: `${c.author} · ${formatDate(c.authorDate)}`, hash: c.hash })),
+			commits.map((c, i) => ({ label: mark(c.hash, i === 0 ? vscode.l10n.t('last commit') : c.subject), description: i === 0 ? c.subject : shortHash(c.hash), detail: `${c.author} · ${formatDate(c.authorDate)}`, hash: c.hash })),
 			{ title: vscode.l10n.t('Amend Specific Commit'), placeHolder: vscode.l10n.t('The included changes are added to the chosen commit') },
 		);
 		if (pick) {
-			await commit.amendSpecific(repo, pick.hash);
+			await commit.setAmendTarget(repo, pick.hash);
 		}
 	});
 	ctx.register('changeline.commitAndPush', async () => {

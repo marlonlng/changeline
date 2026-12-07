@@ -30,6 +30,7 @@ interface Options {
 interface ViewState {
 	message?: string;
 	amend: boolean;
+	amendTarget?: string;
 	rebaseTarget?: string;
 	options: Options;
 	summary: string;
@@ -257,12 +258,14 @@ function App() {
 			)}
 			<div class="top-row">
 				<Checkbox checked={st.amend} onChange={(v) => send('setAmend', { amend: v })} label={t('Amend')} title={t('Amend the last commit (replace it)')} />
-				<IconButton icon="chevron-down" title={t('Amend Specific Commit...')} disabled={st.busy || st.count === 0} onClick={() => send('amendSpecific')} />
+				<button class="jg-link amend-target" title={t('Amend Specific Commit...')} disabled={st.busy} onClick={() => send('amendSpecific')}>
+					<span class="amend-target-label">{st.amend && st.amendTarget ? st.amendTarget : t('last commit')}</span>
+					<span class="codicon codicon-chevron-down" />
+				</button>
 				<span class="spacer" />
 				{st.canGenerate && <IconButton icon={st.generating ? 'loading' : 'sparkle'} title={t('Generate Commit Message')} disabled={st.generating} onClick={() => send('generate')} />}
 				<IconButton icon="history" title={t('Show Commit Message History (⌘M)')} onClick={() => send('history')} />
 				<IconButton icon="discard" title={t('Rollback...')} onClick={() => send('rollback')} />
-				<IconButton icon="gear" title={t('Commit Options (Ctrl+O)')} active={showOptions} onClick={() => setShowOptions(!showOptions)} />
 			</div>
 			<textarea
 				ref={textarea}
@@ -414,6 +417,9 @@ function App() {
 							{t('Commit and Rebase')}
 						</button>
 					)}
+					<span class="options-gear">
+						<IconButton icon="gear" title={t('Commit Options (Ctrl+O)')} active={showOptions} onClick={() => setShowOptions(!showOptions)} />
+					</span>
 				</div>
 				{DIALOG && (
 					<div class="buttons">
