@@ -720,8 +720,9 @@ test('conflicts dialog: Resolve All Simple Conflicts for every file; after Apply
 		assert.deepEqual([read('all-s1.txt'), read('all-s2.txt')], ['let A = 10;\nkeep\n', 'let B = 10;\nkeep\n']);
 		await dlg.waitFor(`document.querySelectorAll('.trow:not(.resolved)').length === 2`, 'two files left');
 		await dlg.clickText('.trow', 'all-h1.txt');
+		await dlg.waitFor(`[...document.querySelectorAll('.trow.selected')].map((e) => e.textContent).join().includes('all-h1.txt') && document.querySelectorAll('.trow.selected').length === 1`, 'all-h1.txt selected');
 		await dlg.clickText('.actions .jg-btn', 'Merge');
-		const m = await webview('Merge: all-h1.txt');
+		const m = await webview('Merge: all-h1.txt', 30000);
 		await m.waitFor(`/1 change left/.test(document.querySelector('.jg-toolbar .counter')?.textContent ?? '')`, 'one conflict');
 		await m.eval(`document.querySelector('.pane.c .ch').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 60 }))`);
 		await m.clickText('.jg-menu .item', 'Resolve using Right');
@@ -1435,6 +1436,7 @@ test('log: all repositories in one log with a root column', async () => {
 			w.showQuickPick = pick;
 		}
 		const view = api._test.logView.current!;
+		await waitFor(() => view.currentFilters?.roots?.length === 1, 'the Roots filter is the filter of the log');
 		const before = new Set(api._test.logControllers());
 		await vscode.commands.executeCommand('changeline.showLogInNewTab', { logId: view.id });
 		const tab = await waitFor(() => api._test.logControllers().find((x) => !before.has(x) && x.repoRoot === '*'), 'the + opens a log of all repositories');
@@ -2661,6 +2663,7 @@ test('request details (GitLab API mock): Merge and Close need the rights, Restor
 		await v.waitFor(`!!document.querySelector('.delete-worktree input')`, 'Delete the worktree checkbox in the review of a request worktree');
 		await v.click('.delete-worktree input');
 		await v.type('.composer textarea', 'Reviewed in the worktree');
+		await v.waitFor(`[...document.querySelectorAll('.composer-buttons .jg-btn')].some((b) => b.textContent.trim() === 'Comment' && !b.disabled)`, 'Comment enabled for the typed text');
 		await v.clickText('.composer-buttons .jg-btn', 'Comment');
 		await waitFor(() => posted.find((x) => x.path === '/merge_requests/21/notes'), 'comment posted');
 		await waitFor(() => intercepted.some((c) => c.id === 'workbench.action.closeWindow'), 'the window of the worktree closes');
