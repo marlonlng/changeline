@@ -971,7 +971,7 @@ export async function createPullRequest(repo: Repository): Promise<void> {
 	}
 	if (h.target.kind === 'github' && pushTo !== baseTarget.remote) {
 		const url = remotes.find((r) => r.name === pushTo)?.fetchUrl ?? '';
-		const owner = /[:/]([^/:]+)\/[^/]+?(?:\.git)?\/?$/.exec(url)?.[1];
+		const owner = /[:/\\]([^/:\\]+)[/\\][^/\\]+?(?:\.git)?[/\\]?$/.exec(url)?.[1];
 		if (owner && owner.toLowerCase() !== baseTarget.path.split('/')[0].toLowerCase()) {
 			head = `${owner}:${chosen}`;
 		}
