@@ -367,6 +367,8 @@ The second pass also found behavior that the feature list did not show; it was f
 | The Windows launchers (.cmd wrapper and PowerShell script) were only checked as generated text | unit 'Windows launchers run: …' runs them on Windows (CI job windows-latest) and wherever PowerShell is installed; it is skipped on a Mac without PowerShell |
 | A chunk moved to another changelist went back to the active changelist when the file watcher brought an older chunk layout afterwards (seen on Windows, where watcher events come late); an explicit move now wins | suite 'partial changelists: a chunk moved to another changelist stays there when a late refresh brings an older chunk layout' |
 | The PowerShell launcher passed the link to code.cmd without quotes, so cmd.exe cut it at the first & and only the done file reached VS Code; it now calls cmd.exe with the link in quotes | unit 'Windows launchers run: …' (CI job windows-latest) |
+| Two diff settings changed in quick succession could lose the newer one: VS Code sends every stored value back to the extension host and replaces its copy, so the echo of the earlier write undid the newer value (seen on the macOS runner, where all later diffs then ignored formatting); the newest value is now kept and written again until the store returns it | suite 'global state: a newer value of the diff settings survives the echo of an earlier write'; ui 'diff viewer: Show Diff in the change popup …' |
+| Review Mode could throw when the request ended while the markers of an editor were computed | Review Mode tests in suite |
 
 ## Evidence for the features implemented after the audit
 
