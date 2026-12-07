@@ -5305,7 +5305,7 @@ test('command line: folders, three files, blank diff, merge without base, exit c
 			assert.ok(script.includes(`'${vscode.env.uriScheme}://marlonlange.changeline/merge?'`), 'the link of this VS Code');
 			const cli = /^'([^']+)' --open-url/m.exec(script)?.[1];
 			assert.ok(cli && fs.existsSync(cli), `the VS Code command line exists: ${cli}`);
-			assert.ok(fs.statSync(path.join(bin, 'changeline-diff')).mode & 0o100, 'executable');
+			assert.ok(process.platform === 'win32' || fs.statSync(path.join(bin, 'changeline-diff')).mode & 0o100, 'executable (Windows has no execute bit)');
 			await vscode.commands.executeCommand('changeline.useAsGitTool');
 			assert.equal((await git.exec(ws, ['config', '--global', 'merge.tool'])).stdout.trim(), 'changeline');
 			assert.equal((await git.exec(ws, ['config', '--global', 'mergetool.changeline.trustExitCode'])).stdout.trim(), 'true');

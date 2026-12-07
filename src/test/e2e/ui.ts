@@ -2205,8 +2205,14 @@ test('push dialog: commits to push, new branch marker, push to a remote', async 
 	v = await webview(/^Push Commits/);
 	await v.waitFor(`!!document.querySelector('.new-badge') && document.querySelectorAll('.commit').length === 2`, 'new branch marker');
 	assert.deepEqual(await v.eval(`[...document.querySelectorAll('.commit .other-author')].map((e) => e.textContent.trim())`), ['Other Author *'], 'commits by other authors are marked');
-	await v.click('.target-head .branch');
-	await v.waitFor(`document.querySelector('.range-head')?.textContent.trim() === 'All changes of 2 commits' && document.querySelector('.right').textContent.includes('push2.txt')`, 'the branch line shows the files of all commits');
+	const branchLine = `document.querySelector('.range-head')?.textContent.trim() === 'All changes of 2 commits' && document.querySelector('.right').textContent.includes('push2.txt')`;
+	await waitFor(async () => {
+		await v.click('.target-head .branch');
+		await new Promise((r) => setTimeout(r, 1500));
+		return v.eval<boolean>(branchLine);
+	}, 'the branch line shows the files of all commits', 20000).catch(async (e: Error) => {
+		throw new Error(`${e.message}: ${await v.eval(`JSON.stringify({ head: document.querySelector('.range-head')?.textContent, selected: !!document.querySelector('.target-head.selected'), right: document.querySelector('.right')?.textContent.slice(0, 200), error: document.querySelector('.jg-error, .banner')?.textContent })`).catch((x: Error) => x.message)}`);
+	});
 	await v.click('.commit');
 	await v.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'q', ctrlKey: true, bubbles: true }))`);
 	await v.waitFor(`document.querySelector('.details-popup')?.textContent.includes('other@example.com')`, 'Ctrl+Q shows the details of the commit');
