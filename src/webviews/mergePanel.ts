@@ -20,7 +20,7 @@ export interface MergeRequest {
 	leftTitle: string;
 	rightTitle: string;
 	/** Read-only three-side diff (JetBrains' three-side viewer): the middle shows `base` with the changes of both sides. */
-	readonly?: { middleTitle: string };
+	readonly?: { middleTitle: string; editable?: boolean };
 	/** Title of the editor tab instead of Merge: <file>. */
 	tabTitle?: string;
 	/** Title of the middle pane when it is not the merge result (e.g. Staged). */
@@ -100,6 +100,11 @@ export class MergePanel extends WebviewPanelBase {
 				applyLabel: this.req.applyLabel,
 				annotate: !!this.req.annotate,
 			}),
+			editSide: (p: { side: 'left' | 'base' | 'right'; text: string }) => {
+				if (this.req.readonly?.editable) {
+					this.req[p.side] = p.text;
+				}
+			},
 			blame: async () => {
 				const a = this.req.annotate;
 				const side = async (revision?: string) => {
@@ -258,6 +263,6 @@ export async function openGitConflictMerge(repo: Repository, conflict: ConflictI
 }
 
 /** JetBrains' three-side viewer: left and right compared with the version in the middle, read-only. */
-export function showThreeSide(title: string, file: string, left: { text: string; title: string }, middle: { text: string; title: string }, right: { text: string; title: string }): Promise<boolean> {
-	return MergePanel.show({ title, path: file, base: middle.text, left: left.text, right: right.text, leftTitle: left.title, rightTitle: right.title, readonly: { middleTitle: middle.title }, apply: async () => undefined });
+export function showThreeSide(title: string, file: string, left: { text: string; title: string }, middle: { text: string; title: string }, right: { text: string; title: string }, editable = false): Promise<boolean> {
+	return MergePanel.show({ title, path: file, base: middle.text, left: left.text, right: right.text, leftTitle: left.title, rightTitle: right.title, readonly: { middleTitle: middle.title, editable }, apply: async () => undefined });
 }

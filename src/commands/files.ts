@@ -252,7 +252,7 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 		} else if (pick.source === 'clipboard') {
 			third = { text: await vscode.env.clipboard.readText(), title: vscode.l10n.t('Clipboard') };
 		}
-		void showThreeSide(vscode.l10n.t('Blank Diff'),path.join(os.tmpdir(), 'blank-diff.txt'), { text: left.getText(), title: vscode.l10n.t('Left') }, { text: right.getText(), title: vscode.l10n.t('Right') }, third);
+		void showThreeSide(vscode.l10n.t('Blank Diff'), path.join(os.tmpdir(), 'blank-diff.txt'), { text: left.getText(), title: vscode.l10n.t('Left') }, { text: right.getText(), title: vscode.l10n.t('Right') }, third, true);
 	});
 	ctx.register('changeline.compareWithRevision', async (arg?: unknown) => {
 		const f = repoFile(arg);

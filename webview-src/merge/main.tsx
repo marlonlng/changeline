@@ -20,7 +20,7 @@ interface MergeSettings {
 }
 
 interface MergeData {
-	readonly?: { middleTitle: string };
+	readonly?: { middleTitle: string; editable?: boolean };
 	canAi?: boolean;
 	externalMerge?: boolean;
 	externalNames?: string[];
@@ -107,6 +107,8 @@ function sideMarks(base: string[], side: string[]): TextRange[][] {
 
 function App() {
 	const [data, setData] = useState<MergeData | null>(null);
+	const [sideEdit, setSideEdit] = useState<'left' | 'base' | 'right' | null>(null);
+	const sideTimer = useRef<number | undefined>(undefined);
 	const [states, setStates] = useState<Map<number, BlockState>>(new Map());
 	const [expanded, setExpanded] = useState<Set<number>>(new Set());
 	const [editing, setEditing] = useState<Set<number>>(new Set());
@@ -154,6 +156,39 @@ function App() {
 			setData(d);
 		});
 	}, []);
+
+	/** Three-side viewer of the blank diff: a click into a side edits its whole text, the comparison follows while typing. */
+	const startSideEdit = (side: 'left' | 'base' | 'right') => {
+		if (data?.readonly?.editable && sideEdit !== side && !window.getSelection()?.toString()) {
+			setSideEdit(side);
+		}
+	};
+	const sideEditor = (side: 'left' | 'base' | 'right') => (
+		<textarea
+			class="side-editor jg-code"
+			spellcheck={false}
+			wrap={settings?.softWrap ? 'soft' : 'off'}
+			value={data?.[side] ?? ''}
+			ref={(el) => {
+				if (el && document.activeElement !== el) {
+					el.focus();
+				}
+			}}
+			onInput={(e) => {
+				const text = (e.target as HTMLTextAreaElement).value;
+				setData((d) => (d ? { ...d, [side]: text } : d));
+				window.clearTimeout(sideTimer.current);
+				sideTimer.current = window.setTimeout(() => void call('editSide', { side, text }), 200);
+			}}
+			onKeyDown={(e) => {
+				if (e.key === 'Escape') {
+					e.preventDefault();
+					setSideEdit(null);
+				}
+			}}
+			onBlur={() => setSideEdit(null)}
+		/>
+	);
 
 	const updateSettings = (patch: Partial<MergeSettings>) => {
 		setSettings((prev) => ({ ...prev!, ...patch }));
@@ -761,8 +796,8 @@ function App() {
 					}
 				}}
 			>
-				<div ref={leftRef} class="pane l" tabIndex={0}>
-					<div class="content">{leftRows}</div>
+				<div ref={leftRef} class="pane l" tabIndex={0} onClick={() => startSideEdit('left')}>
+					{sideEdit === 'left' ? sideEditor('left') : <div class="content">{leftRows}</div>}
 				</div>
 				<div class="divider">
 					<svg ref={leftBands} class="bands" />
@@ -770,8 +805,8 @@ function App() {
 						{leftActs}
 					</div>
 				</div>
-				<div ref={resultRef} class="pane c" tabIndex={0}>
-					<div class="content">{resultRows}</div>
+				<div ref={resultRef} class="pane c" tabIndex={0} onClick={() => startSideEdit('base')}>
+					{sideEdit === 'base' ? sideEditor('base') : <div class="content">{resultRows}</div>}
 				</div>
 				<div class="divider">
 					<svg ref={rightBands} class="bands" />
@@ -779,8 +814,8 @@ function App() {
 						{rightActs}
 					</div>
 				</div>
-				<div ref={rightRef} class="pane r" tabIndex={0}>
-					<div class="content">{rightRows}</div>
+				<div ref={rightRef} class="pane r" tabIndex={0} onClick={() => startSideEdit('right')}>
+					{sideEdit === 'right' ? sideEditor('right') : <div class="content">{rightRows}</div>}
 				</div>
 			</div>
 			<div class="m-footer" hidden={!!data.readonly}>

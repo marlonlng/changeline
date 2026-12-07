@@ -1239,6 +1239,40 @@ test('real keys: F1 and Shift+Cmd/Ctrl+D in the diff viewer, Cmd/Ctrl+F and Ctrl
 	}
 });
 
+test('blank diff in the three-side viewer: every side can be typed into and the comparison follows', async () => {
+	const w = vscode.window as any;
+	const pick = w.showQuickPick;
+	try {
+		await vscode.commands.executeCommand('changeline.blankDiff');
+		const input = await waitFor(() => vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof vscode.TabInputTextDiff && (vscode.window.tabGroups.activeTabGroup.activeTab.input as vscode.TabInputTextDiff), 'blank diff');
+		for (const [uri, text] of [[input.original, 'alpha\nbeta\n'], [input.modified, 'alpha\nbeta\n']] as const) {
+			const edit = new vscode.WorkspaceEdit();
+			edit.insert(uri, new vscode.Position(0, 0), text);
+			await vscode.workspace.applyEdit(edit);
+		}
+		w.showQuickPick = async (items: any) => (await items).find((i: { source: string }) => i.source === 'empty');
+		await vscode.commands.executeCommand('changeline.blankDiff.threeSide');
+		const m = await webview('Blank Diff');
+		await m.waitFor(`/1 difference/.test(document.querySelector('.jg-toolbar .counter')?.textContent ?? '')`, 'the empty third text differs from the others', 10000, `document.querySelector('.jg-toolbar .counter')?.textContent`);
+		await m.click('.pane.r');
+		await m.waitFor(`!!document.querySelector('.pane.r textarea.side-editor')`, 'a click into the empty right side opens it for typing');
+		await m.eval(`(() => { const ta = document.querySelector('.pane.r textarea.side-editor'); ta.value = 'alpha\\nbeta\\n'; ta.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+		await m.waitFor(`/0 differences/.test(document.querySelector('.jg-toolbar .counter')?.textContent ?? '')`, 'the comparison follows the typed text', 10000, `document.querySelector('.jg-toolbar .counter')?.textContent`);
+		await m.eval(`document.querySelector('.pane.r textarea.side-editor').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+		await m.waitFor(`!document.querySelector('textarea.side-editor')`, 'Escape leaves the editing');
+		await m.click('.pane.l');
+		await m.eval(`(() => { const ta = document.querySelector('.pane.l textarea.side-editor'); ta.value = 'alpha\\nBETA\\n'; ta.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+		await m.waitFor(`/1 difference/.test(document.querySelector('.jg-toolbar .counter')?.textContent ?? '')`, 'the left side can be edited too', 10000, `document.querySelector('.jg-toolbar .counter')?.textContent`);
+		await waitFor(async () => ((await api._test.mergePanel()!.request('ready')) as { left: string }).left === 'alpha\nBETA\n', 'the edited text reaches the panel');
+	} finally {
+		w.showQuickPick = pick;
+		for (let i = 0; i < 4 && vscode.window.tabGroups.all.some((g) => g.tabs.length); i++) {
+			await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor').then(undefined, () => undefined);
+		}
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+	}
+});
+
 test('compare directories: states, filters and synchronize; three-side diff of a merge commit', async () => {
 	const os = await import('os');
 	const base = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-dirs-'));
