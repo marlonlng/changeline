@@ -1,4 +1,6 @@
+import * as fs from 'fs';
 import * as path from 'path';
+import * as vscode from 'vscode';
 
 export const EXTENSION_ID: string = (() => {
 	const pkg = require(path.resolve(__dirname, '../../../package.json')) as { publisher: string; name: string };
@@ -41,5 +43,30 @@ export async function runAll(): Promise<void> {
 	console.log(`\n${tests.filter((x) => !only || only.test(x.name)).length - failed} passed, ${failed} failed`);
 	if (failed) {
 		throw new Error(`${failed} e2e test(s) failed`);
+	}
+}
+
+/**
+ * Deletes a directory of a test. Windows refuses to delete a folder while a watcher holds it, so a failed attempt is
+ * retried after the repositories were scanned again (which lets go of repositories whose files are gone); what still
+ * cannot be deleted there stays in the temp folder instead of failing the test.
+ */
+export async function removeTree(dir: string): Promise<void> {
+	const deadline = Date.now() + 20000;
+	for (;;) {
+		try {
+			fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+			return;
+		} catch (e) {
+			if (process.platform !== 'win32') {
+				throw e;
+			}
+			if (Date.now() > deadline) {
+				console.log(`  (could not remove ${dir}: ${(e as Error).message})`);
+				return;
+			}
+			await vscode.commands.executeCommand('changeline.refresh');
+			await new Promise((r) => setTimeout(r, 500));
+		}
 	}
 }

@@ -48,6 +48,10 @@ async function runSuite(suite: string): Promise<void> {
 	if (suite === 'locale.js') {
 		stubLanguagePack(userData);
 	}
+	fs.mkdirSync(path.join(userData, 'User'), { recursive: true });
+	fs.writeFileSync(path.join(userData, 'User', 'settings.json'), JSON.stringify({ 'git.autoRepositoryDetection': false }));
+	const tmp = fs.realpathSync.native(os.tmpdir());
+	const tempEnv = process.platform === 'win32' ? { TEMP: tmp, TMP: tmp } : {};
 	const cdpPort = await freePort();
 	console.log(`\n${suite}`);
 	try {
@@ -55,7 +59,7 @@ async function runSuite(suite: string): Promise<void> {
 			extensionDevelopmentPath: root,
 			extensionTestsPath: path.join(__dirname, suite),
 			launchArgs: [workspace, `--user-data-dir=${userData}`, '--disable-extensions', '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', `--remote-debugging-port=${cdpPort}`, ...noThrottling, ...(suiteArgs[suite] ?? [])],
-			extensionTestsEnv: { CHANGELINE_E2E_WORKSPACE: workspace, CHANGELINE_CDP_PORT: String(cdpPort), ...(process.env['CHANGELINE_E2E_ONLY'] ? { CHANGELINE_E2E_ONLY: process.env['CHANGELINE_E2E_ONLY'] } : {}), ...gitEnv },
+			extensionTestsEnv: { CHANGELINE_E2E_WORKSPACE: workspace, CHANGELINE_CDP_PORT: String(cdpPort), ...(process.env['CHANGELINE_E2E_ONLY'] ? { CHANGELINE_E2E_ONLY: process.env['CHANGELINE_E2E_ONLY'] } : {}), ...gitEnv, ...tempEnv },
 		});
 	} finally {
 		fs.rmSync(workspace, { recursive: true, force: true });

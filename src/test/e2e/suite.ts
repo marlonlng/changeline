@@ -4,7 +4,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import type { ChangelineApi } from '../../extension';
 import type { DialogResult } from '../../shared/types';
-import { EXTENSION_ID, runAll, test, waitFor } from './harness';
+import { EXTENSION_ID, removeTree, runAll, test, waitFor } from './harness';
 
 const ws = process.env['CHANGELINE_E2E_WORKSPACE']!;
 let api: ChangelineApi;
@@ -15,7 +15,7 @@ test('activates and finds the repository', async () => {
 	assert.ok(api, 'API returned');
 	const repos = api.repositories();
 	assert.equal(repos.length, 1);
-	assert.equal(fs.realpathSync(repos[0].root), fs.realpathSync(ws));
+	assert.equal(fs.realpathSync.native(repos[0].root), fs.realpathSync.native(ws));
 	assert.equal(repos[0].branch, 'main');
 	const all = await vscode.commands.getCommands(true);
 	for (const id of ['changeline.branches', 'changeline.commit', 'changeline.push', 'changeline.updateProject', 'changeline.showLog', 'changeline.annotate', 'changeline.log.cherryPick', 'changeline.logBranch.checkout', 'changeline.shelf.unshelve', 'changeline.stash.pop']) {
@@ -422,7 +422,7 @@ test('log branches: In All Repositories with synchronous branch control, Open Wo
 	}
 	const all = [...services().repos.repositories];
 	const os = await import('os');
-	const wt = path.join(fs.realpathSync(os.tmpdir()), `changeline-wt-open-${Date.now()}`);
+	const wt = path.join(fs.realpathSync.native(os.tmpdir()), `changeline-wt-open-${Date.now()}`);
 	const cmds = vscode.commands as any;
 	const exec = cmds.executeCommand;
 	try {
@@ -454,7 +454,7 @@ test('log branches: In All Repositories with synchronous branch control, Open Wo
 		const opened: string[] = [];
 		cmds.executeCommand = async (id: string, ...rest: unknown[]) => (id === 'vscode.openFolder' ? void opened.push((rest[0] as vscode.Uri).fsPath) : exec.call(cmds, id, ...rest));
 		await vscode.commands.executeCommand('changeline.logBranch.openWorktree', { logId: c.id, ref: 'wt-open', refType: 'head' });
-		assert.deepEqual(opened.map((p) => fs.realpathSync(p)), [fs.realpathSync(wt)], 'the worktree of the branch opened');
+		assert.deepEqual(opened.map((p) => fs.realpathSync.native(p)), [fs.realpathSync.native(wt)], 'the worktree of the branch opened');
 	} finally {
 		cmds.executeCommand = exec;
 		c.repoRoot = savedRoot;
@@ -464,7 +464,7 @@ test('log branches: In All Repositories with synchronous branch control, Open Wo
 			await r.refresh();
 		}
 		if (fixture) {
-			fs.rmSync(sub, { recursive: true, force: true });
+			await removeTree(sub);
 			await vscode.commands.executeCommand('changeline.refresh');
 		}
 	}
@@ -580,7 +580,7 @@ test('synchronous branch control: rollback where it succeeded when New Branch, R
 		await git(sub, 'add', 'r.txt');
 		await git(sub, '-c', 'user.name=E2E', '-c', 'user.email=e@example.com', 'commit', '-q', '-m', 'rbsub base');
 		await s.repos.scan();
-		const other = await waitFor(() => s.repos.repositories.find((r) => fs.realpathSync(r.root) === fs.realpathSync(sub)), 'second repository');
+		const other = await waitFor(() => s.repos.repositories.find((r) => fs.realpathSync.native(r.root) === fs.realpathSync.native(sub)), 'second repository');
 		const repos = [main, other];
 		for (const [r, dir] of [[main, ws], [other, sub]] as const) {
 			await git(dir, 'branch', 'rb-common');
@@ -645,9 +645,9 @@ test('synchronous branch control: rollback where it succeeded when New Branch, R
 		await main.run(['checkout', '-q', original]).catch(() => undefined);
 		await main.run(['branch', '-D', 'rb-common', 'rb-renamed', 'rb-new']).catch(() => undefined);
 		await main.removeRemote('rbr').catch(() => undefined);
-		fs.rmSync(sub, { recursive: true, force: true });
+		await removeTree(sub);
 		await s.repos.scan();
-		fs.rmSync(bares, { recursive: true, force: true });
+		await removeTree(bares);
 	}
 });
 
@@ -655,7 +655,7 @@ test('merge requests: list, fetch the head and add a review line comment (GitLab
 	const http = await import('http');
 	const cp = await import('child_process');
 	const services = api._test.services;
-	const repo = services().repos.repositories.find((r) => fs.realpathSync(r.root) === fs.realpathSync(ws))!;
+	const repo = services().repos.repositories.find((r) => fs.realpathSync.native(r.root) === fs.realpathSync.native(ws))!;
 	const srv = fs.mkdtempSync(path.join(require('os').tmpdir(), 'changeline-git-server-'));
 	const bare = path.join(srv, 'group', 'project.git');
 	fs.mkdirSync(path.dirname(bare), { recursive: true });
@@ -789,7 +789,7 @@ test('merge requests: list, fetch the head and add a review line comment (GitLab
 		await repo.removeRemote('origin').catch(() => undefined);
 		await vscode.workspace.getConfiguration('changeline').update('gitlab.hosts', undefined, vscode.ConfigurationTarget.Global);
 		try {
-			fs.rmSync(srv, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+			await removeTree(srv);
 		} catch {
 			console.log(`  (could not remove ${srv}; it is in the system temp folder)`);
 		}
@@ -834,7 +834,7 @@ test('branch action Checkout and Update checks out a tracked branch and pulls it
 		await repo.removeRemote('updremote').catch(() => undefined);
 		await repo.refresh();
 		try {
-			fs.rmSync(bare, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+			await removeTree(bare);
 		} catch {
 			console.log(`  (could not remove ${bare})`);
 		}
@@ -911,7 +911,7 @@ test('branches and remotes: rename with unset upstream, tag at a commit, update 
 		fs.rmSync(path.join(ws, '.worktreeinclude'), { force: true });
 		fs.rmSync(path.join(ws, '.env.local'), { force: true });
 		await repo.refresh();
-		fs.rmSync(bare, { recursive: true, force: true });
+		await removeTree(bare);
 	}
 });
 
@@ -1596,7 +1596,7 @@ function stubInputBox(script: (box: FakeInputBox) => void | Promise<void>): () =
 }
 
 function mainRepo() {
-	return api._test.services().repos.repositories.find((r) => fs.realpathSync(r.root) === fs.realpathSync(ws))!;
+	return api._test.services().repos.repositories.find((r) => fs.realpathSync.native(r.root) === fs.realpathSync.native(ws))!;
 }
 
 async function commitFile(rel: string, content: string, message: string): Promise<string> {
@@ -1609,6 +1609,15 @@ async function commitFile(rel: string, content: string, message: string): Promis
 }
 
 const read = (rel: string) => fs.readFileSync(path.join(ws, rel), 'utf8');
+
+/** A path as the file system spells it (on Windows: long names and the drive letter in upper case), for comparisons. */
+const canon = (p: string) => {
+	try {
+		return fs.realpathSync.native(p);
+	} catch {
+		return path.resolve(p);
+	}
+};
 const hasTab = (label: string | RegExp) => vscode.window.tabGroups.all.some((g) => g.tabs.some((t) => (typeof label === 'string' ? t.label === label : label.test(t.label))));
 const setting = (key: string, value: unknown, target = vscode.ConfigurationTarget.Global) => vscode.workspace.getConfiguration('changeline').update(key, value, target);
 
@@ -1618,7 +1627,10 @@ async function changeOnly(rel: string, content: string): Promise<string> {
 	const abs = repo.absolutePath(rel);
 	fs.writeFileSync(abs, content);
 	await repo.refresh();
-	await waitFor(() => api._test.changesView.allFiles().some((f) => f.abs === abs && f.group === 'changelist'), `${rel} in Local Changes`);
+	await waitFor(() => {
+		const status = repo.state.changes.find((c) => c.path === rel)?.status;
+		return !!status && api._test.changesView.allFiles().some((f) => f.abs === abs && f.group === 'changelist' && f.change.status === status);
+	}, `${rel} in Local Changes with its current status`);
 	api._test.services().changelists.includeOnly([abs]);
 	return abs;
 }
@@ -1733,7 +1745,7 @@ test('before-commit checks: analyze code, check TODO, run tests, reformat, optim
 	} finally {
 		restore();
 		await setting('commit.testTask', undefined, vscode.ConfigurationTarget.Workspace);
-		fs.rmSync(path.join(ws, '.vscode'), { recursive: true, force: true });
+		await removeTree(path.join(ws, '.vscode'));
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 	}
 });
@@ -2320,7 +2332,7 @@ test('apply patch: strip leading directories, base directory, Show Diff preview 
 	} finally {
 		api._test.setDialogResponder(undefined);
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-		fs.rmSync(path.join(ws, 'sub'), { recursive: true, force: true });
+		await removeTree(path.join(ws, 'sub'));
 		await repo.refresh();
 	}
 });
@@ -2371,7 +2383,7 @@ test('log: branches at a commit and Add Commits to Remote Branch', async () => {
 		await repo.run(['branch', '-D', 'at-commit']).catch(() => undefined);
 		await repo.removeRemote('addremote').catch(() => undefined);
 		await repo.refresh();
-		fs.rmSync(bare, { recursive: true, force: true });
+		await removeTree(bare);
 	}
 });
 
@@ -2386,7 +2398,7 @@ test('compare with clipboard outside a repository uses the VS Code diff editor',
 		await waitFor(() => hasTab('Clipboard ↔ outside.txt'), 'clipboard diff tab');
 	} finally {
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-		fs.rmSync(dir, { recursive: true, force: true });
+		await removeTree(dir);
 	}
 });
 
@@ -2603,7 +2615,7 @@ test('cherry-pick adds the source reference only for commits on protected branch
 		await repo.run(['branch', '-D', 'pick-src']).catch(() => undefined);
 		await repo.removeRemote('pickremote').catch(() => undefined);
 		await repo.refresh();
-		fs.rmSync(bare, { recursive: true, force: true });
+		await removeTree(bare);
 	}
 });
 
@@ -2876,7 +2888,7 @@ test('update: Update info opened right away, branch of another worktree fast-for
 		fs.rmSync(path.join(ws, '.worktreeinclude'), { force: true });
 		fs.rmSync(path.join(ws, '.env.wt'), { force: true });
 		await repo.refresh();
-		fs.rmSync(base, { recursive: true, force: true });
+		await removeTree(base);
 	}
 });
 
@@ -2909,7 +2921,7 @@ test('pull and update: Git root field of the Pull dialog, a branch fast-forwarde
 		await git(clone, ...id, 'commit', '-q', '-m', 'remote sub change');
 		await git(clone, 'push', '-q', 'origin', 'HEAD:main');
 		await s.repos.scan();
-		const subRepo = await waitFor(() => s.repos.repositories.find((r) => fs.realpathSync(r.root) === fs.realpathSync(sub)), 'second repository registered');
+		const subRepo = await waitFor(() => s.repos.repositories.find((r) => fs.realpathSync.native(r.root) === fs.realpathSync.native(sub)), 'second repository registered');
 		await subRepo.getRefs();
 		let shown: any;
 		api._test.setDialogResponder((spec) => {
@@ -2961,9 +2973,9 @@ test('pull and update: Git root field of the Pull dialog, a branch fast-forwarde
 		}
 		await repo.run(['branch', '-D', 'wt-ff']).catch(() => undefined);
 		await repo.removeRemote('wtff').catch(() => undefined);
-		fs.rmSync(sub, { recursive: true, force: true });
+		await removeTree(sub);
 		await s.repos.scan();
-		fs.rmSync(base, { recursive: true, force: true });
+		await removeTree(base);
 	}
 });
 
@@ -3019,7 +3031,7 @@ test('worktrees: directory in the label, last location remembered, current workt
 		await repo.run(['worktree', 'remove', '--force', dir]).catch(() => undefined);
 		await repo.run(['branch', '-D', 'wt-loc']).catch(() => undefined);
 		await repo.refresh();
-		fs.rmSync(parent, { recursive: true, force: true });
+		await removeTree(parent);
 	}
 });
 
@@ -3048,21 +3060,21 @@ test('submodules: registered below the scan depth, on a branch or detached', asy
 		await git.exec(host, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', bare, 'libs/deep/lib']);
 		await git.exec(host, [...id, 'commit', '-q', '-m', 'add submodule']);
 		await s.repos.scan();
-		const sub = await waitFor(() => s.repos.repositories.find((r) => fs.realpathSync(r.root) === fs.realpathSync(path.join(host, 'libs', 'deep', 'lib'))), 'submodule registered as a repository although it is deeper than the scan depth');
-		const hostRepo = s.repos.repositories.find((r) => fs.realpathSync(r.root) === fs.realpathSync(host))!;
+		const sub = await waitFor(() => s.repos.repositories.find((r) => fs.realpathSync.native(r.root) === fs.realpathSync.native(path.join(host, 'libs', 'deep', 'lib'))), 'submodule registered as a repository although it is deeper than the scan depth');
+		const hostRepo = s.repos.repositories.find((r) => fs.realpathSync.native(r.root) === fs.realpathSync.native(host))!;
 		assert.deepEqual(await hostRepo.submodules(), [{ path: 'libs/deep/lib', initialized: true, onBranch: true }]);
 		await git.exec(sub.root, ['checkout', '-q', '--detach']);
 		assert.deepEqual(await hostRepo.submodules(), [{ path: 'libs/deep/lib', initialized: true, onBranch: false }], 'a detached submodule is updated with git submodule update');
 	} finally {
-		fs.rmSync(host, { recursive: true, force: true });
+		await removeTree(host);
 		await s.repos.scan();
-		fs.rmSync(tmp, { recursive: true, force: true });
+		await removeTree(tmp);
 	}
 });
 
 test('directory mappings: unregistered root notification, Add, Remove, None and invalid roots; configurable VCS operations popup', async () => {
 	const s = api._test.services();
-	const real = (p: string) => fs.realpathSync(p);
+	const real = (p: string) => fs.realpathSync.native(p);
 	const registered = (dir: string) => s.repos.repositories.some((r) => real(r.root) === real(dir));
 	const roots = () => vscode.workspace.getConfiguration('changeline').get<string[]>('repositories.roots');
 	const hadSettings = fs.existsSync(path.join(ws, '.vscode', 'settings.json'));
@@ -3123,7 +3135,7 @@ test('directory mappings: unregistered root notification, Add, Remove, None and 
 		fs.mkdirSync(ignoreme, { recursive: true });
 		await s.git.exec(ignoreme, ['init', '-q']);
 		await s.repos.scan();
-		const key = fs.realpathSync(ignoreme).toLowerCase();
+		const key = fs.realpathSync.native(ignoreme).toLowerCase();
 		await waitFor(() => (s.context.workspaceState.get<string[]>('changeline.unregisteredRoots.ignored') ?? []).some((k) => k.toLowerCase() === key), 'Ignore remembers the root');
 		assert.ok(!registered(ignoreme), 'an ignored root is not registered');
 		const count = notices.length;
@@ -3144,9 +3156,9 @@ test('directory mappings: unregistered root notification, Add, Remove, None and 
 		if (!hadSettings) {
 			fs.rmSync(path.join(ws, '.vscode', 'settings.json'), { force: true });
 		}
-		fs.rmSync(path.join(ws, 'mapdeep'), { recursive: true, force: true });
+		await removeTree(path.join(ws, 'mapdeep'));
 		await s.context.workspaceState.update('changeline.unregisteredRoots.ignored', undefined);
-		fs.rmSync(near, { recursive: true, force: true });
+		await removeTree(near);
 		await s.repos.scan();
 	}
 });
@@ -3265,7 +3277,7 @@ test('accounts, gist of several files, GitLab snippet and Share Project with an 
 		await api._test.services().git.exec(host, ['init', '-q', '-b', 'main']);
 		fs.writeFileSync(path.join(host, 'readme.md'), '# share\n');
 		await s.repos.scan();
-		const shareRepo = await waitFor(() => s.repos.repositories.find((r) => fs.realpathSync(r.root) === fs.realpathSync(host)), 'new repository found');
+		const shareRepo = await waitFor(() => s.repos.repositories.find((r) => fs.realpathSync.native(r.root) === fs.realpathSync.native(host)), 'new repository found');
 		await vscode.window.showTextDocument(vscode.Uri.file(path.join(host, 'readme.md')));
 		api._test.setDialogResponder((spec): DialogResult | undefined =>
 			spec.title === 'Share Project on GitHub'
@@ -3289,10 +3301,10 @@ test('accounts, gist of several files, GitLab snippet and Share Project with an 
 		}
 		api._test.hosting.forgetHosting();
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-		fs.rmSync(path.join(ws, 'gistdir'), { recursive: true, force: true });
-		fs.rmSync(host, { recursive: true, force: true });
+		await removeTree(path.join(ws, 'gistdir'));
+		await removeTree(host);
 		await s.repos.scan();
-		fs.rmSync(bare, { recursive: true, force: true });
+		await removeTree(bare);
 	}
 });
 
@@ -3326,7 +3338,7 @@ test('Create Patch saves the patch file in the chosen encoding', async () => {
 		api._test.setDialogResponder(undefined);
 		await repo.restore(['enc.txt']);
 		await repo.refresh();
-		fs.rmSync(path.dirname(out), { recursive: true, force: true });
+		await removeTree(path.dirname(out));
 	}
 });
 
@@ -3402,7 +3414,7 @@ test('worktrees: Create Anyway for a branch checked out elsewhere, Delete the wo
 		}
 		await repo.run(['branch', '-D', 'wt-dup', 'pr/5-feature']).catch(() => undefined);
 		await s.repos.scan();
-		fs.rmSync(base, { recursive: true, force: true });
+		await removeTree(base);
 	}
 });
 
@@ -3442,7 +3454,7 @@ test('Share Project on GitLab: namespace from the list, initial commit, push (ne
 		await s.git.exec(host, ['init', '-q', '-b', 'main']);
 		fs.writeFileSync(path.join(host, 'notes.md'), '# notes\n');
 		await s.repos.scan();
-		await waitFor(() => s.repos.repositories.find((r) => fs.realpathSync(r.root) === fs.realpathSync(host)), 'new repository found');
+		await waitFor(() => s.repos.repositories.find((r) => fs.realpathSync.native(r.root) === fs.realpathSync.native(host)), 'new repository found');
 		await vscode.window.showTextDocument(vscode.Uri.file(path.join(host, 'notes.md')));
 		await vscode.commands.executeCommand('changeline.gitlab.share');
 		assert.deepEqual(offered, ['me', 'team'], 'the namespaces of the account');
@@ -3455,9 +3467,9 @@ test('Share Project on GitLab: namespace from the list, initial commit, push (ne
 		api._test.setDialogResponder(undefined);
 		await ctx.secrets.delete('changeline.token.gitlab.gitlab.com');
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-		fs.rmSync(host, { recursive: true, force: true });
+		await removeTree(host);
 		await s.repos.scan();
-		fs.rmSync(bare, { recursive: true, force: true });
+		await removeTree(bare);
 	}
 });
 
@@ -3540,7 +3552,7 @@ test('history of a protected branch cannot be rewritten', async () => {
 		restore();
 		await repo.removeRemote('protremote').catch(() => undefined);
 		await repo.refresh();
-		fs.rmSync(bare, { recursive: true, force: true });
+		await removeTree(bare);
 	}
 });
 
@@ -3736,7 +3748,7 @@ test('connection timeout, Pull dialog memory and the VCS operations popup', asyn
 		api._test.setDialogResponder(undefined);
 		await repo.removeRemote('pullremote').catch(() => undefined);
 		await repo.refresh();
-		fs.rmSync(bare, { recursive: true, force: true });
+		await removeTree(bare);
 	}
 });
 
@@ -3765,7 +3777,7 @@ test('Worktrees: pull request title and Open Review, Choose Worktree to Open, .w
 			const roots = await view.getChildren();
 			return roots.some((n) => n.type === 'repo') ? view.getChildren(roots.find((n) => n.type === 'repo' && n.repo === repo)) : roots;
 		};
-		const node = await waitFor(async () => (await level()).find((n) => n.type === 'worktree' && n.worktree.path === path.normalize(fs.realpathSync(one)) && !!n.pr), 'pull request of the worktree loaded');
+		const node = await waitFor(async () => (await level()).find((n) => n.type === 'worktree' && n.worktree.path === path.normalize(fs.realpathSync.native(one)) && !!n.pr), 'pull request of the worktree loaded');
 		const item = view.getTreeItem(node);
 		assert.match(String(item.description), /Choose PR/, 'the title of the pull request next to the branch');
 		assert.match(String(item.contextValue), /;pr/);
@@ -3785,7 +3797,7 @@ test('Worktrees: pull request title and Open Review, Choose Worktree to Open, .w
 					return open;
 				}
 				chooser = items.map((i: { description?: string }) => i.description).join(',');
-				return items.find((i: { dir?: string }) => i.dir === path.normalize(fs.realpathSync(two)));
+				return items.find((i: { dir?: string }) => i.dir === path.normalize(fs.realpathSync.native(two)));
 			},
 		});
 		try {
@@ -3797,7 +3809,7 @@ test('Worktrees: pull request title and Open Review, Choose Worktree to Open, .w
 			cmds.executeCommand = exec;
 		}
 		assert.ok(chooser?.includes(path.basename(one)) && chooser.includes(path.basename(two)), `Choose Worktree to Open lists both worktrees: ${chooser}`);
-		assert.deepEqual(opened, [path.normalize(fs.realpathSync(two))], 'the chosen worktree opened');
+		assert.deepEqual(opened.map(canon), [canon(two)], 'the chosen worktree opened');
 
 		const script = path.join(base, process.platform === 'win32' ? 'setup.cmd' : 'setup.sh');
 		fs.writeFileSync(script, process.platform === 'win32' ? '@echo %~1> setup-ran.txt\r\n@exit /b 3\r\n' : '#!/bin/sh\necho "$1" > setup-ran.txt\nexit 3\n', { mode: 0o755 });
@@ -3835,7 +3847,7 @@ test('Worktrees: pull request title and Open Review, Choose Worktree to Open, .w
 		await repo.run(['branch', '-D', 'wt-choose', 'wt-three']).catch(() => undefined);
 		fs.rmSync(path.join(ws, '.worktreeinclude'), { force: true });
 		await repo.refresh();
-		fs.rmSync(base, { recursive: true, force: true });
+		await removeTree(base);
 	}
 });
 
@@ -3904,8 +3916,8 @@ test('status bar: incoming arrow when the remote has commits that are not fetche
 		await repo.run(['branch', '--unset-upstream', original]).catch(() => undefined);
 		await repo.removeRemote('inremote').catch(() => undefined);
 		await repo.refresh();
-		fs.rmSync(bare, { recursive: true, force: true });
-		fs.rmSync(other, { recursive: true, force: true });
+		await removeTree(bare);
+		await removeTree(other);
 	}
 });
 
@@ -3947,7 +3959,7 @@ test('Apply Patch: Strip Directory and Set Base Directory for a directory of the
 		w.showQuickPick = pick;
 		api._test.setDialogResponder(undefined);
 		await repo.run(['checkout', '--', 'base-target/strip.txt']).catch(() => undefined);
-		fs.rmSync(dir, { recursive: true, force: true });
+		await removeTree(dir);
 	}
 });
 
@@ -4016,7 +4028,7 @@ test('Apply Patch: from a .patch file, dropped on Local Changes, Map File to ano
 		api._test.setDialogResponder(undefined);
 		await repo.run(['checkout', '--', 'patch-src.txt', 'patch-target.txt']).catch(() => undefined);
 		await repo.refresh();
-		fs.rmSync(dir, { recursive: true, force: true });
+		await removeTree(dir);
 	}
 });
 
@@ -4367,7 +4379,7 @@ test('difftool / mergetool links, external tools per file type with trusted exit
 		await setting('externalMerge.tools', undefined);
 		await setting('externalMerge.trustExitCode', undefined);
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-		fs.rmSync(dir, { recursive: true, force: true });
+		await removeTree(dir);
 	}
 });
 
@@ -4430,7 +4442,7 @@ test('Create Pull Request: another head branch, reviewers and assignees picked f
 		await repo.run(['branch', '-D', 'pr-head']).catch(() => undefined);
 		api._test.hosting.forgetHosting();
 		await repo.refresh();
-		fs.rmSync(bare, { recursive: true, force: true });
+		await removeTree(bare);
 	}
 });
 
@@ -4611,8 +4623,8 @@ test('merge requests: base repository choice, offer after a push, delete and res
 		assert.ok(wt, 'worktree of the request');
 		assert.ok(!fs.existsSync(path.join(wt!.path, '.env.pr')), 'no files of .worktreeinclude copied for a request');
 		assert.ok(!fs.existsSync(path.join(wt!.path, 'setup-ran')), 'no setup script run for a request');
-		assert.equal(path.dirname(wt!.path), path.join(fs.realpathSync(os.tmpdir()), 'changeline-worktrees'), 'in the temp directory');
-		assert.deepEqual(opened, [wt!.path], 'opened in a new window');
+		assert.equal(path.dirname(wt!.path), path.join(fs.realpathSync.native(os.tmpdir()), 'changeline-worktrees'), 'in the temp directory');
+		assert.deepEqual(opened.map(canon), [canon(wt!.path)], 'opened in a new window');
 		assert.deepEqual(s.context.globalState.get('changeline.pullRequests.openOnStart'), { path: wt!.path, number: 3 });
 		const wtRepo = (await s.repos.openRepository(wt!.path))!;
 		const reviews: [string, number, boolean][] = [];
@@ -4645,7 +4657,7 @@ test('merge requests: base repository choice, offer after a push, delete and res
 		server.close();
 		await s.repos.scan();
 		await repo.refresh();
-		fs.rmSync(root, { recursive: true, force: true });
+		await removeTree(root);
 	}
 });
 
@@ -4719,7 +4731,7 @@ test('editor review threads: edit and delete pending comments, Upload File and C
 		pr.editorComments.review = previousReview;
 		delete pr.mentionCandidates;
 		editor.dispose();
-		fs.rmSync(tmp, { recursive: true, force: true });
+		await removeTree(tmp);
 	}
 });
 
@@ -4727,7 +4739,7 @@ test('Sync Fork: refuses another upstream, reuses the remote of the original, re
 	const cp = await import('child_process');
 	const os = await import('os');
 	const s = api._test.services();
-	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-sync-')));
+	const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-sync-')));
 	const parent = path.join(root, 'parent.git');
 	const work = path.join(root, 'work');
 	const seed = path.join(root, 'seed');
@@ -4780,7 +4792,7 @@ test('Sync Fork: refuses another upstream, reuses the remote of the original, re
 		await setting('update.method', undefined);
 		await s.context.secrets.delete('changeline.token.github.127.0.0.1');
 		api._test.hosting.forgetHosting();
-		fs.rmSync(root, { recursive: true, force: true });
+		await removeTree(root);
 		await s.repos.scan();
 	}
 });
@@ -4815,7 +4827,7 @@ test('New GitHub Workflow and Action files in .github/workflows and .github/acti
 		w.showInputBox = original.input;
 		w.showErrorMessage = original.error;
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-		fs.rmSync(dir, { recursive: true, force: true });
+		await removeTree(dir);
 		await mainRepo().refresh();
 	}
 });
@@ -5162,7 +5174,7 @@ test('compare files outside the repository are editable; Compare With without a 
 			const edit = new vscode.WorkspaceEdit();
 			edit.insert(uri, new vscode.Position(0, 0), text);
 			await vscode.workspace.applyEdit(edit);
-			assert.equal(doc.getText(), text);
+			assert.equal(doc.getText().replace(/\r\n/g, '\n'), text, 'typed into the blank side (an untitled document has CRLF on Windows)');
 		}
 		await vscode.env.clipboard.writeText('third text\n');
 		const restore = stubWindow({ quickPick: (items) => items.find((i: { source: string }) => i.source === 'clipboard') });
@@ -5173,12 +5185,12 @@ test('compare files outside the repository are editable; Compare With without a 
 		}
 		const merge = await waitFor(() => api._test.mergePanel(), 'three-side viewer of the blank diff');
 		const three = (await merge.request('ready')) as { left: string; base: string; right: string; readonly?: unknown };
-		assert.deepEqual([three.left, three.base, three.right, !!three.readonly], ['left text\n', 'right text\n', 'third text\n', true]);
+		assert.deepEqual([three.left, three.base, three.right].map((t) => t.replace(/\r\n/g, '\n')).concat([String(!!three.readonly)]), ['left text\n', 'right text\n', 'third text\n', 'true']);
 	} finally {
 		w.showOpenDialog = openDialog;
 		await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor').then(undefined, () => undefined);
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-		fs.rmSync(dir, { recursive: true, force: true });
+		await removeTree(dir);
 	}
 });
 
@@ -5215,7 +5227,7 @@ test('external diff tools: names in the tooltip, chosen by name, Test Diff and T
 	} finally {
 		await setting('externalDiff.tools', undefined);
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-		fs.rmSync(dir, { recursive: true, force: true });
+		await removeTree(dir);
 	}
 });
 
@@ -5308,7 +5320,7 @@ test('command line: folders, three files, blank diff, merge without base, exit c
 			await git.exec(ws, ['config', '--global', '--unset', key]).catch(() => undefined);
 		}
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-		fs.rmSync(dir, { recursive: true, force: true });
+		await removeTree(dir);
 	}
 });
 
@@ -5529,7 +5541,7 @@ test('parity: gutter colors from the color customizations, added and modified fi
 		} else {
 			fs.writeFileSync(gitignore, ignoreBefore);
 		}
-		fs.rmSync(path.join(ws, 'parity-ignored-dir'), { recursive: true, force: true });
+		await removeTree(path.join(ws, 'parity-ignored-dir'));
 		fs.rmSync(path.join(ws, 'build.parity-log'), { force: true });
 		await repo.run(['rm', '-q', '-f', '--cached', '--ignore-unmatch', 'inactive-add.txt']);
 		fs.rmSync(repo.absolutePath('inactive-add.txt'), { force: true });
@@ -5708,7 +5720,7 @@ test('parity: Create Patch from Local Changes with files and commit message; App
 		restore();
 		w.showSaveDialog = save;
 		api._test.setDialogResponder(undefined);
-		fs.rmSync(out, { recursive: true, force: true });
+		await removeTree(out);
 		fs.rmSync(path.join(ws, 'pa.txt'), { force: true });
 		await repo.run(['checkout', '--', 'cp-one.txt', 'cp-two.txt']).catch(() => undefined);
 		await repo.refresh();

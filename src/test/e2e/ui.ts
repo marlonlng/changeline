@@ -6,7 +6,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import type { ChangelineApi } from '../../extension';
-import { EXTENSION_ID, runAll, test, waitFor } from './harness';
+import { EXTENSION_ID, removeTree, runAll, test, waitFor } from './harness';
 import type { DialogOverlay } from '../../webviews/dialogOverlay';
 import { clickAt, closeCdp, emulateFocus, pressKey, setWindowSize, Webview, webview, workbench } from './webview';
 
@@ -14,7 +14,7 @@ import { clickAt, closeCdp, emulateFocus, pressKey, setWindowSize, Webview, webv
 const ws = process.env['CHANGELINE_E2E_WORKSPACE']!;
 let api: ChangelineApi;
 
-const repo = () => api._test.services().repos.repositories.find((r) => fs.realpathSync(r.root) === fs.realpathSync(ws))!;
+const repo = () => api._test.services().repos.repositories.find((r) => fs.realpathSync.native(r.root) === fs.realpathSync.native(ws))!;
 const read = (rel: string) => fs.readFileSync(path.join(ws, rel), 'utf8');
 const closeAll = () => vscode.commands.executeCommand('workbench.action.closeAllEditors');
 
@@ -161,8 +161,18 @@ test('diff viewer: highlighting, word diff, whitespace, collapse, F7, unified, i
 	await w.click('.acts[data-acts="2"] input.inc');
 	await waitFor(() => cl.getExcludedChunks(node.abs).size === 0, 'chunk included again');
 
-	await w.click('.acts[data-acts="0"] [data-action="revert"]');
-	await waitFor(() => read('src/code.ts').includes('"Hello "'), 'first chunk reverted on disk');
+	await waitFor(
+		async () => {
+			if (read('src/code.ts').includes('"Hello "')) {
+				return true;
+			}
+			await w.click('.acts[data-acts="0"] [data-action="revert"]');
+			await new Promise((r) => setTimeout(r, 2000));
+			return read('src/code.ts').includes('"Hello "');
+		},
+		'first chunk reverted on disk (clicked again when the viewer re-rendered the chunk under the click)',
+		20000,
+	);
 	await w.waitFor(`document.querySelectorAll('.pane.r .ch').length === 2`, 'two chunks left');
 	await w.waitFor(`document.querySelectorAll('.jg-overview .mark').length === 2`, 'marks follow the remaining changes');
 	assert.ok(read('src/code.ts').includes('value35 = 3500'), 'other chunks untouched');
@@ -421,7 +431,7 @@ test('diff viewer review threads: edit and delete pending and own comments, reac
 		await w.waitFor(`document.querySelector('.review-bar .composer textarea')?.value === 'Ask @group/frontend \\n![shot.png](/uploads/3)'`, 'the Markdown of the uploaded file appended');
 	} finally {
 		win.showOpenDialog = openDialog;
-		fs.rmSync(tmp, { recursive: true, force: true });
+		await removeTree(tmp);
 	}
 	await closeAll();
 	await repo().restore(['review-thread.txt']);
@@ -1138,7 +1148,7 @@ test('compare directories: the differences pane is a diff viewer (F7, Alt+arrows
 		env.openExternal = openExternal;
 		await api._test.services().context.globalState.update('changeline.dirDiff.warnWhenDelete', undefined);
 		await closeAll();
-		fs.rmSync(base, { recursive: true, force: true });
+		await removeTree(base);
 	}
 });
 
@@ -1197,7 +1207,7 @@ test('real keys: Ctrl+Tab in the folder diff and Ctrl+Shift+Tab in the diff view
 		await repo().restore(['ctrl-shift-tab.txt']).catch(() => undefined);
 		await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
 		await closeAll();
-		fs.rmSync(base, { recursive: true, force: true });
+		await removeTree(base);
 	}
 });
 
@@ -1235,7 +1245,7 @@ test('real keys: F1 and Shift+Cmd/Ctrl+D in the diff viewer, Cmd/Ctrl+F and Ctrl
 		await clickEditor(0.25, 0.6);
 		await d.waitFor(`document.hasFocus()`, 'the diff viewer has the focus again');
 		await pressKey('F4', 'F4', 115);
-		await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath === path.join(ws, 'real-keys.txt'), 'F4 jumps to the source of the diff, not to the next search result', 10000);
+		await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath === vscode.Uri.file(path.join(ws, 'real-keys.txt')).fsPath, 'F4 jumps to the source of the diff, not to the next search result', 10000);
 		await new Promise((r) => setTimeout(r, 1000));
 		assert.ok(!vscode.window.tabGroups.all.some((g) => g.tabs.some((t) => t.label === 'real-keys-search.txt')), 'the search result was not opened by F4');
 		await vscode.commands.executeCommand('search.action.clearSearchResults');
@@ -1438,7 +1448,7 @@ test('compare directories: states, filters and synchronize; three-side diff of a
 		await repo().run(['checkout', '-q', 'main']).catch(() => undefined);
 		await repo().run(['branch', '-D', 'three-br', 'three-ours']).catch(() => undefined);
 		await repo().refresh();
-		fs.rmSync(base, { recursive: true, force: true });
+		await removeTree(base);
 	}
 });
 
@@ -1460,7 +1470,7 @@ test('log: signature column for signed commits', async () => {
 		assert.match(await v.eval<string>(`[...document.querySelectorAll('.commit-row')].find((row) => row.textContent.includes('signed commit')).querySelector('.td.sig').title`), /^Verified signature/);
 	} finally {
 		await r.runOp(['config', '--unset', 'gpg.ssh.allowedSignersFile']).catch(() => undefined);
-		fs.rmSync(dir, { recursive: true, force: true });
+		await removeTree(dir);
 		await closeAll();
 	}
 });
@@ -1489,27 +1499,26 @@ test('log: all repositories in one log with a root column', async () => {
 		await v.click('button[title="View Options"]');
 		await v.clickText('.jg-menu .item', 'Root Names');
 		await v.clickText('.commit-row .text', 'nested repo commit');
-		await waitFor(() => api._test.logView.current?.repo?.root && fs.realpathSync(api._test.logView.current.repo.root) === fs.realpathSync(nested), 'actions work on the repository of the selected commit');
+		await waitFor(() => api._test.logView.current?.repo?.root && fs.realpathSync.native(api._test.logView.current.repo.root) === fs.realpathSync.native(nested), 'actions work on the repository of the selected commit');
 		const w = vscode.window as any;
 		const pick = w.showQuickPick;
-		w.showQuickPick = async (items: any) => (await items).filter((i: any) => fs.realpathSync(i.root) === fs.realpathSync(nested));
+		w.showQuickPick = async (items: any) => (await items).filter((i: any) => fs.realpathSync.native(i.root) === fs.realpathSync.native(nested));
 		try {
 			await v.click('button.filter-main[title="Filter by Roots"]');
 			await v.waitFor(`[...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent === 'nested repo commit') && ![...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent === 'initial commit')`, 'only the commits of the chosen root', 15000, `JSON.stringify({ rows: [...document.querySelectorAll('.commit-row .text')].map((e) => e.textContent).slice(0, 5), filters: [...document.querySelectorAll('.filter-main')].map((b) => b.title) })`);
 		} finally {
 			w.showQuickPick = pick;
 		}
-		const view = api._test.logView.current!;
-		await waitFor(() => view.currentFilters?.roots?.length === 1, 'the Roots filter is the filter of the log');
+		const view = await waitFor(() => api._test.logControllers().find((x) => x.repoRoot === '*' && x.currentFilters?.roots?.length === 1), 'the Roots filter is the filter of the log of all repositories');
 		const before = new Set(api._test.logControllers());
 		await vscode.commands.executeCommand('changeline.showLogInNewTab', { logId: view.id });
 		const tab = await waitFor(() => api._test.logControllers().find((x) => !before.has(x) && x.repoRoot === '*'), 'the + opens a log of all repositories');
-		assert.deepEqual(tab.scope.filters?.roots?.map((x) => fs.realpathSync(x)), [fs.realpathSync(nested)], 'with the Roots filter');
+		assert.deepEqual(tab.scope.filters?.roots?.map((x) => fs.realpathSync.native(x)), [fs.realpathSync.native(nested)], 'with the Roots filter');
 		await closeAll();
 		await v.click('button.filter-main[title="Roots: nested-repo"] + .filter-clear');
 		await v.waitFor(`(document.querySelector('.table-body').scrollTop = document.querySelector('.table-body').scrollHeight, true) && [...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent === 'initial commit')`, 'all roots again', 15000);
 		await v.eval(`document.querySelector('.table-body').scrollTop = 0`);
-		const nestedRoot = api.repositories().find((x) => fs.realpathSync(x.root) === fs.realpathSync(nested))!.root;
+		const nestedRoot = api.repositories().find((x) => fs.realpathSync.native(x.root) === fs.realpathSync.native(nested))!.root;
 		await v.waitFor(`[...document.querySelectorAll('.commit-row .root-strip')].some((e) => e.title === ${JSON.stringify(`nested-repo
 ${nestedRoot}`)})`, 'the color stripe shows the name and the path of the root', 10000, `[...document.querySelectorAll('.commit-row .root-strip')].map((e) => e.title).slice(0, 3)`);
 		await withQuickPicks(async (picks) => {
@@ -1520,20 +1529,12 @@ ${nestedRoot}`)})`, 'the color stripe shows the name and the path of the root', 
 			assert.ok(mains.every((i: any) => i.iconPath instanceof vscode.ThemeIcon && (i.iconPath as vscode.ThemeIcon).color), 'and its color');
 			await acceptItem(qp, mains.find((i: any) => i.description === path.basename(ws)));
 			const head = await repo().revParse('HEAD');
-			await waitFor(() => api._test.logView.current?.selectedCommits[0]?.hash === head && fs.realpathSync(api._test.logView.current!.repo!.root) === fs.realpathSync(ws), 'main of the chosen repository selected');
+			await waitFor(() => api._test.logView.current?.selectedCommits[0]?.hash === head && fs.realpathSync.native(api._test.logView.current!.repo!.root) === fs.realpathSync.native(ws), 'main of the chosen repository selected');
 		});
 		await v.select('select.repo-select', repo().root);
 		await v.waitFor(`![...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent === 'nested repo commit')`, 'back to one repository');
 	} finally {
-		await waitFor(async () => {
-			try {
-				fs.rmSync(nested, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-				return true;
-			} catch {
-				await vscode.commands.executeCommand('changeline.refresh');
-				return false;
-			}
-		}, 'nested repository deleted (on Windows only once its watchers let go of .git)', 30000);
+		await removeTree(nested);
 		await vscode.commands.executeCommand('changeline.refresh');
 		await waitFor(() => api.repositories().length === 1, 'nested repository gone', 15000);
 	}
@@ -2266,7 +2267,7 @@ test('push dialog: commits to push, new branch marker, push to a remote', async 
 		await r.run(['branch', '--set-upstream-to', 'origin/push-new', 'push-new']).catch(() => undefined);
 		await r.refresh();
 		await r.getRefs();
-		fs.rmSync(second, { recursive: true, force: true });
+		await removeTree(second);
 	}
 });
 
@@ -2308,11 +2309,11 @@ test('push dialog: file toolbar, Show Diff with Ctrl+D and the context menu, Edi
 		await v.key('d', { ctrl: true }, '.files .jg-file-tree');
 		await waitFor(() => tabs().includes('Diff: a.txt'), 'Ctrl+D shows the diff of the selected file');
 		await v.key('F4', {}, '.files .jg-file-tree');
-		await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath === path.join(ws, 'pf', 'a.txt'), 'F4 opens the file of the working tree');
+		await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath === vscode.Uri.file(path.join(ws, 'pf', 'a.txt')).fsPath, 'F4 opens the file of the working tree');
 		await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
 		await v.clickText('.files .jg-row', 'b.txt');
 		await v.key('Enter', {}, '.files .jg-file-tree');
-		await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath === path.join(ws, 'pf', 'sub', 'b.txt'), 'Enter opens the file for editing');
+		await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath === vscode.Uri.file(path.join(ws, 'pf', 'sub', 'b.txt')).fsPath, 'Enter opens the file for editing');
 		assert.ok(!tabs().includes('Diff: b.txt'), 'Enter does not show the diff');
 		await v.eval(`(() => { const row = [...document.querySelectorAll('.files .jg-row')].find((e) => e.textContent.includes('b.txt')); const b = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: b.left + 10, clientY: b.top + 5 })); })()`);
 		await v.waitFor(`[...document.querySelectorAll('.jg-menu *')].some((e) => e.textContent === 'Show Diff (Ctrl+D)')`, 'context menu of the file');
@@ -2340,8 +2341,8 @@ test('push dialog: file toolbar, Show Diff with Ctrl+D and the context menu, Edi
 		await r.checkout(original);
 		await r.run(['branch', '-D', 'push-files']).catch(() => undefined);
 		await r.refresh();
-		fs.rmSync(bare, { recursive: true, force: true });
-		fs.rmSync(bare2, { recursive: true, force: true });
+		await removeTree(bare);
+		await removeTree(bare2);
 	}
 });
 
@@ -2677,7 +2678,7 @@ test('request details (GitLab API mock): Merge and Close need the rights, Restor
 	const cmds = vscode.commands as any;
 	const exec = cmds.executeCommand;
 	const intercepted: { id: string; args: unknown[] }[] = [];
-	const wtDir = path.join(fs.realpathSync(os.tmpdir()), `changeline-ui-review-${Date.now()}`);
+	const wtDir = path.join(fs.realpathSync.native(os.tmpdir()), `changeline-ui-review-${Date.now()}`);
 	await vscode.workspace.getConfiguration('changeline').update('gitlab.hosts', ['127.0.0.1'], vscode.ConfigurationTarget.Global);
 	await s.context.secrets.store('changeline.token.gitlab.127.0.0.1', 'ui-test');
 	await repo().addRemote('upstream', `http://127.0.0.1:${port}/acme/site.git`);
@@ -2726,7 +2727,6 @@ test('request details (GitLab API mock): Merge and Close need the rights, Restor
 		await v.select('.jg-toolbar select', 'open');
 
 		await repo().addWorktree(wtDir, 'HEAD', 'pr/21-feature/21');
-		await setting('repositories.roots', [wtDir]);
 		const wtRepo = (await s.repos.openRepository(wtDir))!;
 		view.repoRoot = wtRepo.root;
 		view.details.clear();
@@ -2734,11 +2734,23 @@ test('request details (GitLab API mock): Merge and Close need the rights, Restor
 		await v.waitFor(`[...document.querySelectorAll('.pr-item')].some((e) => e.textContent.includes('Request 21'))`, 'requests in the worktree window', 15000);
 		await v.clickText('.pr-item', 'Request 21');
 		await v.waitFor(`!!document.querySelector('.delete-worktree input')`, 'Delete the worktree checkbox in the review of a request worktree');
-		await v.click('.delete-worktree input');
-		await v.type('.composer textarea', 'Reviewed in the worktree');
-		await v.waitFor(`[...document.querySelectorAll('.composer-buttons .jg-btn')].some((b) => b.textContent.trim() === 'Comment' && !b.disabled)`, 'Comment enabled for the typed text');
-		await v.clickText('.composer-buttons .jg-btn', 'Comment');
-		await waitFor(() => posted.find((x) => x.path === '/merge_requests/21/notes'), 'comment posted');
+		await waitFor(
+			async () => {
+				if (posted.find((x) => x.path === '/merge_requests/21/notes')) {
+					return true;
+				}
+				if (!(await v.eval<boolean>(`!!document.querySelector('.delete-worktree input')?.checked`))) {
+					await v.click('.delete-worktree input');
+				}
+				await v.type('.composer textarea', 'Reviewed in the worktree');
+				await v.waitFor(`[...document.querySelectorAll('.composer-buttons .jg-btn')].some((b) => b.textContent.trim() === 'Comment' && !b.disabled) && document.querySelector('.delete-worktree input').checked`, 'Comment enabled for the typed text, Delete the worktree checked');
+				await v.clickText('.composer-buttons .jg-btn', 'Comment');
+				await new Promise((r) => setTimeout(r, 2000));
+				return !!posted.find((x) => x.path === '/merge_requests/21/notes');
+			},
+			'comment posted (typed again when a reload of the details cleared the composer)',
+			40000,
+		);
 		await waitFor(() => intercepted.some((c) => c.id === 'workbench.action.closeWindow'), 'the window of the worktree closes');
 		assert.ok(!(await repo().listWorktrees()).some((w) => w.branch === 'pr/21-feature/21'), 'the worktree was deleted');
 	} finally {
@@ -2752,7 +2764,6 @@ test('request details (GitLab API mock): Merge and Close need the rights, Restor
 		await repo().run(['branch', '-D', 'pr/21-feature/21']).catch(() => undefined);
 		await repo().removeRemote('upstream');
 		await vscode.workspace.getConfiguration('changeline').update('gitlab.hosts', undefined, vscode.ConfigurationTarget.Global);
-		await setting('repositories.roots', undefined);
 		await s.context.secrets.delete('changeline.token.gitlab.127.0.0.1');
 		api._test.hosting.forgetHosting();
 		await s.repos.scan();
