@@ -153,7 +153,6 @@ async function find(title: string | RegExp, timeout: number): Promise<{ sessionI
 					const { sessionId } = await c.send('Target.attachToTarget', { targetId: t.targetId, flatten: true });
 					sessions.set(t.targetId, { sessionId, contexts: new Map() });
 					await c.send('Runtime.enable', {}, sessionId);
-					await c.send('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId).catch(() => undefined);
 				}
 			}
 			let best: { sessionId: string; contextId: number; title: string; seq: number } | undefined;
@@ -202,7 +201,6 @@ export async function workbench(): Promise<Webview> {
 		const { sessionId } = await c.send('Target.attachToTarget', { targetId: page.targetId, flatten: true });
 		sessions.set(page.targetId, { sessionId, contexts: new Map() });
 		await c.send('Runtime.enable', {}, sessionId);
-		await c.send('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId).catch(() => undefined);
 	}
 	const s = sessions.get(page.targetId)!;
 	const contextId = await waitFor(async () => {
@@ -227,6 +225,18 @@ export async function pressKey(key: string, code: string, keyCode: number, mods:
 	const modifiers = (mods.alt ? 1 : 0) | (mods.ctrl ? 2 : 0) | (mods.meta ? 4 : 0) | (mods.shift ? 8 : 0);
 	for (const type of ['rawKeyDown', 'keyUp']) {
 		await c.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, modifiers }, wb.target.sessionId);
+	}
+}
+
+/**
+ * Lets the window and its webviews behave as the focused window of the system (DevTools focus emulation), so real key
+ * and mouse events reach them while another application is in front; switched on only for tests with real input.
+ */
+export async function emulateFocus(enabled: boolean): Promise<void> {
+	await workbench();
+	const c = await connection();
+	for (const s of sessions.values()) {
+		await c.send('Emulation.setFocusEmulationEnabled', { enabled }, s.sessionId).catch(() => undefined);
 	}
 }
 

@@ -8,7 +8,7 @@ import * as vscode from 'vscode';
 import type { ChangelineApi } from '../../extension';
 import { EXTENSION_ID, runAll, test, waitFor } from './harness';
 import type { DialogOverlay } from '../../webviews/dialogOverlay';
-import { clickAt, closeCdp, pressKey, setWindowSize, Webview, webview, workbench } from './webview';
+import { clickAt, closeCdp, emulateFocus, pressKey, setWindowSize, Webview, webview, workbench } from './webview';
 
 
 const ws = process.env['CHANGELINE_E2E_WORKSPACE']!;
@@ -1123,6 +1123,7 @@ test('real keys: Ctrl+Tab in the folder diff and Ctrl+Shift+Tab in the diff view
 	try {
 		void vscode.commands.executeCommand('changeline.compareDirectories', vscode.Uri.file(a), [vscode.Uri.file(a), vscode.Uri.file(b)]);
 		const w = await webview('a ↔ b');
+		await emulateFocus(true);
 		await w.waitFor(`document.querySelectorAll('.entry').length === 1`, 'one file differs');
 		await w.eval(`document.querySelector('.entry').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
 		await w.waitFor(`document.querySelectorAll('.preview .pane.r [data-chunk]').length === 1`, 'differences pane');
@@ -1143,6 +1144,7 @@ test('real keys: Ctrl+Tab in the folder diff and Ctrl+Shift+Tab in the diff view
 			await waitFor(() => opened.some((u) => u.includes('github.com/marlonlng/changeline')), 'a real F1 opens the help of the folder diff');
 			assert.equal(await wb.eval<boolean>(`(() => { const q = document.querySelector('.quick-input-widget'); return !!q && getComputedStyle(q).display !== 'none'; })()`), false, 'and not the Command Palette');
 		} finally {
+		await emulateFocus(false);
 			env.openExternal = openExternal;
 		}
 		await closeAll();
@@ -1151,6 +1153,7 @@ test('real keys: Ctrl+Tab in the folder diff and Ctrl+Shift+Tab in the diff view
 		fs.writeFileSync(path.join(ws, 'ctrl-shift-tab.txt'), 'one\nTWO\n');
 		await vscode.commands.executeCommand('changeline.changes.open', await changed('ctrl-shift-tab.txt'));
 		const d = await webview('Diff: ctrl-shift-tab.txt');
+		await emulateFocus(true);
 		await d.waitFor(`document.querySelectorAll('.pane.r .ch').length === 1`, 'diff shown');
 		const area = await wb.eval<{ x: number; y: number; w: number; h: number }>(`(() => { const r = document.querySelector('.editor-group-container.active .editor-container').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
 		await clickAt(area.x + area.w * 0.25, area.y + area.h * 0.6);
@@ -1159,6 +1162,7 @@ test('real keys: Ctrl+Tab in the folder diff and Ctrl+Shift+Tab in the diff view
 		await d.waitFor(`!!document.activeElement?.closest('.pane.r')`, 'a real Ctrl+Shift+Tab switches to the right side', 10000, `document.activeElement?.className`);
 		assert.equal(await wb.eval<boolean>(`!!document.querySelector('.quick-input-widget') && getComputedStyle(document.querySelector('.quick-input-widget')).display !== 'none'`), false, 'VS Code does not open its editor switcher for Ctrl+Shift+Tab');
 	} finally {
+		await emulateFocus(false);
 		await repo().restore(['ctrl-shift-tab.txt']).catch(() => undefined);
 		await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
 		await closeAll();
@@ -1183,6 +1187,7 @@ test('real keys: F1 and Shift+Cmd/Ctrl+D in the diff viewer, Cmd/Ctrl+F and Ctrl
 		fs.writeFileSync(path.join(ws, 'real-keys.txt'), 'one\nTWO\n');
 		await vscode.commands.executeCommand('changeline.changes.open', await changed('real-keys.txt'));
 		const d = await webview('Diff: real-keys.txt');
+		await emulateFocus(true);
 		await d.waitFor(`document.querySelectorAll('.pane.r .ch').length === 1`, 'diff shown');
 		await clickEditor(0.25, 0.6);
 		await d.waitFor(`document.hasFocus()`, 'the diff viewer has the focus');
@@ -1207,6 +1212,7 @@ test('real keys: F1 and Shift+Cmd/Ctrl+D in the diff viewer, Cmd/Ctrl+F and Ctrl
 
 		void vscode.commands.executeCommand('changeline.showLogInNewTab', { repo: repo().root, branches: ['main'] });
 		const log = await webview('Log: main');
+		await emulateFocus(true);
 		await log.waitFor(`${LOG_ROWS} > 0`, 'log tab with commits');
 		await clickEditor(0.5, 0.5);
 		await log.waitFor(`document.hasFocus()`, 'the log tab has the focus');
@@ -1219,6 +1225,7 @@ test('real keys: F1 and Shift+Cmd/Ctrl+D in the diff viewer, Cmd/Ctrl+F and Ctrl
 		await new Promise((r) => setTimeout(r, 1500));
 		assert.equal(await quickInputShown(), false, 'Ctrl+F5 refreshes the log without starting Run Without Debugging');
 	} finally {
+		await emulateFocus(false);
 		env.openExternal = openExternal;
 		await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
 		await closeAll();
@@ -1669,17 +1676,17 @@ test('file history: diff preview on by default and shared by History tabs, All b
 	const r = repo();
 	const shared = () => api._test.services().context.globalState.get<Record<string, unknown>>('changeline.history.viewOptions', {});
 	await closeAll();
-	await commitFile('hp.txt', 'one\n', 'hp one');
-	await commitFile('hp.txt', 'two\n', 'hp two');
+	await commitFile('hp.txt', 'history preview first revision of hp\n', 'hp one');
+	await commitFile('hp.txt', 'history preview second revision of hp\n', 'hp two');
 	await r.run(['checkout', '-q', '-b', 'hp-side']);
-	await commitFile('hp.txt', 'side\n', 'hp side');
+	await commitFile('hp.txt', 'history preview side revision of hp\n', 'hp side');
 	await r.run(['checkout', '-q', 'main']);
 	await commitFile('hp-other.txt', 'x\n', 'hp other');
 	try {
 		await vscode.commands.executeCommand('changeline.showHistory', vscode.Uri.file(path.join(ws, 'hp.txt')));
 		const h = await webview(/^History: hp\.txt/);
 		const c = await waitFor(() => api._test.logControllers().find((x) => x.scope.kind === 'history' && x.scope.path === 'hp.txt'), 'history controller');
-		await h.waitFor(`document.querySelectorAll('.commit-row').length === 2`, 'revisions of HEAD');
+		await h.waitFor(`document.querySelectorAll('.commit-row').length === 2`, 'revisions of HEAD', 10000, `[...document.querySelectorAll('.commit-row .subject .text')].map((e) => e.textContent).join(' / ') + ' :: ' + document.querySelector('.filter-bar')?.textContent`);
 		await h.waitFor(`!!document.querySelector('.preview-pane')`, 'diff preview shown by default');
 		const ctx = await h.eval<{ inHead: boolean }>(`JSON.parse(document.querySelector('.commit-row').dataset.vscodeContext)`);
 		assert.equal(ctx.inHead, true, 'Fixup, Squash Into, Edit Message and Drop offered although HEAD does not change the file');
