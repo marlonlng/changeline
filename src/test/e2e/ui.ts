@@ -585,6 +585,7 @@ test('conflicts dialog and merge window: accept theirs, resolve simple conflicts
 	await dlg.waitFor(`document.querySelectorAll('.trow:not(.resolved)').length === 1`, 'one file left in the dialog');
 	await dlg.clickText('.trow', 'merge.txt');
 	await dlg.waitFor(`[...document.querySelectorAll('.trow.selected')].map((e) => e.textContent).join().includes('merge.txt') && document.querySelectorAll('.trow.selected').length === 1`, 'merge.txt selected');
+	await dlg.waitFor(`!!document.querySelector('.actions .jg-btn.primary') && !document.querySelector('.actions .jg-btn.primary').disabled`, 'Merge enabled once the dialog is idle');
 	await dlg.clickText('.actions .jg-btn', 'Merge');
 
 	const m = await webview('Merge: merge.txt', 30000);
@@ -662,6 +663,7 @@ test('conflicts dialog: resolve simple conflicts, revert resolution, group by di
 		await dlg.waitFor(`document.querySelectorAll('.dir-row').length >= 1`, 'files grouped by directory');
 		await dlg.clickText('.trow', 'hard.txt');
 		await dlg.waitFor(`[...document.querySelectorAll('.trow.selected')].map((e) => e.textContent).join().includes('hard.txt') && document.querySelectorAll('.trow.selected').length === 1`, 'hard.txt selected');
+		await dlg.waitFor(`!!document.querySelector('.actions .jg-btn.primary') && !document.querySelector('.actions .jg-btn.primary').disabled`, 'Merge enabled once the dialog is idle');
 		await dlg.clickText('.actions .jg-btn', 'Merge');
 
 		const m = await webview('Merge: hard.txt', 30000);
@@ -723,6 +725,7 @@ test('conflicts dialog: Resolve All Simple Conflicts for every file; after Apply
 		await dlg.waitFor(`document.querySelectorAll('.trow:not(.resolved)').length === 2`, 'two files left');
 		await dlg.clickText('.trow', 'all-h1.txt');
 		await dlg.waitFor(`[...document.querySelectorAll('.trow.selected')].map((e) => e.textContent).join().includes('all-h1.txt') && document.querySelectorAll('.trow.selected').length === 1`, 'all-h1.txt selected');
+		await dlg.waitFor(`!!document.querySelector('.actions .jg-btn.primary') && !document.querySelector('.actions .jg-btn.primary').disabled`, 'Merge enabled once the dialog is idle');
 		await dlg.clickText('.actions .jg-btn', 'Merge');
 		const m = await webview('Merge: all-h1.txt', 30000);
 		await m.waitFor(`/1 change left/.test(document.querySelector('.jg-toolbar .counter')?.textContent ?? '')`, 'one conflict');
