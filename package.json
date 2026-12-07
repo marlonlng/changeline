@@ -829,6 +829,12 @@
 				"icon": "$(expand-all)"
 			},
 			{
+				"command": "changeline.changes.selectOpenedFile",
+				"title": "%command.changes.selectOpenedFile%",
+				"category": "Changeline",
+				"icon": "$(target)"
+			},
+			{
 				"command": "changeline.changes.toggleStagingArea",
 				"title": "%command.changes.toggleStagingArea%",
 				"category": "Changeline",
@@ -1812,6 +1818,10 @@
 					"when": "false"
 				},
 				{
+					"command": "changeline.changes.selectOpenedFile",
+					"when": "false"
+				},
+				{
 					"command": "changeline.shelf.refresh",
 					"when": "false"
 				},
@@ -2448,6 +2458,11 @@
 					"submenu": "changeline.changes.groupBy",
 					"when": "view == changeline.changes",
 					"group": "navigation@7"
+				},
+				{
+					"command": "changeline.changes.selectOpenedFile",
+					"when": "view == changeline.changes",
+					"group": "navigation@7b"
 				},
 				{
 					"command": "changeline.changes.expandAll",

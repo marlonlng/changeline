@@ -116,6 +116,7 @@
 	"command.changes.groupByDirectory": "Group by Directory",
 	"command.changes.groupByNone": "Flat List (No Grouping)",
 	"command.changes.expandAll": "Expand All",
+	"command.changes.selectOpenedFile": "Select Opened File in Changes View",
 	"command.changes.toggleStagingArea": "Toggle Staging Area / Changelists",
 	"command.changelists.clearIgnoredConflicts": "Clear Ignored Changelist Conflicts",
 	"command.changes.toggleIgnored": "Show / Hide Ignored Files",

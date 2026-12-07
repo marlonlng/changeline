@@ -357,7 +357,7 @@ function App() {
 			)}
 			{showOptions && (
 				<div class="options">
-					<div class="options-title">{t('Commit Options')}</div>
+					<div class="options-title">{t('Git')}</div>
 					<label class="field">
 						<span>{t('Author:')}</span>
 						<input type="text" placeholder={t('Name <email>')} value={st.options.author} onChange={(e) => setOption('author', (e.target as HTMLInputElement).value)} />
@@ -365,14 +365,15 @@ function App() {
 					<Checkbox checked={st.options.signOff} onChange={(v) => setOption('signOff', v)} label={t('Sign-off commit')} />
 					<Checkbox checked={st.options.runHooks} onChange={(v) => setOption('runHooks', v)} label={t('Run Git hooks')} />
 					<Checkbox checked={st.options.gpgSign} onChange={(v) => setOption('gpgSign', v)} label={t('Sign commit with GPG key')} />
-					<div class="options-title">{t('Before Commit')}</div>
+					<div class="options-title">{t('Commit Checks')}</div>
 					<Checkbox checked={st.options.reformatCode} onChange={(v) => setOption('reformatCode', v)} label={t('Reformat code')} />
 					<Checkbox checked={st.options.rearrangeCode} onChange={(v) => setOption('rearrangeCode', v)} label={t('Rearrange code')} />
 					<Checkbox checked={st.options.optimizeImports} onChange={(v) => setOption('optimizeImports', v)} label={t('Optimize imports')} />
-					<Checkbox checked={st.options.cleanupCode} onChange={(v) => setOption('cleanupCode', v)} label={t('Cleanup (fix all)')} />
-					<Checkbox checked={st.options.updateCopyright} onChange={(v) => setOption('updateCopyright', v)} label={t('Update copyright')} />
+					<Checkbox checked={st.options.cleanupCode} onChange={(v) => setOption('cleanupCode', v)} label={t('Cleanup')} title={t('Applies all quick fixes of the changed files (Fix All)')} />
 					<Checkbox checked={st.options.checkMaliciousDependencies} onChange={(v) => setOption('checkMaliciousDependencies', v)} label={t('Check malicious dependencies')} title={t('Looks up the dependencies added to package.json, requirements*.txt and pyproject.toml in OSV.dev; skipped without a connection')} />
-					<Checkbox checked={st.options.analyzeCode} onChange={(v) => setOption('analyzeCode', v)} label={t('Analyze code (problems in changed files)')} />
+					<Checkbox checked={st.options.updateCopyright} onChange={(v) => setOption('updateCopyright', v)} label={t('Update copyright')} />
+					<div class="options-title">{t('Advanced Commit Checks')}</div>
+					<Checkbox checked={st.options.analyzeCode} onChange={(v) => setOption('analyzeCode', v)} label={t('Analyze code')} title={t('Reports the problems of the changed files')} />
 					<div class="option-row">
 						<Checkbox checked={st.options.checkTodo} onChange={(v) => setOption('checkTodo', v)} label={t('Check TODO ({0})', st.todoPattern)} />
 						<button class="jg-link configure-todo" onClick={() => send('configureTodo')}>
@@ -385,7 +386,9 @@ function App() {
 							{t('Choose task…')}
 						</button>
 					</div>
+					<div class="options-separator" />
 					<Checkbox checked={st.options.checksAfterCommit} onChange={(v) => setOption('checksAfterCommit', v)} label={t('Run advanced checks after a commit is done')} />
+					<div class="option-hint">{t('Failed checks will not prevent a commit')}</div>
 					<div class="options-title">{t('After Commit')}</div>
 					<label class="field">
 						<span>{t('Run tool:')}</span>

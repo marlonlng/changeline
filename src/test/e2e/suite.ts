@@ -278,6 +278,35 @@ test('partial changelists with core.autocrlf: a file with LF on disk keeps its c
 	}
 });
 
+test('Select Opened File in Changes View selects the file of the active editor and of the changed side of a diff', async () => {
+	const repo = api._test.services().repos.repositories[0];
+	const view = api._test.changesView;
+	const tree = (view as any).treeView as vscode.TreeView<{ abs?: string }>;
+	const before = read('b.txt');
+	try {
+		fs.writeFileSync(path.join(ws, 'b.txt'), before + 'selected from the editor\n');
+		await repo.refresh();
+		const node = await waitFor(() => view.allFiles().find((f) => f.change.path === 'b.txt' && f.group === 'changelist'), 'b.txt changed');
+		await vscode.window.showTextDocument(vscode.Uri.file(path.join(ws, 'a.txt')));
+		await vscode.commands.executeCommand('changeline.changes.selectOpenedFile');
+		assert.ok(!tree.selection.some((n) => n.abs === node.abs), 'an unchanged file selects nothing');
+		await vscode.window.showTextDocument(vscode.Uri.file(node.abs));
+		await vscode.commands.executeCommand('changeline.changes.selectOpenedFile');
+		await waitFor(() => tree.selection.length === 1 && tree.selection[0].abs === node.abs, 'the file of the editor selected');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await vscode.commands.executeCommand('changeline.changes.focus');
+		await vscode.commands.executeCommand('vscode.diff', vscode.Uri.file(path.join(ws, 'a.txt')), vscode.Uri.file(node.abs), 'a ↔ b');
+		await tree.reveal(view.groups[0] as any, { select: true, focus: false });
+		await waitFor(() => !tree.selection.some((n) => n.abs === node.abs), 'another node selected');
+		await vscode.commands.executeCommand('changeline.changes.selectOpenedFile');
+		await waitFor(() => tree.selection.length === 1 && tree.selection[0].abs === node.abs, 'the changed side of the diff selected');
+	} finally {
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		fs.writeFileSync(path.join(ws, 'b.txt'), before);
+		await repo.refresh();
+	}
+});
+
 test('compare with clipboard, log in a new tab and ignored files', async () => {
 	const services = api._test.services;
 	const repo = services().repos.repositories[0];

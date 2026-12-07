@@ -478,6 +478,20 @@ export class ChangesView implements vscode.TreeDataProvider<ChangeNode>, vscode.
 		await this.treeView.reveal(node, { select: true, focus: true, expand: true });
 	}
 
+	/** "Select Opened File in Changes View": selects the file of the active editor (or of the changed side of a diff). */
+	async selectOpenedFile(): Promise<FileNode | undefined> {
+		const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+		const uri = input instanceof vscode.TabInputTextDiff ? input.modified : input instanceof vscode.TabInputText ? input.uri : vscode.window.activeTextEditor?.document.uri;
+		if (!uri || uri.scheme !== 'file') {
+			return undefined;
+		}
+		const node = this.allFiles().find((f) => samePath(f.abs, uri.fsPath));
+		if (node) {
+			await this.treeView.reveal(node, { select: true, focus: true, expand: true });
+		}
+		return node;
+	}
+
 	async expandAll(): Promise<void> {
 		for (const g of this.roots) {
 			await this.treeView.reveal(g, { expand: 3, select: false, focus: false });

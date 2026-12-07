@@ -683,6 +683,7 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 	ctx.register('changeline.changes.groupByDirectory', () => setGroupBy('directory'));
 	ctx.register('changeline.changes.groupByNone', () => setGroupBy('none'));
 	ctx.register('changeline.changes.expandAll', () => view.expandAll());
+	ctx.register('changeline.changes.selectOpenedFile', () => view.selectOpenedFile());
 	ctx.register('changeline.changes.toggleStagingArea', async () => {
 		const current = config('commit.useStagingArea', false);
 		await vscode.workspace.getConfiguration('changeline').update('commit.useStagingArea', !current, vscode.ConfigurationTarget.Global);

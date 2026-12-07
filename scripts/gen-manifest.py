@@ -128,6 +128,7 @@ cmd('changeline.changes.acceptTheirs', 'Accept Theirs')
 cmd('changeline.changes.groupByDirectory', 'Group by Directory', 'list-tree')
 cmd('changeline.changes.groupByNone', 'Flat List (No Grouping)', 'list-flat')
 cmd('changeline.changes.expandAll', 'Expand All', 'expand-all')
+cmd('changeline.changes.selectOpenedFile', 'Select Opened File in Changes View', 'target')
 cmd('changeline.changes.toggleStagingArea', 'Toggle Staging Area / Changelists', 'layers')
 cmd('changeline.changelists.clearIgnoredConflicts', 'Clear Ignored Changelist Conflicts')
 cmd('changeline.changes.toggleIgnored', 'Show / Hide Ignored Files', 'eye')
@@ -335,6 +336,7 @@ menus['view/title'] = [
     O(command='changeline.changes.shelve', when=CH, group='navigation@6'),
     O(command='changeline.changes.shelveSilently', when=CH, group='navigation@6b'),
     O(submenu='changeline.changes.groupBy', when=CH, group='navigation@7'),
+    O(command='changeline.changes.selectOpenedFile', when=CH, group='navigation@7b'),
     O(command='changeline.changes.expandAll', when=CH, group='navigation@8'),
     O(command='changeline.changes.newChangelist', when=f'{CH} && !changeline.stagingArea', group='1_changelists@1'),
     O(command='changeline.changes.includeAll', when=f'{CH} && !changeline.stagingArea', group='1_changelists@2'),

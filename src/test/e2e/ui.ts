@@ -795,6 +795,13 @@ test('commit message view: inspections, options, commit button, amend, message h
 
 	await v.click('button[title^="Commit Options"]');
 	await v.waitFor(`!!document.querySelector('.options')`, 'commit options');
+	assert.deepEqual(await v.eval(`[...document.querySelectorAll('.options .options-title')].map((e) => e.textContent)`), ['Git', 'Commit Checks', 'Advanced Commit Checks', 'After Commit'], 'the sections of the commit options as in JetBrains');
+	assert.deepEqual(
+		await v.eval(`[...document.querySelectorAll('.options .options-title')].slice(1, 2).flatMap((t) => { const out = []; for (let e = t.nextElementSibling; e && !e.classList.contains('options-title'); e = e.nextElementSibling) out.push(e.textContent.trim()); return out; })`),
+		['Reformat code', 'Rearrange code', 'Optimize imports', 'Cleanup', 'Check malicious dependencies', 'Update copyright'],
+		'the commit checks in the order of JetBrains',
+	);
+	assert.equal(await v.text('.options .option-hint'), 'Failed checks will not prevent a commit');
 	const signOff = () => api._test.commit.options.signOff;
 	const before = signOff();
 	await v.clickText('.options label.jg-check', 'Sign-off commit');

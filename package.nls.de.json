@@ -511,5 +511,6 @@
 	"color.gutterWhitespaceModified": "Markierung im Gutter für Zeilen, deren Änderungen nur Leerraum betreffen (`changeline.gutter.whitespaceOnlyColor`).",
 	"command.changes.saveToShelf": "Im Shelf sichern",
 	"command.configureIssueNavigation": "Issue-Navigation konfigurieren...",
-	"command.consumeKey": "Vom Changeline-Fenster verarbeitet"
+	"command.consumeKey": "Vom Changeline-Fenster verarbeitet",
+	"command.changes.selectOpenedFile": "Geöffnete Datei in „Lokale Änderungen“ auswählen"
 }
