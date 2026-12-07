@@ -9,15 +9,19 @@ export class Webview {
 		private readonly matcher: string | RegExp,
 	) {}
 
-	/** Evaluates an expression in the webview (promises are awaited); a call without answer is tried once more. */
+	/** Evaluates an expression in the webview (promises are awaited); a call without answer, or into a frame that just went away, is tried once more. */
 	async eval<T = unknown>(expression: string): Promise<T> {
 		try {
 			return await this.evalOnce<T>(expression);
 		} catch (e) {
-			if (!(e instanceof CdpTimeoutError)) {
+			const gone = e instanceof Error && /Session with given id not found|Cannot find context with specified id/.test(e.message);
+			if (!(e instanceof CdpTimeoutError) && !gone) {
 				throw e;
 			}
-			debug(`retrying after ${e.message}: ${expression.slice(0, 80)}`);
+			if (gone) {
+				forgetSession(this.target.sessionId);
+			}
+			debug(`retrying after ${(e as Error).message}: ${expression.slice(0, 80)}`);
 			return this.evalOnce<T>(expression);
 		}
 	}
@@ -136,6 +140,15 @@ async function connection(): Promise<Cdp> {
 	return cdp;
 }
 
+/** Drops a session whose frame was closed, so the next call finds the webview again. */
+function forgetSession(sessionId: string): void {
+	for (const [targetId, s] of sessions) {
+		if (s.sessionId === sessionId) {
+			sessions.delete(targetId);
+		}
+	}
+}
+
 /** Finds the webview whose document title matches (waits until it is rendered). */
 export async function webview(title: string | RegExp, timeout = 15000): Promise<Webview> {
 	const t = await find(title, timeout);
@@ -150,9 +163,14 @@ async function find(title: string | RegExp, timeout: number): Promise<{ sessionI
 			const { targetInfos } = await c.send('Target.getTargets');
 			for (const t of targetInfos.filter((x: { type: string; url: string }) => x.type === 'iframe' && x.url.startsWith('vscode-webview:'))) {
 				if (!sessions.has(t.targetId)) {
-					const { sessionId } = await c.send('Target.attachToTarget', { targetId: t.targetId, flatten: true });
-					sessions.set(t.targetId, { sessionId, contexts: new Map() });
-					await c.send('Runtime.enable', {}, sessionId);
+					try {
+						const { sessionId } = await c.send('Target.attachToTarget', { targetId: t.targetId, flatten: true });
+						sessions.set(t.targetId, { sessionId, contexts: new Map() });
+						await c.send('Runtime.enable', {}, sessionId);
+					} catch (e) {
+						debug(`frame ${t.targetId.slice(0, 6)} went away while attaching: ${(e as Error).message}`);
+						sessions.delete(t.targetId);
+					}
 				}
 			}
 			let best: { sessionId: string; contextId: number; title: string; seq: number } | undefined;

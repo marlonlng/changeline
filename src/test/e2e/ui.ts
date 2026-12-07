@@ -782,8 +782,11 @@ test('commit message view: inspections, options, commit button, amend, message h
 	try {
 		await typeInsert('Fix ABC-12');
 		await v.waitFor(`document.querySelector('.issue-links button')?.textContent.trim() === 'ABC-12' && document.querySelector('.issue-links button').title === 'https://jira.example/browse/ABC-12'`, 'issue reference links to the tracker');
-		await typeInsert('Subject\n\nThis body line gets longer than ten');
-		await v.waitFor(`document.querySelector('textarea.message').value === 'Subject\\n\\nThis body line gets\\nlonger than ten'`, 'wrapped at the right margin while typing', 10000, `document.querySelector('textarea.message').value`);
+		await waitFor(async () => {
+			await typeInsert('Subject\n\nThis body line gets longer than ten');
+			await new Promise((r) => setTimeout(r, 500));
+			return v.eval<boolean>(`document.querySelector('textarea.message').value === 'Subject\\n\\nThis body line gets\\nlonger than ten'`);
+		}, 'wrapped at the right margin while typing (once the webview has the setting)', 20000);
 	} finally {
 		await cfg.update('issueNavigation', undefined, vscode.ConfigurationTarget.Global);
 		await cfg.update('commit.wrapWhenTypingReachesRightMargin', undefined, vscode.ConfigurationTarget.Global);
@@ -987,6 +990,7 @@ test('log: graph, labels, details, merge parents, text filter, highlight, collap
 	await v.clickText('.branches-pane .jg-row .name', 'feature');
 	const featureTip = (await repo().revParse('feature'))!;
 	await waitFor(() => api._test.logView.current?.selectedCommits[0]?.hash === featureTip, 'feature tip selected');
+	await v.waitFor(`document.querySelector('.commit-row.selected')?.dataset.vscodeContext?.includes(${JSON.stringify(featureTip)}) === true`, 'the row of the feature tip is rendered as selected');
 	const ctx = await v.eval<{ webviewSection: string; hash: string }>(`JSON.parse(document.querySelector('.commit-row.selected').dataset.vscodeContext)`);
 	assert.equal(ctx.webviewSection, 'commit');
 	assert.equal(ctx.hash, featureTip);
@@ -1502,7 +1506,15 @@ ${nestedRoot}`)})`, 'the color stripe shows the name and the path of the root', 
 		await v.select('select.repo-select', repo().root);
 		await v.waitFor(`![...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent === 'nested repo commit')`, 'back to one repository');
 	} finally {
-		fs.rmSync(nested, { recursive: true, force: true });
+		await waitFor(async () => {
+			try {
+				fs.rmSync(nested, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+				return true;
+			} catch {
+				await vscode.commands.executeCommand('changeline.refresh');
+				return false;
+			}
+		}, 'nested repository deleted (on Windows only once its watchers let go of .git)', 30000);
 		await vscode.commands.executeCommand('changeline.refresh');
 		await waitFor(() => api.repositories().length === 1, 'nested repository gone', 15000);
 	}

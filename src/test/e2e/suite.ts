@@ -3706,9 +3706,8 @@ test('Worktrees: pull request title and Open Review, Choose Worktree to Open, .w
 		assert.ok(chooser?.includes(path.basename(one)) && chooser.includes(path.basename(two)), `Choose Worktree to Open lists both worktrees: ${chooser}`);
 		assert.deepEqual(opened, [path.normalize(fs.realpathSync(two))], 'the chosen worktree opened');
 
-		const script = path.join(base, 'setup.sh');
-		fs.writeFileSync(script, '#!/bin/sh\necho "$1" > setup-ran.txt\nexit 3\n');
-		fs.chmodSync(script, 0o755);
+		const script = path.join(base, process.platform === 'win32' ? 'setup.cmd' : 'setup.sh');
+		fs.writeFileSync(script, process.platform === 'win32' ? '@echo %~1> setup-ran.txt\r\n@exit /b 3\r\n' : '#!/bin/sh\necho "$1" > setup-ran.txt\nexit 3\n', { mode: 0o755 });
 		let round = 0;
 		api._test.setDialogResponder((spec) => {
 			if (spec.title !== 'Create Worktree') {
