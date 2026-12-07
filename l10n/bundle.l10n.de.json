@@ -347,10 +347,8 @@
 	"Show Console": "Konsole anzeigen",
 	"$(check) Fetch successful": "$(check) Fetch erfolgreich",
 	"Update Project": "Projekt aktualisieren",
-	"Update type:": "Art der Aktualisierung:",
 	"Merge incoming changes into the current branch": "Eingehende Änderungen in den aktuellen Branch mergen",
 	"Rebase the current branch on top of incoming changes": "Aktuellen Branch auf die eingehenden Änderungen rebasen",
-	"Use branch default": "Voreinstellung des Branches verwenden",
 	"Don't show again": "Nicht mehr anzeigen",
 	"Can be changed in settings (changeline.update.method).": "Lässt sich in den Einstellungen ändern (changeline.update.method).",
 	"Updating project...": "Projekt wird aktualisiert…",
@@ -1042,9 +1040,6 @@
 	"{0} shelves them, runs the operation and restores them afterwards.": "{0} legt sie ins Shelf, führt die Operation aus und stellt sie danach wieder her.",
 	"Uncommitted changes before {0}": "Nicht committete Änderungen vor {0}",
 	"Your local changes were shelved as \"{0}\". Unshelve them after resolving the conflicts.": "Ihre lokalen Änderungen liegen im Shelf als „{0}“. Holen Sie sie nach dem Lösen der Konflikte mit Unshelve zurück.",
-	"Clean working tree before update:": "Arbeitsverzeichnis vor dem Update bereinigen:",
-	"Using stash": "Mit Stash",
-	"Using shelf": "Mit Shelf",
 	"Update": "Update",
 	"Shelve and Rebase": "Ins Shelf legen und rebasen",
 	"You have local changes. They will be shelved before rebasing and restored afterwards.": "Sie haben lokale Änderungen. Sie werden vor dem Rebase ins Shelf gelegt und danach wiederhergestellt.",
@@ -1155,8 +1150,6 @@
 	"GitLab server": "GitLab-Server",
 	"Loading your GitLab projects...": "Lade Ihre GitLab-Projekte...",
 	"GitLab answered {0}": "GitLab antwortete mit {0}",
-	"Reset to the remote branch": "Auf den Remote-Branch zurücksetzen",
-	"Drops the local commits of the branch": "Verwirft die lokalen Commits des Branches",
 	"Reset {0} to {1}? {2} of {0} will be dropped.": "{0} auf {1} zurücksetzen? {2} von {0} werden verworfen.",
 	"{0} local commit": "{0} lokaler Commit",
 	"{0} local commits": "{0} lokale Commits",
@@ -1834,5 +1827,6 @@
 	"Log In to Custom Server": "Bei eigenem Server anmelden",
 	"Server URL": "Server-URL",
 	"Enter the URL of the GitLab server": "Geben Sie die URL des GitLab-Servers ein",
-	"Log in to {0} in the browser...": "Im Browser bei {0} anmelden..."
+	"Log in to {0} in the browser...": "Im Browser bei {0} anmelden...",
+	"Reset to the Remote Branch": "Auf den Remote-Branch zurücksetzen"
 }

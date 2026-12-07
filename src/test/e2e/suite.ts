@@ -937,9 +937,14 @@ test('branches and remotes: rename with unset upstream, tag at a commit, update 
 		const remoteHead = (await repo.revParse('HEAD'))!;
 		await commitFile('reset-me.txt', 'local only\n', 'local commit to drop');
 		await repo.refresh();
-		await setting('update.method', 'reset');
+		await setting('update.method', 'ask');
+		let updateSpec: any;
+		answers['Update Project'] = (spec) => ((updateSpec = spec), { button: 'reset', values: { method: 'merge', remember: false } });
 		await vscode.commands.executeCommand('changeline.updateProject');
-		await waitFor(async () => (await repo.refresh(), (await repo.revParse('HEAD')) === remoteHead), 'reset to the remote branch dropped the local commit', 20000);
+		await waitFor(async () => (await repo.refresh(), (await repo.revParse('HEAD')) === remoteHead), 'Reset to the Remote Branch of the Update Project dialog dropped the local commit', 20000);
+		assert.deepEqual(updateSpec.fields.find((f: any) => f.id === 'method').options.map((o: any) => o.value), ['merge', 'rebase'], 'Merge and Rebase as in JetBrains');
+		assert.deepEqual(updateSpec.extraButtons.map((b: any) => b.label), ['Reset to the Remote Branch']);
+		assert.equal(vscode.workspace.getConfiguration('changeline').get('update.method'), 'ask', 'the reset is not remembered as the update method');
 
 		const target = await commitFile('squash.txt', 'one\n', 'squash target');
 		await commitFile('squash.txt', 'one\ntwo\n', 'fixup! squash target');

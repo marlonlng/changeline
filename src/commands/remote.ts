@@ -51,46 +51,37 @@ interface UpdateSummary {
 export async function updateProject(repos: readonly Repository[]): Promise<void> {
 	let method = config<'merge' | 'rebase' | 'ask' | 'branchDefault' | 'reset'>('update.method', 'ask');
 	if (method === 'ask') {
+		const last = services().context.workspaceState.get<string>('changeline.update.lastMethod', 'merge');
 		const result = await showDialog({
 			title: vscode.l10n.t('Update Project'),
 			fields: [
 				{
 					id: 'method',
 					type: 'radio',
-					label: vscode.l10n.t('Update type:'),
-					value: services().context.workspaceState.get('changeline.update.lastMethod', 'merge'),
+					label: '',
+					value: last === 'rebase' ? 'rebase' : 'merge',
 					options: [
 						{ value: 'merge', label: vscode.l10n.t('Merge incoming changes into the current branch') },
 						{ value: 'rebase', label: vscode.l10n.t('Rebase the current branch on top of incoming changes') },
-						{ value: 'branchDefault', label: vscode.l10n.t('Use branch default'), description: 'pull.rebase / branch.<name>.rebase' },
-						{ value: 'reset', label: vscode.l10n.t('Reset to the remote branch'), description: vscode.l10n.t('Drops the local commits of the branch') },
-					],
-				},
-				{
-					id: 'saveChanges',
-					type: 'radio',
-					label: vscode.l10n.t('Clean working tree before update:'),
-					value: config('saveChanges', 'shelve'),
-					options: [
-						{ value: 'stash', label: vscode.l10n.t('Using stash') },
-						{ value: 'shelve', label: vscode.l10n.t('Using shelf') },
 					],
 				},
 				{ id: 'remember', type: 'checkbox', label: vscode.l10n.t('Don\'t show again'), description: vscode.l10n.t('Can be changed in settings (changeline.update.method).') },
 			],
+			extraButtons: [{ id: 'reset', label: vscode.l10n.t('Reset to the Remote Branch') }],
 			okLabel: 'OK',
 			width: 520,
 		});
 		if (!result) {
 			return;
 		}
-		method = result.values.method as 'merge' | 'rebase' | 'branchDefault' | 'reset';
-		if (result.values.saveChanges && result.values.saveChanges !== config('saveChanges', 'shelve')) {
-			await vscode.workspace.getConfiguration('changeline').update('saveChanges', result.values.saveChanges, vscode.ConfigurationTarget.Global);
-		}
-		await services().context.workspaceState.update('changeline.update.lastMethod', method);
-		if (result.values.remember) {
-			await vscode.workspace.getConfiguration('changeline').update('update.method', method, vscode.ConfigurationTarget.Global);
+		if (result.button === 'reset') {
+			method = 'reset';
+		} else {
+			method = result.values.method === 'rebase' ? 'rebase' : 'merge';
+			await services().context.workspaceState.update('changeline.update.lastMethod', method);
+			if (result.values.remember) {
+				await vscode.workspace.getConfiguration('changeline').update('update.method', method, vscode.ConfigurationTarget.Global);
+			}
 		}
 	}
 	const summaries: UpdateSummary[] = [];
