@@ -8,6 +8,7 @@ import type { Repository } from '../git/repository';
 import type { HostingTarget } from '../hosting/detect';
 import { fetchPullRequest, forgetHosting, Hosting, hostingFor, hostingTargets, knownHosts, providerFor, setToken } from '../hosting/service';
 import type { HostingProvider, LineCommentParams, PrDetails, PrQuery, PrState, PrTimelineItem, PullRequest, ReviewVerdict } from '../hosting/types';
+import { globalValue, setGlobalValue } from '../globalState';
 import { services } from '../services';
 import type { FileChange } from '../shared/types';
 import { filterMentions, mergeMentions, MentionUser } from '../shared/mentions';
@@ -517,18 +518,18 @@ export class PullRequestsView implements vscode.WebviewViewProvider, vscode.Disp
 		}
 		await fs.promises.mkdir(path.dirname(dir), { recursive: true });
 		await repo.addWorktree(dir, local);
-		await services().context.globalState.update(OPEN_REVIEW_KEY, { path: dir, number: n });
+		await setGlobalValue(OPEN_REVIEW_KEY, { path: dir, number: n });
 		await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(dir), true);
 	}
 
 	/** A window opened by Open in Worktree shows the details of its pull request, which starts Review Mode. */
 	async openPendingReview(): Promise<void> {
-		const pending = services().context.globalState.get<{ path: string; number: number }>(OPEN_REVIEW_KEY);
+		const pending = globalValue<{ path: string; number: number } | undefined>(OPEN_REVIEW_KEY, undefined);
 		const repo = pending && services().repos.repositories.find((r) => samePath(r.root, pending.path));
 		if (!pending || !repo) {
 			return;
 		}
-		await services().context.globalState.update(OPEN_REVIEW_KEY, undefined);
+		await setGlobalValue(OPEN_REVIEW_KEY, undefined);
 		await vscode.commands.executeCommand('changeline.pullRequests.focus');
 		await this.showReview(repo, pending.number, false);
 	}

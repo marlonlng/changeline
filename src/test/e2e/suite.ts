@@ -308,7 +308,7 @@ test('Select Opened File in Changes View selects the file of the active editor a
 });
 
 test('global state: a newer value of the diff settings survives the echo of an earlier write', async () => {
-	const { globalValue, setGlobalValue } = api._test.globalState;
+	const { globalValue, setGlobalValue, globalValueSettled } = api._test.globalState;
 	const state = api._test.services().context.globalState;
 	const key = 'changeline.test.echo';
 	try {
@@ -317,6 +317,7 @@ test('global state: a newer value of the diff settings survives the echo of an e
 		await state.update(key, { whitespace: 'formatting' });
 		assert.deepEqual(globalValue(key, {}), { whitespace: 'none' }, 'readers get the newest value while the store still has the old one');
 		await newer;
+		await globalValueSettled(key);
 		assert.deepEqual(state.get(key), { whitespace: 'none' }, 'the newest value is written again');
 		assert.deepEqual(globalValue(key, {}), { whitespace: 'none' });
 	} finally {
@@ -4768,13 +4769,15 @@ test('merge requests: base repository choice, offer after a push, delete and res
 		assert.ok(!fs.existsSync(path.join(wt!.path, 'setup-ran')), 'no setup script run for a request');
 		assert.equal(path.dirname(wt!.path), path.join(fs.realpathSync.native(os.tmpdir()), 'changeline-worktrees'), 'in the temp directory');
 		assert.deepEqual(opened.map(canon), [canon(wt!.path)], 'opened in a new window');
+		await api._test.globalState.globalValueSettled('changeline.pullRequests.openOnStart');
 		assert.deepEqual(s.context.globalState.get('changeline.pullRequests.openOnStart'), { path: wt!.path, number: 3 });
 		const wtRepo = (await s.repos.openRepository(wt!.path))!;
 		const reviews: [string, number, boolean][] = [];
 		view.showReview = async (r: { root: string }, n: number, composer: boolean) => void reviews.push([r.root, n, composer]);
 		await view.openPendingReview();
 		assert.deepEqual(reviews, [[wtRepo.root, 3, false]], 'the new window shows the request');
-		assert.equal(s.context.globalState.get('changeline.pullRequests.openOnStart'), undefined);
+		await api._test.globalState.globalValueSettled('changeline.pullRequests.openOnStart');
+		assert.equal(s.context.globalState.get('changeline.pullRequests.openOnStart'), undefined, 'the pending review is consumed (also after the echo of the earlier write)');
 	} finally {
 		restore();
 		cmds.executeCommand = exec;

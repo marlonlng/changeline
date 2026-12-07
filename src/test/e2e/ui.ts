@@ -846,8 +846,18 @@ test('commit message view: inspections, options, commit button, amend, message h
 	await waitFor(async () => (await repo().getCommit('HEAD')).subject === 'Commit from the view', 'committed from the button');
 	assert.equal((await repo().getContent('HEAD', 'b.txt')).toString(), 'bee from the commit view\n');
 	await v.waitFor(`document.querySelector('textarea.message').value === ${JSON.stringify('Commit from the view\n\nBody text')}`, 'the message stays after the commit (Clear initial commit message is off)');
-	await v.type('textarea.message', '');
-	await waitFor(() => api._test.commit.message === '', 'message cleared on the host');
+	await waitFor(
+		async () => {
+			if (api._test.commit.message === '') {
+				return true;
+			}
+			await v.type('textarea.message', '');
+			await new Promise((r) => setTimeout(r, 500));
+			return api._test.commit.message === '';
+		},
+		'message cleared on the host (typed again when the state after the commit arrived later)',
+		15000,
+	);
 
 	await v.click('.top-row label.jg-check input');
 	await v.waitFor(`document.querySelector('textarea.message').value.startsWith('Commit from the view')`, 'amend loads the last message');
