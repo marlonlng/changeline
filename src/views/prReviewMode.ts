@@ -73,7 +73,7 @@ export class PrReviewMode implements vscode.Disposable {
 
 	/** Lines of the editor that differ from the base: changed ranges and positions of deletions (0-based), for tests. */
 	async marks(editor: vscode.TextEditor): Promise<{ changed: number[]; deleted: number[] }> {
-		const chunks = await this.chunks(editor.document);
+		const chunks = (await this.chunks(editor.document))?.chunks;
 		const changed: number[] = [];
 		const deleted: number[] = [];
 		for (const c of chunks ?? []) {
@@ -108,7 +108,7 @@ export class PrReviewMode implements vscode.Disposable {
 		}
 	}
 
-	private async chunks(doc: vscode.TextDocument): Promise<DiffChunk[] | undefined> {
+	private async chunks(doc: vscode.TextDocument): Promise<{ chunks: DiffChunk[]; old: string[] } | undefined> {
 		const r = this.request;
 		if (!r || doc.uri.scheme !== 'file' || !r.repo.contains(doc.uri.fsPath)) {
 			return undefined;
@@ -122,18 +122,18 @@ export class PrReviewMode implements vscode.Disposable {
 			base = r.repo.getContentOrEmpty(r.baseSha, rel, { filters: true }).then((b) => b?.toString('utf8') ?? '');
 			this.base.set(rel, base);
 		}
-		return diffLines(splitLines(await base), splitLines(doc.getText()));
+		const old = splitLines(await base);
+		return { chunks: diffLines(old, splitLines(doc.getText())), old };
 	}
 
 	private async decorate(editor: vscode.TextEditor): Promise<void> {
-		const chunks = this.active ? await this.chunks(editor.document) : undefined;
-		if (!chunks) {
+		const found = this.active ? await this.chunks(editor.document) : undefined;
+		if (!found) {
 			editor.setDecorations(this.changed, []);
 			editor.setDecorations(this.deleted, []);
 			return;
 		}
-		const rel = this.request!.repo.relativePath(editor.document.uri.fsPath);
-		const old = splitLines(await this.base.get(rel)!);
+		const { chunks, old } = found;
 		const hover = (c: DiffChunk) => {
 			const md = new vscode.MarkdownString();
 			md.appendMarkdown(c.oldEnd > c.oldStart ? `**${vscode.l10n.t('Before the request')}**\n` : `**${vscode.l10n.t('Added by the request')}**`);
