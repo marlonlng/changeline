@@ -324,6 +324,68 @@ test('global state: a newer value of the diff settings survives the echo of an e
 	}
 });
 
+test('GitLab: Log In to Custom Server through the browser (OAuth with PKCE); the token is renewed when it expired', async () => {
+	const http = await import('http');
+	const s = api._test.services();
+	const requests: { path: string; auth?: string; body?: any }[] = [];
+	const server = http.createServer((req, res) => {
+		const chunks: Buffer[] = [];
+		req.on('data', (d: Buffer) => chunks.push(d));
+		req.on('end', () => {
+			const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
+			requests.push({ path: req.url!, auth: req.headers.authorization, body });
+			const json = (status: number, v: unknown) => (res.writeHead(status, { 'Content-Type': 'application/json' }), res.end(JSON.stringify(v)));
+			if (req.url === '/oauth/token' && body?.grant_type === 'authorization_code') {
+				return json(body.code === 'the-code' && body.code_verifier && body.client_id === 'client-1' ? 200 : 400, { access_token: 'acc-1', refresh_token: 'ref-1', expires_in: 7200 });
+			}
+			if (req.url === '/oauth/token' && body?.grant_type === 'refresh_token') {
+				return json(body.refresh_token === 'ref-1' && body.code_verifier ? 200 : 400, { access_token: 'acc-2', refresh_token: 'ref-2', expires_in: 7200 });
+			}
+			if (req.url === '/api/v4/user') {
+				return json(req.headers.authorization === 'Bearer acc-1' ? 200 : 401, { username: 'oauth-user' });
+			}
+			json(404, {});
+		});
+	});
+	await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+	const port = (server.address() as { port: number }).port;
+	const origin = `http://127.0.0.1:${port}`;
+	const env = vscode.env as any;
+	const openExternal = env.openExternal;
+	const authorize: URL[] = [];
+	env.openExternal = async (u: vscode.Uri) => {
+		const url = new URL(u.toString(true));
+		authorize.push(url);
+		setTimeout(() => void api._test.handleToolUri(vscode.Uri.parse(`${vscode.env.uriScheme}://marlonlange.changeline/gitlab-oauth?code=the-code&state=${url.searchParams.get('state')}`)), 100);
+		return true;
+	};
+	await setting('gitlab.oauthApplications', [`${origin}=client-1`]);
+	const host = `127.0.0.1:${port}`;
+	try {
+		const account = await api._test.hosting.logInToGitLabAccount(origin);
+		assert.deepEqual(account, { kind: 'gitlab', host, login: 'oauth-user' });
+		const page = authorize[0];
+		assert.equal(page.origin + page.pathname, `${origin}/oauth/authorize`, 'the authorization page of the server opened in the browser');
+		assert.deepEqual([page.searchParams.get('client_id'), page.searchParams.get('code_challenge_method'), page.searchParams.get('redirect_uri')], ['client-1', 'S256', `${vscode.env.uriScheme}://marlonlange.changeline/gitlab-oauth`]);
+		assert.ok(api._test.hosting.accounts().some((a) => a.host === host && a.login === 'oauth-user'), 'stored as an account');
+		assert.equal(await api._test.hosting.tokenOfAccount('gitlab', host, 'oauth-user'), 'acc-1');
+		const key = `changeline.token.gitlab.${host}.oauth-user`;
+		const stored = JSON.parse((await s.context.secrets.get(key))!);
+		await s.context.secrets.store(key, JSON.stringify({ ...stored, expires: 0 }));
+		assert.equal(await api._test.hosting.tokenOfAccount('gitlab', host, 'oauth-user'), 'acc-2', 'an expired token is renewed with the refresh token');
+		assert.equal(JSON.parse((await s.context.secrets.get(key))!).refresh, 'ref-2', 'the new refresh token is stored');
+		assert.ok(requests.some((r) => r.path === '/oauth/token' && r.body?.grant_type === 'refresh_token'));
+	} finally {
+		env.openExternal = openExternal;
+		const a = api._test.hosting.accounts().find((x) => x.host === host);
+		if (a) {
+			await api._test.hosting.removeAccount(a);
+		}
+		await setting('gitlab.oauthApplications', undefined);
+		server.close();
+	}
+});
+
 test('compare with clipboard, log in a new tab and ignored files', async () => {
 	const services = api._test.services;
 	const repo = services().repos.repositories[0];

@@ -517,5 +517,7 @@
 	"config.confirmDropCommits": "Vor dem Verwerfen von Commits im Log nachfragen (*Ask for confirmation to drop commits*).",
 	"color.deletedFromFileSystemForeground": "Dateien, die im Dateisystem gelöscht, aber noch nicht aus Git entfernt sind (*Deleted from file system*).",
 	"color.copiedForeground": "Kopierte Dateien (*Copied*).",
-	"color.changelistConflictForeground": "Dateien mit einem Changelist-Konflikt: bearbeitet, obwohl sie zu einer nicht aktiven Changelist gehören (*Changelist conflict*)."
+	"color.changelistConflictForeground": "Dateien mit einem Changelist-Konflikt: bearbeitet, obwohl sie zu einer nicht aktiven Changelist gehören (*Changelist conflict*).",
+	"config.commit.messageInspectionSeverity": "Severity jeder Commit-Message-Inspection (*Severity* unter Settings › Version Control › Commit): wie ihre Probleme unter der Nachricht angezeigt werden.",
+	"config.gitlab.oauthApplications": "OAuth-Anwendungen von GitLab-Servern für *Log In to gitlab.com* und *Log In to Custom Server* (*Custom Server OAuth Applications*): ein Eintrag `https://gitlab.example.com=client_id` pro Server. Die Anwendung ist nicht vertraulich, mit den Scopes `api` und `read_user` und der Redirect-URI `vscode://marlonlange.changeline/gitlab-oauth`."
 }

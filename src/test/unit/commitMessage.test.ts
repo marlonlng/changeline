@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { addBlankLine, completeWord, wordAt, wrapBody, wrapTyping } from '../../shared/commitMessage';
+import { addBlankLine, completeWord, inspectionSeverities, wordAt, wrapBody, wrapTyping } from '../../shared/commitMessage';
 import { hostingIssueRules, jiraRule, linkIssues, previewIssueRule, youTrackRule } from '../../shared/issueLinks';
 
 test('wrapTyping: breaks a body line at its last space before the margin, never the subject', () => {
@@ -55,4 +55,10 @@ test('JIRA and YouTrack patterns and the preview of an issue navigation link', (
 	]);
 	assert.deepEqual(previewIssueRule('nothing', { pattern: 'BUG\\d+', link: 'x' }), []);
 	assert.equal(previewIssueRule('x', { pattern: '(', link: 'x' }), undefined, 'an invalid pattern');
+});
+
+test('inspectionSeverities: Warning by default, the JetBrains severities per inspection, invalid values fall back', () => {
+	assert.deepEqual(inspectionSeverities(undefined), { subjectLength: 'warning', blankLine: 'warning', bodyLineLength: 'warning' });
+	assert.deepEqual(inspectionSeverities({ subjectLength: 'error', blankLine: 'weakWarning', bodyLineLength: 'loud' }), { subjectLength: 'error', blankLine: 'weakWarning', bodyLineLength: 'warning' });
+	assert.equal(inspectionSeverities({ bodyLineLength: 'info' }).bodyLineLength, 'info');
 });

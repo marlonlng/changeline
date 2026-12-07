@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import { CreatePrParams, Fetcher, HostingError, HostingProvider, LineCommentParams, PrDetails, PrFile, PrQuery, PrReviewer, PrState, PrTimelineItem, PrUpdate, PrUser, PullRequest, request, ReviewVerdict, unlessForbidden } from './types';
 import { issueReference } from '../shared/issueLinks';
+import { gitLabAuthHeaders } from './oauthToken';
 
 
 function user(u: any): PrUser {
@@ -84,7 +85,7 @@ export class GitLabProvider implements HostingProvider {
 
 	private async call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
 		const token = await this.token();
-		return request<T>(this.fetcher, `${this.apiUrl}${path}`, token ? { 'PRIVATE-TOKEN': token } : {}, method, body);
+		return request<T>(this.fetcher, `${this.apiUrl}${path}`, gitLabAuthHeaders(token), method, body);
 	}
 
 	private get base(): string {
@@ -134,7 +135,7 @@ export class GitLabProvider implements HostingProvider {
 		const form = new FormData();
 		form.append('file', new Blob([data]), name);
 		const token = await this.token();
-		const res = await this.fetcher(`${this.apiUrl}${this.base}/uploads`, { method: 'POST', headers: token ? { 'PRIVATE-TOKEN': token } : {}, body: form });
+		const res = await this.fetcher(`${this.apiUrl}${this.base}/uploads`, { method: 'POST', headers: gitLabAuthHeaders(token), body: form });
 		if (res.status >= 400) {
 			throw new HostingError(`POST ${this.base}/uploads failed: ${res.status}`, res.status);
 		}

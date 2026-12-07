@@ -3,7 +3,7 @@ import type { CommitController } from '../commit';
 import { canGenerateMessage, commitDiff, generateCommitMessage, pickModel } from '../generateMessage';
 import { forgetIssueRules, issueRules } from '../issueLinks';
 import { services } from '../services';
-import { messageInspections } from '../shared/commitMessage';
+import { inspectionSeverities, messageInspections } from '../shared/commitMessage';
 import type { IssueRule } from '../shared/issueLinks';
 import { capitalize, config } from '../util';
 import { DialogOverlay, withDialogOrigin } from '../webviews/dialogOverlay';
@@ -259,6 +259,7 @@ export class CommitMessageView implements vscode.WebviewViewProvider, vscode.Dis
 			subjectLimit: config('commit.subjectLengthLimit', 72),
 			bodyLimit: config('commit.bodyLineLengthLimit', 72),
 			inspections: messageInspections(config<unknown>('commit.messageInspections', true)),
+			severities: inspectionSeverities(config<unknown>('commit.messageInspectionSeverity', {})),
 			todoPattern: config('commit.todoPattern', '\\b(TODO|FIXME)\\b'),
 			testTask: config('commit.testTask', ''),
 			afterCommitTask: config('commit.afterCommitTask', ''),

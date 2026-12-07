@@ -429,6 +429,9 @@ function shelfLocation(fallback: string): string {
  * is cancelled, 2 for a missing file.
  */
 export async function handleToolUri(uri: vscode.Uri): Promise<void> {
+	if ((await import('./hosting/gitlabOAuth')).handleOAuthUri(uri)) {
+		return;
+	}
 	const fs = await import('fs');
 	const path = await import('path');
 	const { parseToolQuery } = await import('./shared/toolCommand');

@@ -101,6 +101,18 @@ export function messageInspections(value: unknown): MessageInspections {
 	return { subjectLength: v.subjectLength !== false, blankLine: v.blankLine !== false, bodyLineLength: v.bodyLineLength !== false };
 }
 
+/** The severity of a commit message inspection (JetBrains: Severity of each inspection): how its problems are shown. */
+export type InspectionSeverity = 'error' | 'warning' | 'weakWarning' | 'info';
+
+const SEVERITIES: readonly InspectionSeverity[] = ['error', 'warning', 'weakWarning', 'info'];
+
+/** The severities of `changeline.commit.messageInspectionSeverity`, Warning where nothing (valid) is set. */
+export function inspectionSeverities(value: unknown): Record<keyof MessageInspections, InspectionSeverity> {
+	const v = value && typeof value === 'object' ? (value as Partial<Record<keyof MessageInspections, unknown>>) : {};
+	const pick = (s: unknown): InspectionSeverity => (SEVERITIES.includes(s as InspectionSeverity) ? (s as InspectionSeverity) : 'warning');
+	return { subjectLength: pick(v.subjectLength), blankLine: pick(v.blankLine), bodyLineLength: pick(v.bodyLineLength) };
+}
+
 /** The problems the enabled inspections find in a commit message; a limit of 0 turns its length inspection off. */
 export function messageProblems(message: string, inspections: MessageInspections, subjectLimit: number, bodyLimit: number): MessageProblem[] {
 	const problems: MessageProblem[] = [];

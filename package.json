@@ -4177,6 +4177,47 @@
 					},
 					"additionalProperties": false
 				},
+				"changeline.commit.messageInspectionSeverity": {
+					"type": "object",
+					"default": {
+						"subjectLength": "warning",
+						"blankLine": "warning",
+						"bodyLineLength": "warning"
+					},
+					"markdownDescription": "%config.commit.messageInspectionSeverity%",
+					"properties": {
+						"subjectLength": {
+							"type": "string",
+							"enum": [
+								"error",
+								"warning",
+								"weakWarning",
+								"info"
+							],
+							"default": "warning"
+						},
+						"blankLine": {
+							"type": "string",
+							"enum": [
+								"error",
+								"warning",
+								"weakWarning",
+								"info"
+							],
+							"default": "warning"
+						},
+						"bodyLineLength": {
+							"type": "string",
+							"enum": [
+								"error",
+								"warning",
+								"weakWarning",
+								"info"
+							],
+							"default": "warning"
+						}
+					}
+				},
 				"changeline.commit.signOff": {
 					"type": "boolean",
 					"default": false,
@@ -5025,6 +5066,14 @@
 					"type": "array",
 					"default": [],
 					"markdownDescription": "%config.github.enterpriseHosts%",
+					"items": {
+						"type": "string"
+					}
+				},
+				"changeline.gitlab.oauthApplications": {
+					"type": "array",
+					"default": [],
+					"markdownDescription": "%config.gitlab.oauthApplications%",
 					"items": {
 						"type": "string"
 					}

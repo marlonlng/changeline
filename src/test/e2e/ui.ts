@@ -768,6 +768,13 @@ test('commit message view: inspections, options, commit button, amend, message h
 	await v.waitFor(`[...document.querySelectorAll('.problems .problem')].some((p) => /Subject line is too long/.test(p.textContent))`, 'subject length inspection');
 	await v.type('textarea.message', 'Short subject\nno blank line');
 	await v.waitFor(`[...document.querySelectorAll('.problems .problem')].some((p) => /Missing blank line/.test(p.textContent))`, 'blank line inspection');
+	assert.ok(await v.eval(`[...document.querySelectorAll('.problems .problem.severity-warning')].some((p) => /Missing blank line/.test(p.textContent))`), 'Warning by default');
+	await setting('commit.messageInspectionSeverity', { blankLine: 'error' });
+	try {
+		await v.waitFor(`[...document.querySelectorAll('.problems .problem.severity-error')].some((p) => /Missing blank line/.test(p.textContent) && !!p.querySelector('.codicon-error'))`, 'the severity of the inspection is used');
+	} finally {
+		await setting('commit.messageInspectionSeverity', undefined);
+	}
 
 	const typeInsert = (value: string) =>
 		v.eval(`(() => { const el = document.querySelector('textarea.message'); el.focus(); el.value = ${JSON.stringify(value)}; el.selectionStart = el.selectionEnd = el.value.length; el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'x' })); })()`);

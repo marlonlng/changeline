@@ -1820,5 +1820,19 @@
 	"Failed checks will not prevent a commit": "Fehlgeschlagene Prüfungen verhindern keinen Commit",
 	"last commit": "letzter Commit",
 	"Deleted from file system": "Aus dem Dateisystem gelöscht",
-	"Enable automatic mapping detection": "Zuordnungen automatisch erkennen"
+	"Enable automatic mapping detection": "Zuordnungen automatisch erkennen",
+	"$(gitlab) Log In to gitlab.com...": "$(gitlab) Bei gitlab.com anmelden...",
+	"$(gitlab) Log In to Custom Server...": "$(gitlab) Bei eigenem Server anmelden...",
+	"$(warning) Git credential helper is enabled, so these accounts are not used for Git operations": "$(warning) Der Git Credential Helper ist aktiv, daher werden diese Konten nicht für Git-Operationen verwendet",
+	"Select to change changeline.useCredentialHelper": "Auswählen, um changeline.useCredentialHelper zu ändern",
+	"{0} did not accept the login ({1}).": "{0} hat die Anmeldung nicht akzeptiert ({1}).",
+	"Enter Client ID...": "Client-ID eingeben...",
+	"Open Applications Page": "Seite der Anwendungen öffnen",
+	"No OAuth application is configured for {0}. Register one there (non-confidential, scopes api and read_user) with the redirect URI {1}, then enter its client ID.": "Für {0} ist keine OAuth-Anwendung eingerichtet. Registrieren Sie dort eine (nicht vertraulich, Scopes api und read_user) mit der Redirect-URI {1} und geben Sie dann ihre Client-ID ein.",
+	"Client ID of the OAuth application on {0}": "Client-ID der OAuth-Anwendung auf {0}",
+	"Enter the client ID": "Geben Sie die Client-ID ein",
+	"Log In to Custom Server": "Bei eigenem Server anmelden",
+	"Server URL": "Server-URL",
+	"Enter the URL of the GitLab server": "Geben Sie die URL des GitLab-Servers ein",
+	"Log in to {0} in the browser...": "Im Browser bei {0} anmelden..."
 }

@@ -2,7 +2,7 @@ import '../common/base.css';
 import './style.css';
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { addBlankLine, completeWord, MessageInspections, messageProblems, wordAt, wrapBody, wrapTyping } from '../../src/shared/commitMessage';
+import { addBlankLine, completeWord, InspectionSeverity, MessageInspections, messageProblems, wordAt, wrapBody, wrapTyping } from '../../src/shared/commitMessage';
 import { IssueRule, linkIssues } from '../../src/shared/issueLinks';
 import { Checkbox, IconButton } from '../common/components';
 import { call, on, send } from '../common/rpc';
@@ -44,6 +44,7 @@ interface ViewState {
 	subjectLimit: number;
 	bodyLimit: number;
 	inspections: MessageInspections;
+	severities?: Record<keyof MessageInspections, InspectionSeverity>;
 	todoPattern: string;
 	testTask: string;
 	afterCommitTask: string;
@@ -91,18 +92,22 @@ function caretPoint(el: HTMLTextAreaElement, pos: number): { x: number; y: numbe
 
 interface Problem {
 	text: string;
+	severity: InspectionSeverity;
 	fix?: { label: string; apply: (message: string) => string };
 }
 
-function inspect(message: string, inspections: MessageInspections, subjectLimit: number, bodyLimit: number): Problem[] {
+const SEVERITY_ICON: Record<InspectionSeverity, string> = { error: 'error', warning: 'warning', weakWarning: 'warning', info: 'info' };
+
+function inspect(message: string, inspections: MessageInspections, subjectLimit: number, bodyLimit: number, severities?: Record<keyof MessageInspections, InspectionSeverity>): Problem[] {
 	return messageProblems(message, inspections, subjectLimit, bodyLimit).map((p): Problem => {
+		const severity = severities?.[p.kind] ?? 'warning';
 		switch (p.kind) {
 			case 'subjectLength':
-				return { text: t('Subject line is too long: {0} > {1} characters', p.length, p.limit) };
+				return { text: t('Subject line is too long: {0} > {1} characters', p.length, p.limit), severity };
 			case 'blankLine':
-				return { text: t('Missing blank line between subject and body'), fix: { label: t('Add Blank Line'), apply: addBlankLine } };
+				return { text: t('Missing blank line between subject and body'), severity, fix: { label: t('Add Blank Line'), apply: addBlankLine } };
 			default:
-				return { text: t('Body line {0} is longer than {1} characters', p.line, p.limit), fix: { label: t('Reformat'), apply: (m) => wrapBody(m, p.limit) } };
+				return { text: t('Body line {0} is longer than {1} characters', p.line, p.limit), severity, fix: { label: t('Reformat'), apply: (m) => wrapBody(m, p.limit) } };
 		}
 	});
 }
@@ -137,7 +142,7 @@ function App() {
 		sendTimer.current = window.setTimeout(() => send('setMessage', { message: m }), 250);
 	};
 
-	const problems = useMemo(() => (st ? inspect(message, st.inspections, st.subjectLimit, st.bodyLimit) : []), [message, st?.subjectLimit, st?.bodyLimit, st?.inspections]);
+	const problems = useMemo(() => (st ? inspect(message, st.inspections, st.subjectLimit, st.bodyLimit, st.severities) : []), [message, st?.subjectLimit, st?.bodyLimit, st?.inspections, st?.severities]);
 	const [tasks, setTasks] = useState<string[]>([]);
 	useEffect(() => {
 		if (showOptions) {
@@ -347,8 +352,8 @@ function App() {
 			{problems.length > 0 && (
 				<div class="problems">
 					{problems.map((p) => (
-						<div class="problem">
-							<span class="codicon codicon-warning" /> {p.text}
+						<div class={`problem severity-${p.severity}`}>
+							<span class={`codicon codicon-${SEVERITY_ICON[p.severity]}`} /> {p.text}
 							{p.fix && (
 								<button class="jg-link fix" onClick={() => updateMessage(p.fix!.apply(message))}>
 									{p.fix.label}

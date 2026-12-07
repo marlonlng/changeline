@@ -7,6 +7,8 @@ import { GitHubProvider } from './github';
 import { GitLabProvider } from './gitlab';
 import type { Fetcher, HostingProvider } from './types';
 import { hostFetch, hostFetcher } from './http';
+import { freshOAuthToken, logInToGitLab } from './gitlabOAuth';
+import { gitLabAuthHeaders, OAuthSecret, parseOAuthSecret } from './oauthToken';
 
 export interface Hosting {
 	provider: HostingProvider;
@@ -43,6 +45,30 @@ export function knownHosts(): { github: string[]; gitlab: string[] } {
 }
 
 const accountKey = (a: Account) => `${tokenKey(a)}.${a.login}`;
+
+/** The access token of an account: a stored token, or the token of a browser login (renewed when it expired). */
+async function accountSecretToken(a: Account): Promise<string | undefined> {
+	const secrets = services().context.secrets;
+	const stored = await secrets.get(accountKey(a));
+	const oauth = parseOAuthSecret(stored);
+	return oauth ? freshOAuthToken(oauth, (s) => secrets.store(accountKey(a), JSON.stringify(s))) : stored || undefined;
+}
+
+/** JetBrains' Log In to gitlab.com / Log In to Custom Server: the browser login, stored as an account. */
+export async function logInToGitLabAccount(server?: string): Promise<Account | undefined> {
+	const result = await logInToGitLab(server);
+	return result && addOAuthAccount(result.origin, result.login, result.secret);
+}
+
+/** Stores the account of a browser login to GitLab (JetBrains: Log In to gitlab.com / Log In to Custom Server). */
+export async function addOAuthAccount(origin: string, login: string, secret: OAuthSecret): Promise<Account> {
+	const account: Account = { kind: 'gitlab', host: new URL(origin).host, login };
+	await services().context.secrets.store(accountKey(account), JSON.stringify(secret));
+	const list = accounts().filter((a) => !(a.kind === account.kind && a.host === account.host && a.login === account.login));
+	await services().context.globalState.update(ACCOUNTS_KEY, [...list, account]);
+	cache.clear();
+	return account;
+}
 const defaultKey = (kind: string, host: string) => `changeline.defaultAccount.${kind}.${host}`;
 
 /** The account used for a server in this workspace: the one set as default, else the first one. */
@@ -75,7 +101,7 @@ export async function accountToken(kind: string, host: string, interactive = fal
 	}
 	const a = defaultAccount(kind, host);
 	const secrets = services().context.secrets;
-	return (a && (await secrets.get(accountKey(a)))) || (await secrets.get(tokenKey({ kind, host }))) || undefined;
+	return (a && (await accountSecretToken(a))) || (await secrets.get(tokenKey({ kind, host }))) || undefined;
 }
 
 /**
@@ -85,7 +111,7 @@ export async function accountToken(kind: string, host: string, interactive = fal
 /** The stored token of one account of a server (e.g. the account chosen in a Share by field). */
 export async function tokenOfAccount(kind: string, host: string, login: string): Promise<string | undefined> {
 	const a = accounts().find((x) => x.kind === kind && x.host === host && x.login === login);
-	return a ? (await services().context.secrets.get(accountKey(a))) || undefined : undefined;
+	return a ? accountSecretToken(a) : undefined;
 }
 
 export async function chooseAccountToken(target: HostingTarget, fallback?: () => Promise<string>): Promise<string | undefined> {
@@ -103,7 +129,7 @@ export async function chooseAccountToken(target: HostingTarget, fallback?: () =>
 		[...list].sort((a, b) => Number(b.login === preferred?.login) - Number(a.login === preferred?.login)).map((a) => ({ label: `${target.kind === 'gitlab' ? '$(gitlab)' : '$(github)'} ${a.login}`, description: a.login === preferred?.login ? vscode.l10n.t('default') : undefined, account: a })),
 		{ title: vscode.l10n.t('Account for {0}', target.host), placeHolder: vscode.l10n.t('The account that shares the project') },
 	);
-	return pick ? (await services().context.secrets.get(accountKey(pick.account))) || undefined : undefined;
+	return pick ? accountSecretToken(pick.account) : undefined;
 }
 
 /** Checks a token against the server and stores it as an account; returns the account. */
@@ -201,7 +227,7 @@ export async function pickGitLabProject(): Promise<string | undefined> {
 	const projects = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Loading your GitLab projects...') }, async () => {
 		const all: { path_with_namespace: string; description?: string; http_url_to_repo: string; ssh_url_to_repo: string; visibility?: string }[] = [];
 		for (let page = 1; page <= 20; page++) {
-			const res = await hostFetch(`${target.apiUrl}/projects?membership=true&per_page=100&page=${page}&order_by=last_activity_at&simple=true`, { headers: { 'PRIVATE-TOKEN': token } });
+			const res = await hostFetch(`${target.apiUrl}/projects?membership=true&per_page=100&page=${page}&order_by=last_activity_at&simple=true`, { headers: gitLabAuthHeaders(token) });
 			if (!res.ok) {
 				throw new Error(vscode.l10n.t('GitLab answered {0}', String(res.status)));
 			}
@@ -311,7 +337,7 @@ export async function shareOnGitLab(repo: Repository | undefined): Promise<void>
 	if (!token) {
 		return;
 	}
-	const namespaces = await hostFetch(`${target.apiUrl}/namespaces?per_page=100`, { headers: { 'PRIVATE-TOKEN': token } })
+	const namespaces = await hostFetch(`${target.apiUrl}/namespaces?per_page=100`, { headers: gitLabAuthHeaders(token) })
 		.then(async (res) => (res.ok ? ((await res.json()) as { id: number; full_path: string; kind: string }[]) : []))
 		.catch(() => []);
 	const result = await (await import('../webviews/dialogPanel')).showDialog({
@@ -348,7 +374,7 @@ export async function shareOnGitLab(repo: Repository | undefined): Promise<void>
 	}
 	try {
 		const created = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Sharing project on GitLab...') }, async () => {
-			const headers = { 'PRIVATE-TOKEN': token, 'Content-Type': 'application/json' };
+			const headers = { ...gitLabAuthHeaders(token), 'Content-Type': 'application/json' };
 			const ns = String(v.namespace ?? '').trim();
 			let namespaceId = namespaces.find((n) => n.full_path === ns)?.id;
 			if (ns && namespaceId === undefined) {
