@@ -3340,7 +3340,11 @@ test('worktrees: Create Anyway for a branch checked out elsewhere, Delete the wo
 		view.repoRoot = reviewRepo.root;
 		cmds.executeCommand = async (id: string, ...rest: unknown[]) => (id === 'workbench.action.closeWindow' ? void closed.push(id) : exec.call(cmds, id, ...rest));
 		try {
-			assert.equal(await api._test.pullRequests.offerWorktreeRemoval(5), true);
+			const removed = await waitFor(async () => {
+				await s.repos.openRepository(review);
+				return api._test.pullRequests.offerWorktreeRemoval(5);
+			}, 'the review worktree offered for deletion (a rescan drops repositories outside the workspace, the window of a real review has it as its folder)', 15000);
+			assert.equal(removed, true);
 		} finally {
 			view.repoRoot = previous;
 		}

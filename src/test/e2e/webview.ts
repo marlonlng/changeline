@@ -14,7 +14,7 @@ export class Webview {
 		try {
 			return await this.evalOnce<T>(expression);
 		} catch (e) {
-			const gone = e instanceof Error && /Session with given id not found|Cannot find context with specified id/.test(e.message);
+			const gone = frameGone(e);
 			if (!(e instanceof CdpTimeoutError) && !gone) {
 				throw e;
 			}
@@ -23,6 +23,38 @@ export class Webview {
 			}
 			debug(`retrying after ${(e as Error).message}: ${expression.slice(0, 80)}`);
 			return this.evalOnce<T>(expression);
+		}
+	}
+
+	/**
+	 * Runs a user action (click, key) whose effect may close the webview: when the frame goes away while answering,
+	 * the action counts as done unless the webview is still there, then it is tried once more there.
+	 */
+	private async act<T>(expression: string, done: T): Promise<T> {
+		try {
+			return await this.evalOnce<T>(expression);
+		} catch (e) {
+			if (e instanceof CdpTimeoutError) {
+				return this.evalOnce<T>(expression);
+			}
+			if (!frameGone(e)) {
+				throw e;
+			}
+			forgetSession(this.target.sessionId);
+			const again = await find(this.matcher, 1500).catch(() => undefined);
+			if (!again) {
+				return done;
+			}
+			this.target = again;
+			try {
+				return await this.evalOnce<T>(expression);
+			} catch (e2) {
+				if (!frameGone(e2)) {
+					throw e2;
+				}
+				forgetSession(this.target.sessionId);
+				return done;
+			}
 		}
 	}
 
@@ -72,7 +104,7 @@ export class Webview {
 
 	/** Clicks the element (the nth match), failing when it does not exist. */
 	async click(selector: string, nth = 0): Promise<void> {
-		const ok = await this.eval<boolean>(`(() => { const el = document.querySelectorAll(${JSON.stringify(selector)})[${nth}]; if (!el) return false; el.scrollIntoView({ block: 'center' }); el.click(); return true; })()`);
+		const ok = await this.act<boolean>(`(() => { const el = document.querySelectorAll(${JSON.stringify(selector)})[${nth}]; if (!el) return false; el.scrollIntoView({ block: 'center' }); el.click(); return true; })()`, true);
 		if (!ok) {
 			throw new Error(`${this.title}: no element ${selector} [${nth}]`);
 		}
@@ -96,7 +128,7 @@ export class Webview {
 
 	/** Clicks the first element matching the selector whose text contains `text`. */
 	async clickText(selector: string, text: string): Promise<void> {
-		const ok = await this.eval<boolean>(`(() => { const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent.includes(${JSON.stringify(text)})); if (!el) return false; el.scrollIntoView({ block: 'center' }); el.click(); return true; })()`);
+		const ok = await this.act<boolean>(`(() => { const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent.includes(${JSON.stringify(text)})); if (!el) return false; el.scrollIntoView({ block: 'center' }); el.click(); return true; })()`, true);
 		if (!ok) {
 			throw new Error(`${this.title}: no ${selector} with text "${text}"`);
 		}
@@ -104,7 +136,7 @@ export class Webview {
 
 	key(key: string, mods: { shift?: boolean; alt?: boolean; ctrl?: boolean; meta?: boolean } = {}, target = 'window'): Promise<unknown> {
 		const init = JSON.stringify({ key, shiftKey: !!mods.shift, altKey: !!mods.alt, ctrlKey: !!mods.ctrl, metaKey: !!mods.meta, bubbles: true, cancelable: true });
-		return this.eval(`(${target === 'window' ? 'window' : `document.querySelector(${JSON.stringify(target)})`}).dispatchEvent(new KeyboardEvent('keydown', ${init}))`);
+		return this.act(`(${target === 'window' ? 'window' : `document.querySelector(${JSON.stringify(target)})`}).dispatchEvent(new KeyboardEvent('keydown', ${init}))`, true);
 	}
 }
 
@@ -138,6 +170,11 @@ async function connection(): Promise<Cdp> {
 		});
 	}
 	return cdp;
+}
+
+/** Whether a CDP call failed because its frame was closed. */
+function frameGone(e: unknown): boolean {
+	return e instanceof Error && /Session with given id not found|Cannot find context with specified id/.test(e.message);
 }
 
 /** Drops a session whose frame was closed, so the next call finds the webview again. */

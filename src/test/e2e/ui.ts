@@ -275,15 +275,18 @@ test('diff viewer: undo and redo a revert, edit in the unified viewer, annotatio
 		await w.key('z', { ctrl: true });
 		await waitFor(() => read('undo-diff.txt') === changedText, 'undone again');
 
-		await w.eval(`(() => {
+		await w.waitFor(
+			`(() => {
 			const body = document.querySelector('.pane.r');
 			const row = [...body.querySelectorAll('.line')].find((l) => l.textContent.includes('LINE 55'));
 			const top = row.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
 			const o = document.querySelector('.jg-overview');
 			const r = o.getBoundingClientRect();
 			o.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + 5, clientY: r.top + (top / body.scrollHeight) * r.height }));
-		})()`);
-		await w.waitFor(`!!document.querySelector('.jg-lens') && document.querySelector('.jg-lens').textContent.includes('LINE 55')`, 'code lens of the lines at that height of the scrollbar');
+			return !!document.querySelector('.jg-lens') && document.querySelector('.jg-lens').textContent.includes('LINE 55');
+		})()`,
+			'code lens of the lines at that height of the scrollbar (the pointer moves there until the viewer has laid out the undone text)',
+		);
 		await w.eval(`document.querySelector('.jg-overview').dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }))`);
 
 		await w.select('select[title="Viewer"]', 'unified');

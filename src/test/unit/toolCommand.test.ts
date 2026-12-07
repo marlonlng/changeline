@@ -51,7 +51,7 @@ test('launchers encode absolute paths, pass them to the VS Code CLI and exit wit
 const powershell = ['pwsh', 'powershell'].find((exe) => cp.spawnSync(exe, ['-NoProfile', '-Command', 'exit 0']).status === 0);
 
 test('Windows launchers run: the PowerShell script (and on Windows the .cmd files) encode the paths and pass on the exit code', { skip: process.platform !== 'win32' && !powershell ? 'no PowerShell on this machine' : false }, () => {
-	const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-winlauncher-')));
+	const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-winlauncher-')));
 	try {
 		const capture = path.join(dir, 'url.txt');
 		const js = path.join(dir, 'fake.js');
