@@ -5,6 +5,7 @@ import { moveChunkToChangelist } from '../commands/changelistPicker';
 import { EMPTY_REF } from '../content';
 import { commitFileTarget, DiffContext, DiffSide, DiffTarget, openDiff, openNativeDiff, sideFile, sideUri } from '../diff';
 import type { Repository } from '../git/repository';
+import { globalValue, setGlobalValue } from '../globalState';
 import { services } from '../services';
 import { applyChunks, chunkKey, diffLines, HighlightMode, isBinary, splitChunks, splitLines, WhitespaceMode } from '../shared/diff';
 import type { LineChange } from '../shared/lineChanges';
@@ -204,7 +205,7 @@ export class DiffSession implements vscode.Disposable {
 	}
 
 	private settings(): DiffViewSettings {
-		const stored = services().context.globalState.get<Partial<DiffViewSettings>>(SETTINGS_KEY, {});
+		const stored = globalValue<Partial<DiffViewSettings>>(SETTINGS_KEY, {});
 		return {
 			whitespace: stored.whitespace ?? config<WhitespaceMode>('diff.ignoreWhitespace', 'none'),
 			sideBySide: stored.sideBySide ?? config('diff.sideBySide', true),
@@ -457,8 +458,7 @@ export class DiffSession implements vscode.Disposable {
 				return undefined;
 			},
 			saveSettings: async (p: Partial<DiffViewSettings>) => {
-				const current = services().context.globalState.get<Partial<DiffViewSettings>>(SETTINGS_KEY, {});
-				await services().context.globalState.update(SETTINGS_KEY, { ...current, ...p });
+				await setGlobalValue(SETTINGS_KEY, { ...globalValue<Partial<DiffViewSettings>>(SETTINGS_KEY, {}), ...p });
 			},
 			setLocked: async (p: { locked: boolean }) => {
 				this.locked = p.locked;

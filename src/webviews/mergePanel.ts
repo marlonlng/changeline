@@ -6,6 +6,7 @@ import { externalDiffConfigured, externalMergeConfigured, runExternalMerge, show
 import { pickModel, resolveConflictWithAi } from '../generateMessage';
 import { openDiff } from '../diff';
 import type { Repository } from '../git/repository';
+import { globalValue, setGlobalValue } from '../globalState';
 import { services } from '../services';
 import type { ConflictInfo } from '../shared/types';
 import { basename, config, plural, samePath, shortHash } from '../util';
@@ -44,7 +45,7 @@ interface MergeViewSettings {
 }
 
 function mergeSettings(): MergeViewSettings {
-	const stored = services().context.globalState.get<Partial<MergeViewSettings>>(SETTINGS_KEY, {});
+	const stored = globalValue<Partial<MergeViewSettings>>(SETTINGS_KEY, {});
 	return {
 		whitespace: stored.whitespace ?? 'none',
 		highlight: stored.highlight ?? 'words',
@@ -160,8 +161,7 @@ export class MergePanel extends WebviewPanelBase {
 				}
 			},
 			saveSettings: async (p: Partial<MergeViewSettings>) => {
-				const state = services().context.globalState;
-				await state.update(SETTINGS_KEY, { ...state.get<Partial<MergeViewSettings>>(SETTINGS_KEY, {}), ...p });
+				await setGlobalValue(SETTINGS_KEY, { ...globalValue<Partial<MergeViewSettings>>(SETTINGS_KEY, {}), ...p });
 			},
 			apply: async (p: { result: string; unresolved: number }) => {
 				if (p.unresolved > 0) {

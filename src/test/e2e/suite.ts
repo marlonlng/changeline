@@ -307,6 +307,23 @@ test('Select Opened File in Changes View selects the file of the active editor a
 	}
 });
 
+test('global state: a newer value of the diff settings survives the echo of an earlier write', async () => {
+	const { globalValue, setGlobalValue } = api._test.globalState;
+	const state = api._test.services().context.globalState;
+	const key = 'changeline.test.echo';
+	try {
+		await setGlobalValue(key, { whitespace: 'formatting' });
+		const newer = setGlobalValue(key, { whitespace: 'none' });
+		await state.update(key, { whitespace: 'formatting' });
+		assert.deepEqual(globalValue(key, {}), { whitespace: 'none' }, 'readers get the newest value while the store still has the old one');
+		await newer;
+		assert.deepEqual(state.get(key), { whitespace: 'none' }, 'the newest value is written again');
+		assert.deepEqual(globalValue(key, {}), { whitespace: 'none' });
+	} finally {
+		await state.update(key, undefined);
+	}
+});
+
 test('compare with clipboard, log in a new tab and ignored files', async () => {
 	const services = api._test.services;
 	const repo = services().repos.repositories[0];
