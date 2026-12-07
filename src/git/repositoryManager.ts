@@ -167,8 +167,12 @@ export class RepositoryManager implements vscode.Disposable {
 		void this.offerUnregistered();
 	}
 
-	/** Repositories below the workspace folders that are not registered: deeper than the scan depth or created later. */
+	/**
+	 * Repositories below the workspace folders that are not registered: deeper than the scan depth. One within the scan
+	 * depth that is not registered is still being created (git init, clone) and is registered by the next scan.
+	 */
 	private async findUnregistered(): Promise<void> {
+		const scanDepth = config<number>('repositoryScanMaxDepth', 1);
 		const registered = new Set(this.repos.map((r) => realKey(r.root)));
 		const ignored = new Set(mappedDirs('ignored').map(realKey));
 		const dirs: string[] = [];
@@ -184,7 +188,7 @@ export class RepositoryManager implements vscode.Disposable {
 			} catch {
 				return;
 			}
-			if (level > 0 && entries.some((e) => e.name === '.git')) {
+			if (level > Math.max(0, scanDepth) && entries.some((e) => e.name === '.git')) {
 				const key = realKey(dir);
 				if (!registered.has(key) && !ignored.has(key)) {
 					dirs.push(dir);
