@@ -461,7 +461,8 @@ body {
 }
 
 .details-message {
-	flex: none;
+	flex: 0 1 auto;
+	min-height: 40px;
 	padding: 6px 10px;
 	user-select: text;
 }
