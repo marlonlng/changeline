@@ -268,6 +268,7 @@ test('partial changelists with core.autocrlf: a file with LF on disk keeps its c
 		await repo.refresh();
 		cl.move([file.abs], second.id);
 		cl.setIncluded([file.abs], true);
+		await waitFor(() => view.includedFiles().some((f) => f.abs === file.abs), 'crlf.txt included for the second commit');
 		assert.equal(await commit.commit({ message: 'second crlf chunk', amend: false, push: false, options: commit.options }), true);
 	} finally {
 		cp.execFileSync('git', ['config', '--unset', 'core.autocrlf'], { cwd: ws });

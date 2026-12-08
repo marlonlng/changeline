@@ -2073,8 +2073,7 @@ test('Shelve Changes dialog: summary of the checked files, collapsible directori
 		await d.waitFor(`${summary} === '2 of 2 files selected: 2 modified'`, 'summary of the checked files', 10000, summary);
 		await d.clickText('.checklist .jg-row label', 'shelve-ui/two.txt');
 		await d.waitFor(`${summary} === '1 of 2 files selected: 1 modified'`, 'the summary follows the checkboxes', 10000, summary);
-		await d.waitFor(`[...document.querySelectorAll('.buttons .jg-btn')].some((b) => b.textContent.includes('Group by Directory'))`, 'Group by Directory button rendered');
-		await d.clickText('.buttons .jg-btn', 'Group by Directory');
+		await d.waitFor(`(() => { const b = [...document.querySelectorAll('.buttons .jg-btn')].find((x) => x.textContent.includes('Group by Directory')); b?.click(); return !!b; })()`, 'Group by Directory clicked');
 		let g = d;
 		await waitFor(async () => {
 			g = await webview('Shelve Changes');
