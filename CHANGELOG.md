@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0
+
+Usability pass over all webviews: no control is clipped, covered or too small, also in narrow windows and with the secondary side bar open.
+
+- Toolbars: items that do not fit move into a More Actions menu (⋯) instead of being cut off; drop-down lists keep their width and appear in the menu with check marks
+- Log: the Branches pane has its search field on its own row and its view options (Show Tags, Group by Directory) under Branches Pane Settings; the commit list keeps a minimum width, the diff preview on the right moves below the commits when there is no room, and the log scrolls sideways when even the minimum widths do not fit
+- Log details: the commit message uses the full width and height of its area and shrinks in short panels
+- Commit message view: the commit buttons always stay visible, the commit options scroll with the view
+- Menus stay inside the window and scroll when they are taller; dialogs shown as overlay keep their buttons visible and scroll their fields
+- Diff viewer: the actions between the two sides no longer overlap; truncated file and branch names show the full name as tooltip
+- Fixed hosting accounts that could be missing right after they were added
+
 ## 0.4.0
 
 Parity with the Git workflow of JetBrains IDEs, checked against every page of the version control help and against PhpStorm 2025.3 (see `docs/jetbrains-parity-audit.md`).
