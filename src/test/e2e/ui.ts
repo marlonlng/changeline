@@ -1909,8 +1909,12 @@ test('compare panel: Show Diff and Ctrl+D for the selected file, Swap Branches f
 test('dialogs: New Branch validates the name and creates the branch without checkout', async () => {
 	void vscode.commands.executeCommand('changeline.newBranch', repo());
 	const d = await webview(/^Create New Branch from /);
-	await d.type('.field input[type="text"]', 'bad~name');
-	await d.waitFor(`document.querySelector('.field .error')?.textContent === "'bad~name' is not a valid branch name" && document.querySelector('.buttons .jg-btn.primary').disabled`, 'invalid name rejected');
+	await d.waitFor(
+		`(() => { const i = document.querySelector('.field input[type="text"]'); if (i && i.value !== 'bad~name') { i.focus(); i.value = 'bad~name'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); } return document.querySelector('.field .error')?.textContent === "'bad~name' is not a valid branch name" && document.querySelector('.buttons .jg-btn.primary').disabled; })()`,
+		'invalid name rejected',
+		10000,
+		`JSON.stringify({ value: document.querySelector('.field input[type="text"]')?.value, error: document.querySelector('.field .error')?.textContent ?? null })`,
+	);
 	await d.type('.field input[type="text"]', 'with space');
 	await d.waitFor(`!document.querySelector('.field .error')`, 'spaces are replaced by the cleanup symbol instead of being rejected');
 	await d.type('.field input[type="text"]', 'feature');
@@ -2073,7 +2077,7 @@ test('Shelve Changes dialog: summary of the checked files, collapsible directori
 		await d.waitFor(`${summary} === '2 of 2 files selected: 2 modified'`, 'summary of the checked files', 10000, summary);
 		await d.clickText('.checklist .jg-row label', 'shelve-ui/two.txt');
 		await d.waitFor(`${summary} === '1 of 2 files selected: 1 modified'`, 'the summary follows the checkboxes', 10000, summary);
-		await d.waitFor(`(() => { const b = [...document.querySelectorAll('.buttons .jg-btn')].find((x) => x.textContent.includes('Group by Directory')); b?.click(); return !!b; })()`, 'Group by Directory clicked');
+		await d.waitFor(`(() => { const b = [...document.querySelectorAll('.buttons .jg-btn')].find((x) => x.textContent.includes('Group by Directory')); if (b) setTimeout(() => b.click(), 0); return !!b; })()`, 'Group by Directory clicked');
 		let g = d;
 		await waitFor(async () => {
 			g = await webview('Shelve Changes');
