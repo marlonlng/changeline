@@ -736,7 +736,7 @@ test('Git console: Create Gist of what the console shows (network stubbed)', asy
 		requests.push({ url: String(url), body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
 		return new Response(JSON.stringify(String(url).endsWith('/gists') ? { html_url: 'https://gist.github.com/me/2' } : { message: 'not stubbed' }), { status: String(url).endsWith('/gists') ? 201 : 404, headers: { 'Content-Type': 'application/json' } });
 	};
-	await ctx.globalState.update('changeline.accounts', [{ kind: 'github', host: 'github.com', login: 'first' }]);
+	await api._test.globalState.setGlobalValue('changeline.accounts', [{ kind: 'github', host: 'github.com', login: 'first' }]);
 	await ctx.secrets.store('changeline.token.github.github.com.first', 'tok-first');
 	const restore = stubWindow({ info: () => undefined });
 	try {
@@ -754,7 +754,7 @@ test('Git console: Create Gist of what the console shows (network stubbed)', asy
 		restore();
 		g.fetch = realFetch;
 		api._test.setDialogResponder(undefined);
-		await ctx.globalState.update('changeline.accounts', undefined);
+		await api._test.globalState.setGlobalValue('changeline.accounts', undefined);
 		await ctx.secrets.delete('changeline.token.github.github.com.first');
 		api._test.hosting.forgetHosting();
 	}
@@ -3460,7 +3460,7 @@ test('accounts, gist of several files, GitLab snippet and Share Project with an 
 		{ kind: 'github', host: 'github.com', login: 'first' },
 		{ kind: 'github', host: 'github.com', login: 'second' },
 	];
-	await ctx.globalState.update('changeline.accounts', accounts);
+	await api._test.globalState.setGlobalValue('changeline.accounts', accounts);
 	await ctx.secrets.store('changeline.token.github.github.com.first', 'tok-first');
 	await ctx.secrets.store('changeline.token.github.github.com.second', 'tok-second');
 	await ctx.secrets.store('changeline.token.gitlab.gitlab.com', 'gl-token');
@@ -3521,7 +3521,7 @@ test('accounts, gist of several files, GitLab snippet and Share Project with an 
 		restore();
 		g.fetch = realFetch;
 		api._test.setDialogResponder(undefined);
-		await ctx.globalState.update('changeline.accounts', undefined);
+		await api._test.globalState.setGlobalValue('changeline.accounts', undefined);
 		for (const key of ['changeline.token.github.github.com.first', 'changeline.token.github.github.com.second', 'changeline.token.gitlab.gitlab.com']) {
 			await ctx.secrets.delete(key);
 		}
@@ -4698,7 +4698,7 @@ test('Create Pull Request: another head branch, reviewers and assignees picked f
 	await repo.run(['init', '--bare', '-q', bare]);
 	await repo.addRemote('upstream', 'https://github.com/acme/site.git');
 	await repo.addRemote('fork', bare);
-	await s.context.globalState.update('changeline.accounts', [{ kind: 'github', host: 'github.com', login: 'me' }]);
+	await api._test.globalState.setGlobalValue('changeline.accounts', [{ kind: 'github', host: 'github.com', login: 'me' }]);
 	await s.context.secrets.store('changeline.token.github.github.com.me', 'tok');
 	g.fetch = async (url: string, init?: { method?: string; body?: string }) => {
 		const u = String(url);
@@ -4737,7 +4737,7 @@ test('Create Pull Request: another head branch, reviewers and assignees picked f
 		restore();
 		g.fetch = realFetch;
 		api._test.setDialogResponder(undefined);
-		await s.context.globalState.update('changeline.accounts', undefined);
+		await api._test.globalState.setGlobalValue('changeline.accounts', undefined);
 		await s.context.secrets.delete('changeline.token.github.github.com.me');
 		await repo.removeRemote('upstream').catch(() => undefined);
 		await repo.removeRemote('fork').catch(() => undefined);
@@ -5190,7 +5190,7 @@ test('GitHub login choice without an account, account choice of Share Project, G
 	const file = path.join(ws, 'gist-login.txt');
 	fs.writeFileSync(file, 'gist\n');
 	try {
-		await ctx.globalState.update('changeline.accounts', undefined);
+		await api._test.globalState.setGlobalValue('changeline.accounts', undefined);
 		api._test.hosting.forgetHosting();
 		choose = (labels) => labels.find((l) => l.includes('Log In with Token'));
 		api._test.setDialogResponder((spec) => (spec.title === 'Create Gist' ? { button: 'ok', values: { name: 'gist-login.txt', description: '', secret: true, open: false } } : undefined));
@@ -5201,7 +5201,7 @@ test('GitHub login choice without an account, account choice of Share Project, G
 		assert.equal(requests.find((r) => r.url.endsWith('/gists'))?.auth, 'Bearer gh-new-token', 'the gist is created with the new token');
 		assert.deepEqual(api._test.hosting.accounts().map((a) => `${a.kind}:${a.host}:${a.login}`), ['github:github.com:newbie'], 'the token became an account');
 
-		await ctx.globalState.update('changeline.accounts', [
+		await api._test.globalState.setGlobalValue('changeline.accounts', [
 			{ kind: 'github', host: 'github.com', login: 'first' },
 			{ kind: 'github', host: 'github.com', login: 'second' },
 			{ kind: 'gitlab', host: 'gitlab.com', login: 'gl1' },
@@ -5231,7 +5231,7 @@ test('GitHub login choice without an account, account choice of Share Project, G
 		await vscode.commands.executeCommand('changeline.gitlab.share');
 		assert.equal(requests.filter((r) => r.url.includes('/api/v4/namespaces')).at(-1)?.auth, 'gl2-token', 'the chosen GitLab account shares the project');
 
-		await ctx.globalState.update('changeline.accounts', undefined);
+		await api._test.globalState.setGlobalValue('changeline.accounts', undefined);
 		await ctx.secrets.store('changeline.token.gitlab.gitlab.com', 'gl-token');
 		choose = (labels, title) => (title === 'Clone from GitLab' ? labels.find((l) => l.endsWith('team/p2-1')) : labels.find((l) => l === 'HTTPS'));
 		const url = await api._test.hosting.pickGitLabProject();
@@ -5244,7 +5244,7 @@ test('GitHub login choice without an account, account choice of Share Project, G
 		Object.assign(w, { showQuickPick: original.quickPick, createInputBox: original.inputBox });
 		auth.getSession = original.getSession;
 		api._test.setDialogResponder(undefined);
-		await ctx.globalState.update('changeline.accounts', undefined);
+		await api._test.globalState.setGlobalValue('changeline.accounts', undefined);
 		for (const key of ['github.github.com.newbie', 'github.github.com.first', 'github.github.com.second', 'gitlab.gitlab.com.gl1', 'gitlab.gitlab.com.gl2', 'gitlab.gitlab.com']) {
 			await ctx.secrets.delete(`changeline.token.${key}`);
 		}

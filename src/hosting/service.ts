@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { Repository } from '../git/repository';
+import { globalValue, setGlobalValue } from '../globalState';
 import { services } from '../services';
 import { config } from '../util';
 import { detectHosting, detectHostingTargets, githubApiUrl, HostingTarget } from './detect';
@@ -32,7 +33,7 @@ export interface Account {
 const ACCOUNTS_KEY = 'changeline.accounts';
 
 export function accounts(): Account[] {
-	return services().context.globalState.get<Account[]>(ACCOUNTS_KEY, []);
+	return globalValue<Account[]>(ACCOUNTS_KEY, []);
 }
 
 /** Extra GitHub and GitLab hosts: the settings plus the servers of the accounts (a Log In makes a server known). */
@@ -65,7 +66,7 @@ export async function addOAuthAccount(origin: string, login: string, secret: OAu
 	const account: Account = { kind: 'gitlab', host: new URL(origin).host, login };
 	await services().context.secrets.store(accountKey(account), JSON.stringify(secret));
 	const list = accounts().filter((a) => !(a.kind === account.kind && a.host === account.host && a.login === account.login));
-	await services().context.globalState.update(ACCOUNTS_KEY, [...list, account]);
+	await setGlobalValue(ACCOUNTS_KEY, [...list, account]);
 	cache.clear();
 	return account;
 }
@@ -143,14 +144,14 @@ export async function addAccount(kind: 'github' | 'gitlab', host: string, token:
 	const account: Account = { kind, host, login: String(me.login ?? me.username ?? 'unknown') };
 	await services().context.secrets.store(accountKey(account), token);
 	const list = accounts().filter((a) => !(a.kind === kind && a.host === host && a.login === account.login));
-	await services().context.globalState.update(ACCOUNTS_KEY, [...list, account]);
+	await setGlobalValue(ACCOUNTS_KEY, [...list, account]);
 	cache.clear();
 	return account;
 }
 
 export async function removeAccount(a: Account): Promise<void> {
 	await services().context.secrets.delete(accountKey(a));
-	await services().context.globalState.update(ACCOUNTS_KEY, accounts().filter((x) => !(x.kind === a.kind && x.host === a.host && x.login === a.login)));
+	await setGlobalValue(ACCOUNTS_KEY, accounts().filter((x) => !(x.kind === a.kind && x.host === a.host && x.login === a.login)));
 	cache.clear();
 }
 

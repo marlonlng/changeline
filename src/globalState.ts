@@ -6,7 +6,7 @@ const SETTLE_DELAYS_MS = [100, 400, 1500];
 
 /** A value of the extension's global state, including a write that VS Code has not confirmed yet. */
 export function globalValue<T>(key: string, fallback: T): T {
-	return intended.has(key) ? (intended.get(key) as T) : services().context.globalState.get<T>(key, fallback);
+	return intended.has(key) ? ((intended.get(key) as T | undefined) ?? fallback) : services().context.globalState.get<T>(key, fallback);
 }
 
 /**
