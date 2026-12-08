@@ -61,7 +61,7 @@ body.vscode-high-contrast-light {
 	border-bottom: 1px solid var(--jg-border);
 }
 
-.commit-info {
+.diff-commit-info {
 	flex: none;
 	max-height: 30%;
 	overflow: auto;
@@ -71,22 +71,22 @@ body.vscode-high-contrast-light {
 	user-select: text;
 }
 
-.commit-info .commit-message {
+.diff-commit-info .commit-message {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
 
-.commit-info .commit-meta {
+.diff-commit-info .commit-meta {
 	margin-top: 4px;
 	font-size: 0.92em;
 }
 
-.commit-info .commit-meta .codicon {
+.diff-commit-info .commit-meta .codicon {
 	font-size: 12px;
 	vertical-align: -1px;
 }
 
-.commit-info .commit-hash {
+.diff-commit-info .commit-hash {
 	font-family: var(--jg-mono);
 }
 
@@ -790,7 +790,7 @@ body.vscode-high-contrast-light {
 	background: color-mix(in srgb, var(--vscode-charts-blue) 6%, var(--vscode-editorGutter-background, var(--vscode-editor-background)));
 }
 
-.commit-info .commit-hash.jg-link {
+.diff-commit-info .commit-hash.jg-link {
 	cursor: pointer;
 }
 

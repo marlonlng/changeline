@@ -951,6 +951,13 @@ test('log: graph, labels, details, merge parents, text filter, highlight, collap
 	await v.select('.details-pane select.parent-select', '1');
 	await v.waitFor(`document.querySelector('.details-title')?.textContent === '1 file changed'`, 'changes relative to the second parent', 10000, `document.querySelector('.details-title')?.textContent`);
 	assert.match(await v.text('.commit-info .subject'), /^Merge branch 'theirs-br'/);
+	assert.deepEqual(
+		await v.eval(
+			`(() => { const m = document.querySelector('.details-message'); const c = m.querySelector('.commit-info'); const s = getComputedStyle(c); const p = getComputedStyle(m); return { maxHeight: s.maxHeight, overflowY: s.overflowY, fullWidth: Math.abs(c.getBoundingClientRect().width - (m.clientWidth - parseFloat(p.paddingLeft) - parseFloat(p.paddingRight))) < 1 }; })()`,
+		),
+		{ maxHeight: 'none', overflowY: 'visible', fullWidth: true },
+		'commit message fills the details message area',
+	);
 	await v.click('button[title="Show Diff Preview"]');
 	await v.waitFor(`document.querySelectorAll('.preview-pane .pane.r .ch').length > 0 && document.querySelectorAll('.preview-pane .bands path').length > 0`, 'diff preview of the first changed file next to the details');
 	await v.click('button[title="Show Diff Preview"]');

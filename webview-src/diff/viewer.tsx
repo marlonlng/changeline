@@ -942,7 +942,7 @@ export function DiffViewer({ rpc, embedded }: { rpc: DiffRpc; embedded?: boolean
 			</div>
 			{error && <div class="banner jg-error">{error}</div>}
 			{data.commit && (
-				<div class="commit-info">
+				<div class="diff-commit-info">
 					<div class="commit-message">
 						{linkIssues(data.commit.body.trim() ? `${data.commit.subject}\n\n${data.commit.body.trim()}` : data.commit.subject, data.commit.issueRules).map((p) =>
 							p.url ? (
