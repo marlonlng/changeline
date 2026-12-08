@@ -387,6 +387,143 @@ test('GitLab: Log In to Custom Server through the browser (OAuth with PKCE); the
 	}
 });
 
+test('keymap parity: Close Unmodified Tabs, Remove from VCS, Unshelve and Remove', async () => {
+	const s = api._test.services();
+	const repo = mainRepo();
+	const view = api._test.changesView;
+	await commitFile('km-keep.txt', 'keep\n', 'keymap files');
+	await commitFile('km-tracked.txt', 'tracked\n', 'keymap tracked');
+	try {
+		fs.writeFileSync(repo.absolutePath('km-keep.txt'), 'keep changed\n');
+		await repo.refresh();
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await vscode.window.showTextDocument(vscode.Uri.file(repo.absolutePath('km-keep.txt')), { preview: false });
+		await vscode.window.showTextDocument(vscode.Uri.file(repo.absolutePath('km-tracked.txt')), { preview: false });
+		await vscode.commands.executeCommand('changeline.closeUnmodifiedTabs');
+		const labels = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).map((t) => t.label);
+		await waitFor(() => !labels().includes('km-tracked.txt'), 'the tab of the unmodified file closed');
+		assert.ok(labels().includes('km-keep.txt'), 'the tab of the changed file stays');
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+
+		fs.writeFileSync(repo.absolutePath('km-tracked.txt'), 'tracked changed\n');
+		await repo.refresh();
+		const node = await waitFor(() => view.allFiles().find((f) => f.change.path === 'km-tracked.txt' && f.group === 'changelist'), 'km-tracked.txt changed');
+		const restore = stubWindow({ warning: (_m, items) => items.find((i) => i === 'Remove') });
+		try {
+			await vscode.commands.executeCommand('changeline.changes.removeFromVcs', node);
+		} finally {
+			restore();
+		}
+		await waitFor(async () => (await repo.refresh(), repo.state.untracked.some((c) => c.path === 'km-tracked.txt')), 'Remove from VCS keeps the file as an unversioned file');
+		assert.equal(read('km-tracked.txt'), 'tracked changed\n', 'the file stays on disk');
+		await repo.run(['reset', '-q', 'HEAD', '--', 'km-tracked.txt']);
+		await repo.run(['checkout', '--', 'km-tracked.txt']);
+		await repo.refresh();
+
+		const change = repo.state.changes.find((c) => c.path === 'km-keep.txt')!;
+		const list = await s.shelf.shelve('unshelve and remove', [{ repo, change }]);
+		assert.equal(read('km-keep.txt'), 'keep\n', 'shelved');
+		await vscode.commands.executeCommand('changeline.shelf.unshelveAndRemove', { type: 'list', list });
+		await waitFor(() => read('km-keep.txt') === 'keep changed\n', 'unshelved');
+		await waitFor(async () => !(await s.shelf.list()).some((l) => l.id === list.id && !l.deleted && l.repos.some((r) => r.files.length)), 'and removed from the shelf');
+	} finally {
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await repo.run(['checkout', '--', 'km-keep.txt', 'km-tracked.txt']).catch(() => undefined);
+		await repo.refresh();
+	}
+});
+
+test('keymap parity: Compare with Latest Repository Version, Run Commit Checks, Commit All when Nothing Is Staged', async () => {
+	const s = api._test.services();
+	const repo = mainRepo();
+	const os = await import('os');
+	const original = repo.state.branch!;
+	const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'changeline-latest-'));
+	await repo.run(['init', '--bare', '-q', bare]);
+	await repo.addRemote('latestremote', bare);
+	try {
+		await commitFile('latest.txt', 'v1\n', 'latest v1');
+		const v1 = (await repo.revParse('HEAD'))!;
+		await repo.run(['checkout', '-q', '-b', 'latest-tmp']);
+		await commitFile('latest.txt', 'v2 upstream\n', 'latest v2');
+		await repo.run(['push', '-q', 'latestremote', 'HEAD:refs/heads/latest-up']);
+		await repo.run(['checkout', '-q', '-b', 'latest-local', v1]);
+		await repo.run(['branch', '-D', 'latest-tmp']);
+		await repo.run(['fetch', '-q', 'latestremote']);
+		await repo.run(['branch', '--set-upstream-to=latestremote/latest-up']);
+		await repo.refresh();
+		await waitFor(() => repo.state.upstream === 'latestremote/latest-up', 'tracked branch known');
+		await vscode.commands.executeCommand('changeline.compareWithLatestRepositoryVersion', vscode.Uri.file(repo.absolutePath('latest.txt')));
+		const panel = await waitFor(() => api._test.diffPanel(), 'diff with the latest repository version');
+		const d = (await panel.request('ready')) as { left: string; right: string; leftTitle: string };
+		assert.deepEqual([d.left, d.right, d.leftTitle], ['v2 upstream\n', 'v1\n', 'latestremote/latest-up']);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+
+		const commit = api._test.commit;
+		fs.writeFileSync(repo.absolutePath('latest.txt'), 'v1\n// TODO keymap check\n');
+		await repo.refresh();
+		const node = await waitFor(() => api._test.changesView.allFiles().find((f) => f.change.path === 'latest.txt' && f.group === 'changelist'), 'latest.txt changed');
+		s.changelists.includeOnly([node.abs]);
+		await commit.setOptions({ checkTodo: true, runTests: false, analyzeCode: false });
+		const shown: string[] = [];
+		const restore = stubWindow({ warning: (m) => (shown.push(m), undefined), info: (m) => (shown.push(m), undefined) });
+		try {
+			const problems = await commit.runCommitChecks();
+			assert.equal(problems.length, 1, 'Run Commit Checks finds the new TODO');
+			assert.match(problems[0], /TODO/);
+			assert.equal((await repo.getCommit('HEAD')).subject, 'latest v1', 'nothing committed');
+		} finally {
+			restore();
+			await commit.setOptions({ checkTodo: false });
+		}
+
+		await setting('commit.useStagingArea', true);
+		await setting('commit.commitAllWhenNothingStaged', true);
+		await waitFor(() => api._test.changesView.stagingMode, 'staging area mode');
+		await repo.refresh();
+		assert.equal(repo.state.staged.length, 0, 'nothing staged');
+		assert.equal(await commit.commit({ message: 'commit all when nothing is staged', amend: false, push: false, options: commit.options }), true);
+		assert.equal((await repo.getCommit('HEAD')).subject, 'commit all when nothing is staged');
+		assert.equal((await repo.getContent('HEAD', 'latest.txt')).toString(), 'v1\n// TODO keymap check\n', 'the tracked change was committed');
+	} finally {
+		await setting('commit.useStagingArea', undefined);
+		await setting('commit.commitAllWhenNothingStaged', undefined);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await repo.run(['checkout', '-q', '-f', original]).catch(() => undefined);
+		await repo.run(['branch', '-D', 'latest-local']).catch(() => undefined);
+		await repo.run(['branch', '-D', 'latest-tmp']).catch(() => undefined);
+		await repo.removeRemote('latestremote').catch(() => undefined);
+		await repo.refresh();
+		await removeTree(bare);
+	}
+});
+
+test('keymap parity: Switch to a File, Switch to Blank Editor and Switch to Recent in the blank diff', async () => {
+	const repo = mainRepo();
+	const w = vscode.window as any;
+	const open = w.showOpenDialog;
+	const pick = w.showQuickPick;
+	try {
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		await vscode.workspace.openTextDocument(vscode.Uri.file(repo.absolutePath('b.txt')));
+		await vscode.commands.executeCommand('changeline.blankDiff');
+		const diff = () => vscode.window.tabGroups.activeTabGroup.activeTab?.input as vscode.TabInputTextDiff | undefined;
+		await waitFor(() => diff() instanceof vscode.TabInputTextDiff, 'blank diff');
+		w.showOpenDialog = async () => [vscode.Uri.file(repo.absolutePath('a.txt'))];
+		await vscode.commands.executeCommand('changeline.blankDiff.switchToFile');
+		await waitFor(() => diff()?.modified.fsPath === vscode.Uri.file(repo.absolutePath('a.txt')).fsPath && diff()?.original.scheme === 'untitled', 'the focused side shows the chosen file');
+		w.showQuickPick = async (items: any) => (await items).find((i: any) => i.label === 'b.txt');
+		await vscode.commands.executeCommand('changeline.blankDiff.switchToRecent');
+		await waitFor(() => diff()?.modified.fsPath === vscode.Uri.file(repo.absolutePath('b.txt')).fsPath, 'switched to a recent file');
+		await vscode.commands.executeCommand('changeline.blankDiff.switchToBlank');
+		await waitFor(() => diff()?.modified.scheme === 'untitled', 'back to a blank editor');
+	} finally {
+		w.showOpenDialog = open;
+		w.showQuickPick = pick;
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+	}
+});
+
 test('compare with clipboard, log in a new tab and ignored files', async () => {
 	const services = api._test.services;
 	const repo = services().repos.repositories[0];

@@ -1369,6 +1369,12 @@ test('compare directories: states, filters and synchronize; three-side diff of a
 		fs.utimesSync(path.join(a, 'samesize.txt'), now, now);
 		await w.select('select[title="Compare by"]', 'contents');
 		await w.waitFor(`[...document.querySelectorAll('.entry.different')].some((e) => e.textContent.includes('samesize.txt'))`, 'different contents differ');
+		await w.clickText('.entry', 'samesize.txt');
+		await w.eval(`[...document.querySelectorAll('.entry')].find((e) => e.textContent.includes('samesize.txt')).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 60 }))`);
+		await w.clickText('.jg-menu .item', 'Exclude from Results');
+		await w.waitFor(`![...document.querySelectorAll('.entry')].some((e) => e.textContent.includes('samesize.txt'))`, 'Exclude from Results hides the entry');
+		await w.click('button[title="Refresh"]');
+		await w.waitFor(`[...document.querySelectorAll('.entry')].some((e) => e.textContent.includes('samesize.txt'))`, 'Refresh brings it back');
 
 		fs.writeFileSync(path.join(a, 'crlf.txt'), 'x\r\ny\r\n');
 		fs.writeFileSync(path.join(b, 'crlf.txt'), 'x\ny\n');
@@ -1468,6 +1474,35 @@ test('compare directories: states, filters and synchronize; three-side diff of a
 		await repo().run(['branch', '-D', 'three-br', 'three-ours']).catch(() => undefined);
 		await repo().refresh();
 		await removeTree(base);
+	}
+});
+
+test('log: Show Only Affected Changes in the details while the log is filtered by paths', async () => {
+	const r = repo();
+	fs.mkdirSync(path.join(ws, 'aff'), { recursive: true });
+	fs.writeFileSync(path.join(ws, 'aff', 'one.txt'), 'one\n');
+	fs.writeFileSync(path.join(ws, 'aff-other.txt'), 'other\n');
+	await r.stage(['aff/one.txt', 'aff-other.txt']);
+	await r.commit({ message: 'affected changes commit' });
+	await r.refresh();
+	try {
+		await vscode.commands.executeCommand('changeline.showLog', { repo: r.root, hash: await r.revParse('HEAD') });
+		const v = await webview('Log');
+		const files = `[...document.querySelectorAll('.details-files .jg-file-tree .jg-row')].map((e) => e.textContent.trim()).join('|')`;
+		await v.waitFor(`${files}.includes('one.txt') && ${files}.includes('aff-other.txt')`, 'both files of the commit in the details', 15000, files);
+		assert.equal(await v.count('button[title="Show Only Affected Changes"]'), 0, 'the switch only exists with a paths filter');
+		api._test.logView.current!.setFilters({ paths: ['aff'] });
+		await v.waitFor(`!!document.querySelector('button[title="Show Only Affected Changes"]')`, 'the switch appears with the paths filter');
+		await v.waitFor(`[...document.querySelectorAll('.commit-row .text')].some((e) => e.textContent === 'affected changes commit')`, 'the commit still in the filtered log');
+		await v.clickText('.commit-row .text', 'affected changes commit');
+		await v.waitFor(`${files}.includes('aff-other.txt')`, 'all files while the switch is off', 15000, files);
+		await v.click('button[title="Show Only Affected Changes"]');
+		await v.waitFor(`${files}.includes('one.txt') && !${files}.includes('aff-other.txt')`, 'only the files below the filtered path', 10000, files);
+		await v.click('button[title="Show Only Affected Changes"]');
+		await v.waitFor(`${files}.includes('aff-other.txt')`, 'all files again', 10000, files);
+		api._test.logView.current!.setFilters({});
+	} finally {
+		await closeAll();
 	}
 });
 

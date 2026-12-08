@@ -131,7 +131,8 @@ async function openStashDiff(repo: Repository, stash: Awaited<ReturnType<Reposit
 	await openDiff({ targets, index: Math.max(0, files.indexOf(file)) });
 }
 
-export async function unshelveList(list: ShelvedList, only?: Set<string>): Promise<void> {
+/** Unshelves a list (or some of its files); `remove` removes the applied files from the shelf whatever the setting says (JetBrains' Unshelve and Remove). */
+export async function unshelveList(list: ShelvedList, only?: Set<string>, remove = config('shelf.removeAfterUnshelve', false)): Promise<void> {
 	const s = services();
 	const result = await s.shelf.unshelve(list, (root) => s.repos.getByRoot(root), only);
 	for (const c of result.conflicts) {
@@ -163,7 +164,7 @@ export async function unshelveList(list: ShelvedList, only?: Set<string>): Promi
 			}
 		}
 	});
-	if (config('shelf.removeAfterUnshelve', false) && applied.size) {
+	if (remove && applied.size) {
 		await s.shelf.removeFiles(list, applied);
 	}
 	if (result.skipped.length) {
@@ -301,6 +302,16 @@ export function registerStashShelfCommands(ctx: CommandContext, stashView: Stash
 		}
 		for (const { list, only } of lists) {
 			await unshelveList(list, only);
+		}
+	});
+	ctx.register('changeline.shelf.unshelveAndRemove', async (n?: ShelfNode, ns?: ShelfNode[]) => {
+		const lists = listsOf(n, ns).filter((l) => !l.list.deleted);
+		if (!lists.length) {
+			void vscode.window.showInformationMessage(vscode.l10n.t('Select shelved changes to unshelve.'));
+			return;
+		}
+		for (const { list, only } of lists) {
+			await unshelveList(list, only, true);
 		}
 	});
 	ctx.register('changeline.shelf.delete', async (n?: ShelfNode, ns?: ShelfNode[]) => {

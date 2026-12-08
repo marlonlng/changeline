@@ -274,6 +274,13 @@ export class CommitController implements vscode.Disposable {
 		let filesByRepo = new Map<Repository, FileNode[]>();
 		if (staging) {
 			repos = req.amend ? this.amendTargets() : this.targetRepositories();
+			if (!repos.length && !req.amend && config('commit.commitAllWhenNothingStaged', false)) {
+				for (const r of s.repos.repositories.filter((x) => x.state.unstaged.some((c) => c.status !== '?'))) {
+					await r.run(['add', '-u']);
+					await r.refresh();
+				}
+				repos = this.targetRepositories();
+			}
 		} else {
 			filesByRepo = groupByRepo(this.view.includedFiles());
 			repos = [...filesByRepo.keys()];
@@ -656,6 +663,54 @@ export class CommitController implements vscode.Disposable {
 				});
 			} else {
 				vscode.window.setStatusBarMessage(vscode.l10n.t('Commit checks passed'), 5000);
+			}
+			return problems;
+		});
+	}
+
+	/**
+	 * JetBrains' Run Commit Checks: the advanced commit checks (TODO, tests, code analysis) on the changes to commit,
+	 * without committing. Returns the problems found.
+	 */
+	async runCommitChecks(): Promise<string[]> {
+		const files = this.view.stagingMode ? this.view.allFiles().filter((f) => f.group === 'staged') : this.view.includedFiles();
+		if (!files.length) {
+			void vscode.window.showWarningMessage(this.view.stagingMode ? vscode.l10n.t('No changes staged for commit.') : vscode.l10n.t('No changes selected for commit.'));
+			return [];
+		}
+		const options = this.options;
+		if (!options.checkTodo && !options.runTests && !options.analyzeCode) {
+			void vscode.window.showInformationMessage(vscode.l10n.t('No advanced commit checks are turned on in the commit options.'));
+			return [];
+		}
+		return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Running commit checks...') }, async () => {
+			const problems: string[] = [];
+			if (options.checkTodo) {
+				const todos = await this.findTodos(files);
+				if (todos.length) {
+					problems.push(plural(todos.length, '{0} new TODO item found:', '{0} new TODO items found:') + ` ${todos.slice(0, 10).join(', ')}${todos.length > 10 ? ', …' : ''}`);
+				}
+			}
+			if (options.runTests) {
+				const result = await this.testTask();
+				if (result && result.exitCode !== 0) {
+					problems.push(vscode.l10n.t('Tests failed ("{0}" exited with code {1}).', result.label, result.exitCode ?? '?'));
+				}
+			}
+			if (options.analyzeCode) {
+				const { errors, warnings } = this.diagnostics(files);
+				if (errors || warnings) {
+					problems.push(vscode.l10n.t('Code analysis found {0} and {1} in the files to commit.', plural(errors, '{0} error', '{0} errors'), plural(warnings, '{0} warning', '{0} warnings')));
+				}
+			}
+			if (problems.length) {
+				void vscode.window.showWarningMessage(vscode.l10n.t('Commit checks found problems: {0}', problems.join(' ')), vscode.l10n.t('Show Problems')).then((choice) => {
+					if (choice) {
+						void vscode.commands.executeCommand('workbench.actions.view.problems');
+					}
+				});
+			} else {
+				void vscode.window.showInformationMessage(vscode.l10n.t('Commit checks passed'));
 			}
 			return problems;
 		});

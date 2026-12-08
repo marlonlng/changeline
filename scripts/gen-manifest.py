@@ -72,6 +72,9 @@ cmd('changeline.compareWithEditor', 'Compare File with Editor', 'diff')
 cmd('changeline.blankDiff', 'Open Blank Diff Window', 'diff')
 cmd('changeline.compareDirectories', 'Compare Directories', 'diff')
 cmd('changeline.blankDiff.threeSide', 'Switch to Three-Side Viewer', 'split-horizontal')
+cmd('changeline.blankDiff.switchToBlank', 'Switch to Blank Editor')
+cmd('changeline.blankDiff.switchToFile', 'Switch to a File...')
+cmd('changeline.blankDiff.switchToRecent', 'Switch to Recent...')
 cmd('changeline.externalDiff.test', 'Test Diff', 'link-external')
 cmd('changeline.externalDiff.testThreeSide', 'Test Three-Side Diff', 'link-external')
 cmd('changeline.installLauncher', 'Install Command-line Launcher', 'terminal')
@@ -84,6 +87,8 @@ cmd('changeline.annotate.close', 'Close Annotations', 'close')
 cmd('changeline.showDiff', 'Show Diff', 'diff')
 cmd('changeline.compareWithRevision', 'Compare with Revision...', 'git-compare')
 cmd('changeline.compareWithBranch', 'Compare with Branch...', 'git-compare')
+cmd('changeline.compareWithLatestRepositoryVersion', 'Compare with Latest Repository Version', 'git-compare')
+cmd('changeline.closeUnmodifiedTabs', 'Close Unmodified Tabs', 'close-all')
 cmd('changeline.showHistory', 'Show History', 'history')
 cmd('changeline.showHistoryForSelection', 'Show History for Selection', 'history')
 cmd('changeline.showCurrentRevision', 'Show Current Revision')
@@ -111,6 +116,8 @@ cmd('changeline.changes.saveToShelf', 'Save to Shelf', 'save')
 cmd('changeline.changes.compareThreeVersions', 'Compare HEAD, Staged and Local Versions', 'split-horizontal')
 cmd('changeline.changes.addToVcs', 'Add to VCS', 'add')
 cmd('changeline.changes.ignore', 'Add to .gitignore...', 'eye-closed')
+cmd('changeline.changes.removeFromVcs', 'Remove from VCS', 'remove')
+cmd('changeline.commit.runChecks', 'Run Commit Checks', 'checklist')
 cmd('changeline.changes.delete', 'Delete...', 'trash')
 cmd('changeline.changes.stage', 'Stage', 'add')
 cmd('changeline.changes.unstage', 'Unstage', 'remove')
@@ -136,6 +143,7 @@ cmd('changeline.changes.toggleIgnored', 'Show / Hide Ignored Files', 'eye')
 cmd('changeline.shelf.refresh', 'Refresh', 'refresh')
 cmd('changeline.shelf.unshelve', 'Unshelve...', 'arrow-circle-up')
 cmd('changeline.shelf.unshelveSilently', 'Unshelve Silently', 'arrow-circle-up')
+cmd('changeline.shelf.unshelveAndRemove', 'Unshelve and Remove', 'arrow-circle-up')
 cmd('changeline.shelf.delete', 'Delete', 'trash')
 cmd('changeline.shelf.restore', 'Restore', 'history')
 cmd('changeline.shelf.rename', 'Rename...', 'edit')
@@ -317,6 +325,8 @@ for _id in ['changeline.history.getRevision', 'changeline.history.annotate', 'ch
     palette.append(O(command=_id, when='false'))
 palette.append(O(command='changeline.stagedMarkers.showDiff', when='false'))
 palette.append(O(command='changeline.blankDiff.threeSide', when='changeline.blankDiffActive'))
+for _id in ['changeline.blankDiff.switchToBlank', 'changeline.blankDiff.switchToFile', 'changeline.blankDiff.switchToRecent']:
+    palette.append(O(command=_id, when='changeline.blankDiffActive'))
 palette.append(O(command='changeline.annotate.restoreHidden', when='changeline.annotateHidden'))
 palette.append(O(command='changeline.rollbackLines', when='changeline.hasRepository && editorIsOpen'))
 palette.append(O(command='changeline.moveLinesToChangelist', when='changeline.hasRepository && editorIsOpen && !changeline.stagingArea'))
@@ -343,6 +353,7 @@ menus['view/title'] = [
     O(command='changeline.changes.excludeAll', when=f'{CH} && !changeline.stagingArea', group='1_changelists@3'),
     O(command='changeline.changes.toggleStagingArea', when=CH, group='2_mode@1'),
     O(command='changeline.changes.toggleIgnored', when=CH, group='2_mode@2'),
+    O(command='changeline.commit.runChecks', when=CH, group='2_mode@3'),
     O(command='changeline.changes.createPatch', when=CH, group='3_patch@1'),
     O(command='changeline.applyPatch', when=CH, group='3_patch@2'),
     O(command='changeline.applyPatchFromClipboard', when=CH, group='3_patch@3'),
@@ -403,6 +414,7 @@ menus['view/item/context'] = [
     O(command='changeline.changes.copyPatch', when=f"{CH} && viewItem =~ /^changeline:(file|dir|changelist)/", group='3_shelve@3'),
     O(command='changeline.changes.addToVcs', when=f"{CH} && viewItem =~ /group=(unversioned|ignored)/", group='4_vcs@1'),
     O(command='changeline.changes.ignore', when=f"{CH} && viewItem =~ /group=unversioned/", group='4_vcs@2'),
+    O(command='changeline.changes.removeFromVcs', when=f"{CH} && viewItem =~ /^changeline:(file|dir)/ && viewItem =~ /group=(changelist|staged|unstaged)/", group='4_vcs@3'),
     O(command='changeline.changes.delete', when=f"{CH} && {FILE} && viewItem =~ /status=[^D]/", group='4_vcs@3'),
     O(command='changeline.changes.setActive', when=f"{CH} && viewItem =~ /^changeline:changelist/ && viewItem =~ /removable/ && !(viewItem =~ /;active/)", group='5_cl@1'),
     O(command='changeline.changes.newChangelist', when=f"{CH} && viewItem =~ /^changeline:changelist/", group='5_cl@2'),
@@ -417,6 +429,7 @@ menus['view/item/context'] = [
     O(command='changeline.shelf.restore', when="view == changeline.shelf && viewItem == 'changeline:shelfList;deleted'", group='inline@1'),
     O(command='changeline.shelf.unshelve', when="view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File|Dir)$/", group='1_unshelve@1'),
     O(command='changeline.shelf.unshelveSilently', when="view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File|Dir)$/", group='1_unshelve@2'),
+    O(command='changeline.shelf.unshelveAndRemove', when="view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File|Dir)$/", group='1_unshelve@3'),
     O(command='changeline.shelf.showDiff', when="view == changeline.shelf && viewItem =~ /^changeline:shelfFile/", group='2_view@1'),
     O(command='changeline.shelf.showDiffWithLocal', when="view == changeline.shelf && viewItem =~ /^changeline:shelfFile/", group='2_view@2'),
     O(command='changeline.shelf.createPatch', when="view == changeline.shelf && viewItem =~ /^changeline:shelfList/", group='2_view@2'),
@@ -531,6 +544,7 @@ GIT_FILE_ITEMS = [
     ('changeline.showDiff', '2_view@2', None),
     ('changeline.compareWithRevision', '2_view@3', None),
     ('changeline.compareWithBranch', '2_view@4', None),
+    ('changeline.compareWithLatestRepositoryVersion', '2_view@4b', None),
     ('changeline.compareWithClipboard', '2_view@5', None),
     ('changeline.showHistory', '3_history@1', None),
     ('changeline.showHistoryForSelection', '3_history@2', None),
@@ -565,6 +579,7 @@ menus['explorer/context'] = [
 ]
 menus['editor/title/context'] = [
     O(submenu='changeline.editorGit', when='changeline.hasRepository && resourceScheme == file', group='z_changeline@1'),
+    O(command='changeline.closeUnmodifiedTabs', when='changeline.hasRepository', group='1_close@9'),
     O(command='changeline.compareWith', when='resourceScheme == file', group='3_compare@1'),
 ]
 AN = 'changeline.annotateActive'
@@ -615,6 +630,9 @@ menus['editor/title'] = [
     O(command='changeline.pr.reviewModeOptions', when='changeline.reviewModeAvailable && resourceScheme == file', group='navigation@98'),
     O(command='changeline.applyPatch', when='changeline.hasRepository && resourceScheme == file && resourceExtname =~ /^\\.(patch|diff)$/', group='navigation@97'),
     O(command='changeline.blankDiff.threeSide', when='changeline.blankDiffActive', group='navigation@96'),
+    O(command='changeline.blankDiff.switchToBlank', when='changeline.blankDiffActive', group='1_switch@1'),
+    O(command='changeline.blankDiff.switchToFile', when='changeline.blankDiffActive', group='1_switch@2'),
+    O(command='changeline.blankDiff.switchToRecent', when='changeline.blankDiffActive', group='1_switch@3'),
 ]
 
 submenus = [
@@ -702,6 +720,7 @@ configuration = O(title='Changeline', properties=O([
     ('changeline.commit.checksAfterCommit', setting('boolean', True, 'Default for "Run advanced checks after a commit is done": Run tests, Analyze code and Check TODO run after the commit instead of before it.')),
     ('changeline.commit.nonModal', setting('boolean', True, 'Commit from the Commit tool window (*Use non-modal commit interface*). Off: Commit opens the Commit Changes dialog in an editor tab with the files, the message and the options; the tab can be moved to a window of its own.')),
     ('changeline.commit.toggleControls', setting('boolean', False, 'Hide the commit message and the checkboxes in Local Changes until Commit is invoked; they hide again after the commit (*Toggle commit controls* in the advanced settings of JetBrains IDEs).')),
+    ('changeline.commit.commitAllWhenNothingStaged', setting('boolean', False, 'With the staging area: Commit commits all tracked changes when nothing is staged (*Commit All when Nothing Is Staged*).')),
     ('changeline.commit.clearInitialMessage', setting('boolean', False, 'Clear the commit message after a commit (*Clear initial commit message*). Off: the message stays as the comment of the changelist, like in JetBrains IDEs.')),
     ('changeline.commit.largeFileLimit', setting('number', 50, 'Warn when committing files larger than this many MB (*Warn when committing files larger than*; 0 = off).')),
     ('changeline.commit.warnAboutBadFileNames', setting('boolean', True, 'Warn when committing files with names that might cause issues on other systems (reserved or invalid names on Windows; not checked on Windows).')),

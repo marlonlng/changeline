@@ -71,6 +71,7 @@ function App() {
 	const [selected, setSelected] = useState<string[]>([]);
 	const [ops, setOps] = useState<Map<string, SyncOp>>(new Map());
 	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+	const [excluded, setExcluded] = useState<Set<string>>(new Set());
 	const [pane, setPane] = useState<string | null>(null);
 
 	useEffect(() => {
@@ -115,7 +116,7 @@ function App() {
 	};
 
 	const matches = useMemo(() => pathFilter(filter), [filter]);
-	const shown = (data?.entries ?? []).filter((e) => show[e.state] && matches(e.path));
+	const shown = (data?.entries ?? []).filter((e) => show[e.state] && matches(e.path) && !excluded.has(e.path));
 	const differing = shown.filter((e) => e.state !== 'equal').map((e) => e.path);
 
 	useEffect(() => {
@@ -224,7 +225,14 @@ function App() {
 				<IconButton icon="arrow-circle-left" title={t('Mirror to Left')} disabled={!shown.length} onClick={() => mirror('left')} />
 				<IconButton icon="warning" title={t('Warn When Delete')} active={data.warnWhenDelete} onClick={() => run('setWarnWhenDelete', { on: !data.warnWhenDelete })} />
 				{data.externalDiff && <IconButton icon="link-external" title={data.externalDiffNames.length ? t('Compare with External Tool ({0})', data.externalDiffNames.join(', ')) : t('Compare with External Tool')} onClick={() => call('external')} />}
-				<IconButton icon="refresh" title={t('Refresh')} onClick={() => run('refresh')} />
+				<IconButton
+					icon="refresh"
+					title={t('Refresh')}
+					onClick={() => {
+						setExcluded(new Set());
+						void run('refresh');
+					}}
+				/>
 				<IconButton icon="question" title={t('Help (F1)')} onClick={() => call('help')} />
 			</div>
 			<div class="heads">
@@ -335,6 +343,14 @@ function App() {
 						...(data.externalDiff && selected.length === 1 ? [{ label: t('Show Diff in External Tool'), icon: 'link-external', onClick: () => void call('externalFile', { path: selected[0] }) }] : []),
 						'sep',
 						{ label: t('Synchronize Selected (Enter)'), icon: 'check', onClick: () => synchronize(pair) },
+						{
+							label: t('Exclude from Results'),
+							icon: 'eye-closed',
+							onClick: () => {
+								setExcluded(new Set([...excluded, ...selected]));
+								setSelected([]);
+							},
+						},
 						...(newPair ? [{ label: t('Compare New Files with Each Other'), icon: 'git-compare', onClick: () => void call('compareNew', newPair) }] : []),
 					]}
 				/>

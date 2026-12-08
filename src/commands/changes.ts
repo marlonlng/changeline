@@ -548,6 +548,17 @@ export function registerChangesCommands(ctx: CommandContext, view: ChangesView, 
 		}
 	});
 	ctx.register('changeline.changes.ignore', async (node?: ChangeNode, nodes?: ChangeNode[]) => addToGitignore(sel(node, nodes)));
+	ctx.register('changeline.changes.removeFromVcs', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
+		const files = sel(node, nodes).filter((f) => f.group !== 'unversioned' && f.group !== 'ignored' && f.change.status !== 'A' && f.change.status !== '?');
+		if (!files.length || !(await confirm(vscode.l10n.t('Remove {0} from Git? The files stay on disk as unversioned files.', plural(files.length, '{0} file', '{0} files')), vscode.l10n.t('Remove'), files.map((f) => f.change.path).slice(0, 10).join('\n')))) {
+			return;
+		}
+		for (const [repo, list] of groupByRepo(files)) {
+			await repo.removeFromIndex(list.map((f) => f.change.path));
+			await repo.refresh();
+		}
+	});
+	ctx.register('changeline.commit.runChecks', () => commit.runCommitChecks());
 	ctx.register('changeline.changes.delete', async (node?: ChangeNode, nodes?: ChangeNode[]) => {
 		const files = sel(node, nodes).filter((f) => f.change.status !== 'D');
 		if (!files.length || !(await confirm(vscode.l10n.t('Delete {0} from disk?', plural(files.length, '{0} file', '{0} files')), vscode.l10n.t('Delete'), files.map((f) => f.change.path).slice(0, 10).join('\n')))) {

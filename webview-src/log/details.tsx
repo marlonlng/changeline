@@ -111,8 +111,17 @@ export function IssueText({ text, rules, onHash }: { text: string; rules?: Issue
 	);
 }
 
-export function DetailsPane(props: { details?: Details; loading: boolean; logId: string; rootName?: string; highlightPath?: string; parentIndex: number; onParentChange: (index: number) => void; onNavigate: (hash: string) => void; onFileSelect?: (file: FileChange | undefined) => void; issueRules?: IssueRule[]; showMessage?: boolean; diffPreview?: boolean; onToggleDiffPreview?: () => void }) {
+export function DetailsPane(props: { details?: Details; loading: boolean; logId: string; rootName?: string; highlightPath?: string; parentIndex: number; onParentChange: (index: number) => void; onNavigate: (hash: string) => void; onFileSelect?: (file: FileChange | undefined) => void; issueRules?: IssueRule[]; showMessage?: boolean; diffPreview?: boolean; onToggleDiffPreview?: () => void; affectedPaths?: string[] }) {
 	const [groupByDir, setGroupByDir] = useState<boolean>(getState<{ detailsGroup: boolean }>().detailsGroup ?? true);
+	const [onlyAffected, setOnlyAffected] = useState<boolean>(getState<{ detailsOnlyAffected: boolean }>().detailsOnlyAffected ?? false);
+	const affected = (files: FileChange[], root?: string) => {
+		const prefixes = (props.affectedPaths ?? []).map((p) => (root && p.startsWith(`${root}/`) ? p.slice(root.length + 1) : p).replace(/\/+$/, ''));
+		if (!onlyAffected || !prefixes.length) {
+			return files;
+		}
+		const hit = (p?: string) => !!p && prefixes.some((x) => x === '' || x === '.' || p === x || p.startsWith(`${x}/`));
+		return files.filter((f) => hit(f.path) || hit(f.origPath));
+	};
 	const [selected, setSelected] = useState<string[]>([]);
 	const [selectedGroup, setSelectedGroup] = useState(0);
 	const [containing, setContaining] = useState<{ hash: string; branches: string[]; tags: string[] } | undefined>(undefined);
@@ -201,6 +210,17 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 				{groupByDir && <IconButton icon="expand-all" title={t('Expand All')} onClick={() => setCollapseAll({ all: false, n: (collapseAll?.n ?? 0) + 1 })} />}
 				{groupByDir && <IconButton icon="collapse-all" title={t('Collapse All')} onClick={() => setCollapseAll({ all: true, n: (collapseAll?.n ?? 0) + 1 })} />}
 				{props.onToggleDiffPreview && <IconButton icon="diff-single" title={t('Show Diff Preview')} active={props.diffPreview} onClick={props.onToggleDiffPreview} />}
+				{!!props.affectedPaths?.length && (
+					<IconButton
+						icon="filter"
+						title={t('Show Only Affected Changes')}
+						active={onlyAffected}
+						onClick={() => {
+							setOnlyAffected(!onlyAffected);
+							patchState({ detailsOnlyAffected: !onlyAffected });
+						}}
+					/>
+				)}
 				<IconButton
 					icon="list-tree"
 					title={t('Group by Directory')}
@@ -233,7 +253,7 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 								<Icon name="git-commit" /> {t('Changes to {0}', g.parent.slice(0, 8))} · {plural(g.files.length, '{0} file', '{0} files')}
 							</div>
 							<FileTree
-								files={g.files}
+								files={affected(g.files, d.root)}
 								groupByDir={groupByDir}
 								collapseAll={collapseAll}
 								selected={selectedGroup === gi ? selected : []}
@@ -258,7 +278,7 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 					</div>
 				) : (
 					<FileTree
-						files={d.files}
+						files={affected(d.files, d.root)}
 						groupByDir={groupByDir}
 						collapseAll={collapseAll}
 						selected={selected}

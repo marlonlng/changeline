@@ -1827,5 +1827,14 @@
 	"Server URL": "Server-URL",
 	"Enter the URL of the GitLab server": "Geben Sie die URL des GitLab-Servers ein",
 	"Log in to {0} in the browser...": "Im Browser bei {0} anmelden...",
-	"Reset to the Remote Branch": "Auf den Remote-Branch zurücksetzen"
+	"Reset to the Remote Branch": "Auf den Remote-Branch zurücksetzen",
+	"Remove {0} from Git? The files stay on disk as unversioned files.": "{0} aus Git entfernen? Die Dateien bleiben als unversionierte Dateien auf der Festplatte.",
+	"No advanced commit checks are turned on in the commit options.": "In den Commit-Optionen sind keine erweiterten Commit-Prüfungen eingeschaltet.",
+	"Commit checks found problems: {0}": "Die Commit-Prüfungen haben Probleme gefunden: {0}",
+	"No tracked branch configured for '{0}'.": "Für „{0}“ ist kein getrackter Branch konfiguriert.",
+	"Switch to a File": "Zu einer Datei wechseln",
+	"No recent files.": "Keine zuletzt geöffneten Dateien.",
+	"Switch to Recent": "Zu zuletzt geöffneter Datei wechseln",
+	"Exclude from Results": "Aus den Ergebnissen ausschließen",
+	"Show Only Affected Changes": "Nur betroffene Änderungen anzeigen"
 }

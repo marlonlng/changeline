@@ -504,6 +504,21 @@
 				"icon": "$(split-horizontal)"
 			},
 			{
+				"command": "changeline.blankDiff.switchToBlank",
+				"title": "%command.blankDiff.switchToBlank%",
+				"category": "Changeline"
+			},
+			{
+				"command": "changeline.blankDiff.switchToFile",
+				"title": "%command.blankDiff.switchToFile%",
+				"category": "Changeline"
+			},
+			{
+				"command": "changeline.blankDiff.switchToRecent",
+				"title": "%command.blankDiff.switchToRecent%",
+				"category": "Changeline"
+			},
+			{
 				"command": "changeline.externalDiff.test",
 				"title": "%command.externalDiff.test%",
 				"category": "Changeline",
@@ -574,6 +589,18 @@
 				"title": "%command.compareWithBranch%",
 				"category": "Changeline",
 				"icon": "$(git-compare)"
+			},
+			{
+				"command": "changeline.compareWithLatestRepositoryVersion",
+				"title": "%command.compareWithLatestRepositoryVersion%",
+				"category": "Changeline",
+				"icon": "$(git-compare)"
+			},
+			{
+				"command": "changeline.closeUnmodifiedTabs",
+				"title": "%command.closeUnmodifiedTabs%",
+				"category": "Changeline",
+				"icon": "$(close-all)"
 			},
 			{
 				"command": "changeline.showHistory",
@@ -729,6 +756,18 @@
 				"icon": "$(eye-closed)"
 			},
 			{
+				"command": "changeline.changes.removeFromVcs",
+				"title": "%command.changes.removeFromVcs%",
+				"category": "Changeline",
+				"icon": "$(remove)"
+			},
+			{
+				"command": "changeline.commit.runChecks",
+				"title": "%command.commit.runChecks%",
+				"category": "Changeline",
+				"icon": "$(checklist)"
+			},
+			{
 				"command": "changeline.changes.delete",
 				"title": "%command.changes.delete%",
 				"category": "Changeline",
@@ -866,6 +905,12 @@
 			{
 				"command": "changeline.shelf.unshelveSilently",
 				"title": "%command.shelf.unshelveSilently%",
+				"category": "Changeline",
+				"icon": "$(arrow-circle-up)"
+			},
+			{
+				"command": "changeline.shelf.unshelveAndRemove",
+				"title": "%command.shelf.unshelveAndRemove%",
 				"category": "Changeline",
 				"icon": "$(arrow-circle-up)"
 			},
@@ -1770,6 +1815,10 @@
 					"when": "false"
 				},
 				{
+					"command": "changeline.changes.removeFromVcs",
+					"when": "false"
+				},
+				{
 					"command": "changeline.changes.delete",
 					"when": "false"
 				},
@@ -1831,6 +1880,10 @@
 				},
 				{
 					"command": "changeline.shelf.unshelveSilently",
+					"when": "false"
+				},
+				{
+					"command": "changeline.shelf.unshelveAndRemove",
 					"when": "false"
 				},
 				{
@@ -2406,6 +2459,18 @@
 					"when": "changeline.blankDiffActive"
 				},
 				{
+					"command": "changeline.blankDiff.switchToBlank",
+					"when": "changeline.blankDiffActive"
+				},
+				{
+					"command": "changeline.blankDiff.switchToFile",
+					"when": "changeline.blankDiffActive"
+				},
+				{
+					"command": "changeline.blankDiff.switchToRecent",
+					"when": "changeline.blankDiffActive"
+				},
+				{
 					"command": "changeline.annotate.restoreHidden",
 					"when": "changeline.annotateHidden"
 				},
@@ -2493,6 +2558,11 @@
 					"command": "changeline.changes.toggleIgnored",
 					"when": "view == changeline.changes",
 					"group": "2_mode@2"
+				},
+				{
+					"command": "changeline.commit.runChecks",
+					"when": "view == changeline.changes",
+					"group": "2_mode@3"
 				},
 				{
 					"command": "changeline.changes.createPatch",
@@ -2772,6 +2842,11 @@
 					"group": "4_vcs@2"
 				},
 				{
+					"command": "changeline.changes.removeFromVcs",
+					"when": "view == changeline.changes && viewItem =~ /^changeline:(file|dir)/ && viewItem =~ /group=(changelist|staged|unstaged)/",
+					"group": "4_vcs@3"
+				},
+				{
 					"command": "changeline.changes.delete",
 					"when": "view == changeline.changes && viewItem =~ /^changeline:file/ && viewItem =~ /status=[^D]/",
 					"group": "4_vcs@3"
@@ -2840,6 +2915,11 @@
 					"command": "changeline.shelf.unshelveSilently",
 					"when": "view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File|Dir)$/",
 					"group": "1_unshelve@2"
+				},
+				{
+					"command": "changeline.shelf.unshelveAndRemove",
+					"when": "view == changeline.shelf && viewItem =~ /^changeline:shelf(List|File|Dir)$/",
+					"group": "1_unshelve@3"
 				},
 				{
 					"command": "changeline.shelf.showDiff",
@@ -3355,6 +3435,10 @@
 					"group": "2_view@4"
 				},
 				{
+					"command": "changeline.compareWithLatestRepositoryVersion",
+					"group": "2_view@4b"
+				},
+				{
 					"command": "changeline.compareWithClipboard",
 					"group": "2_view@5"
 				},
@@ -3439,6 +3523,10 @@
 				{
 					"command": "changeline.compareWithBranch",
 					"group": "2_view@4"
+				},
+				{
+					"command": "changeline.compareWithLatestRepositoryVersion",
+					"group": "2_view@4b"
 				},
 				{
 					"command": "changeline.compareWithClipboard",
@@ -3556,6 +3644,11 @@
 					"submenu": "changeline.editorGit",
 					"when": "changeline.hasRepository && resourceScheme == file",
 					"group": "z_changeline@1"
+				},
+				{
+					"command": "changeline.closeUnmodifiedTabs",
+					"when": "changeline.hasRepository",
+					"group": "1_close@9"
 				},
 				{
 					"command": "changeline.compareWith",
@@ -3735,6 +3828,21 @@
 					"command": "changeline.blankDiff.threeSide",
 					"when": "changeline.blankDiffActive",
 					"group": "navigation@96"
+				},
+				{
+					"command": "changeline.blankDiff.switchToBlank",
+					"when": "changeline.blankDiffActive",
+					"group": "1_switch@1"
+				},
+				{
+					"command": "changeline.blankDiff.switchToFile",
+					"when": "changeline.blankDiffActive",
+					"group": "1_switch@2"
+				},
+				{
+					"command": "changeline.blankDiff.switchToRecent",
+					"when": "changeline.blankDiffActive",
+					"group": "1_switch@3"
 				}
 			]
 		},
@@ -4252,6 +4360,11 @@
 					"type": "boolean",
 					"default": false,
 					"markdownDescription": "%config.commit.toggleControls%"
+				},
+				"changeline.commit.commitAllWhenNothingStaged": {
+					"type": "boolean",
+					"default": false,
+					"markdownDescription": "%config.commit.commitAllWhenNothingStaged%"
 				},
 				"changeline.commit.clearInitialMessage": {
 					"type": "boolean",

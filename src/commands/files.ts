@@ -216,6 +216,44 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 		await updateBlankDiffContext();
 	});
 	services().context.subscriptions.push(vscode.window.tabGroups.onDidChangeTabs(() => void updateBlankDiffContext()), vscode.window.tabGroups.onDidChangeTabGroups(() => void updateBlankDiffContext()));
+	const switchBlankSide = async (choose: (current: vscode.Uri) => Promise<vscode.Uri | undefined>) => {
+		const pair = activeBlankDiff();
+		if (!pair) {
+			void vscode.window.showInformationMessage(vscode.l10n.t('Open a blank diff window first.'));
+			return;
+		}
+		const focused = vscode.window.activeTextEditor?.document.uri.toString() === pair.left.toString() ? 'left' : 'right';
+		const uri = await choose(pair[focused]);
+		if (!uri) {
+			return;
+		}
+		const next = { ...pair, [focused]: uri };
+		blankDiffs.splice(blankDiffs.indexOf(pair), 1, next);
+		const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+		const title = next.left.scheme === 'untitled' && next.right.scheme === 'untitled' ? vscode.l10n.t('Blank Diff (paste the texts to compare)') : `${basename(next.left.fsPath || next.left.path)} ↔ ${basename(next.right.fsPath || next.right.path)}`;
+		await vscode.commands.executeCommand('vscode.diff', next.left, next.right, title);
+		if (tab) {
+			await vscode.window.tabGroups.close(tab).then(undefined, () => undefined);
+		}
+		await updateBlankDiffContext();
+	};
+	ctx.register('changeline.blankDiff.switchToBlank', () => switchBlankSide(async () => (await vscode.workspace.openTextDocument({ content: '' })).uri));
+	ctx.register('changeline.blankDiff.switchToFile', () =>
+		switchBlankSide(async (current) => (await vscode.window.showOpenDialog({ title: vscode.l10n.t('Switch to a File'), canSelectMany: false, defaultUri: current.scheme === 'file' ? current : vscode.workspace.workspaceFolders?.[0]?.uri }))?.[0]),
+	);
+	ctx.register('changeline.blankDiff.switchToRecent', () =>
+		switchBlankSide(async (current) => {
+			const seen = new Set<string>([current.toString()]);
+			const recent = [...vscode.window.tabGroups.all.flatMap((g) => g.tabs).map((t) => (t.input instanceof vscode.TabInputText ? t.input.uri : undefined)), ...vscode.workspace.textDocuments.map((d) => d.uri)].filter(
+				(u): u is vscode.Uri => !!u && u.scheme === 'file' && !seen.has(u.toString()) && !!seen.add(u.toString()),
+			);
+			if (!recent.length) {
+				void vscode.window.showInformationMessage(vscode.l10n.t('No recent files.'));
+				return undefined;
+			}
+			return (await vscode.window.showQuickPick(recent.map((u) => ({ label: basename(u.fsPath), description: vscode.workspace.asRelativePath(u), uri: u })), { title: vscode.l10n.t('Switch to Recent') }))?.uri;
+		}),
+	);
 	ctx.register('changeline.externalDiff.test', async () => {
 		const { testExternalDiff } = await import('../externalTools');
 		await testExternalDiff(false);
@@ -300,6 +338,31 @@ export function registerFileCommands(ctx: CommandContext, view: ChangesView): vo
 		}
 		const exists = await f.repo.getContentOrEmpty(pick.ref, f.rel);
 		await openDiff({ targets: [{ ...revisionTarget(f.repo, pick.ref, undefined, { path: f.rel, status: exists ? 'M' : 'A' }), leftTitle: pick.name }], index: 0 });
+	});
+	ctx.register('changeline.compareWithLatestRepositoryVersion', async (arg?: unknown) => {
+		const f = repoFile(arg);
+		if (!f || f.isDir) {
+			return;
+		}
+		const upstream = f.repo.state.upstream;
+		if (!upstream) {
+			void vscode.window.showInformationMessage(vscode.l10n.t("No tracked branch configured for '{0}'.", f.repo.state.branch ?? f.repo.name));
+			return;
+		}
+		const exists = await f.repo.getContentOrEmpty(upstream, f.rel);
+		await openDiff({ targets: [{ ...revisionTarget(f.repo, upstream, undefined, { path: f.rel, status: exists ? 'M' : 'A' }), leftTitle: upstream }], index: 0 });
+	});
+	ctx.register('changeline.closeUnmodifiedTabs', async () => {
+		const repos = services().repos;
+		const changed = (uri: vscode.Uri) => {
+			const repo = repos.getRepository(uri);
+			const rel = repo?.relativePath(uri.fsPath);
+			return !!repo && !!rel && [...repo.state.changes, ...repo.state.staged, ...repo.state.untracked, ...repo.state.conflicts].some((c) => c.path === rel);
+		};
+		const tabs = vscode.window.tabGroups.all
+			.flatMap((g) => g.tabs)
+			.filter((t) => !t.isDirty && !t.isPinned && t.input instanceof vscode.TabInputText && t.input.uri.scheme === 'file' && !changed(t.input.uri));
+		await vscode.window.tabGroups.close(tabs);
 	});
 	ctx.register('changeline.showCurrentRevision', async (arg?: unknown) => {
 		const f = repoFile(arg);

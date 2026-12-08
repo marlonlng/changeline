@@ -519,5 +519,14 @@
 	"color.copiedForeground": "Kopierte Dateien (*Copied*).",
 	"color.changelistConflictForeground": "Dateien mit einem Changelist-Konflikt: bearbeitet, obwohl sie zu einer nicht aktiven Changelist gehören (*Changelist conflict*).",
 	"config.commit.messageInspectionSeverity": "Severity jeder Commit-Message-Inspection (*Severity* unter Settings › Version Control › Commit): wie ihre Probleme unter der Nachricht angezeigt werden.",
-	"config.gitlab.oauthApplications": "OAuth-Anwendungen von GitLab-Servern für *Log In to Custom Server* (*Custom Server OAuth Applications*): ein Eintrag `https://gitlab.example.com=client_id` pro Server. Die Anwendung ist nicht vertraulich, mit den Scopes `api` und `read_user` und der Redirect-URI `vscode://marlonlange.changeline/gitlab-oauth`."
+	"config.gitlab.oauthApplications": "OAuth-Anwendungen von GitLab-Servern für *Log In to Custom Server* (*Custom Server OAuth Applications*): ein Eintrag `https://gitlab.example.com=client_id` pro Server. Die Anwendung ist nicht vertraulich, mit den Scopes `api` und `read_user` und der Redirect-URI `vscode://marlonlange.changeline/gitlab-oauth`.",
+	"command.compareWithLatestRepositoryVersion": "Mit neuester Repository-Version vergleichen",
+	"command.closeUnmodifiedTabs": "Unveränderte Tabs schließen",
+	"command.changes.removeFromVcs": "Aus VCS entfernen",
+	"command.commit.runChecks": "Commit-Prüfungen ausführen",
+	"command.shelf.unshelveAndRemove": "Aus Shelf übernehmen und entfernen",
+	"config.commit.commitAllWhenNothingStaged": "Mit Staging Area: Commit committet alle versionierten Änderungen, wenn nichts gestaged ist (*Commit All when Nothing Is Staged*).",
+	"command.blankDiff.switchToBlank": "Zu leerem Editor wechseln",
+	"command.blankDiff.switchToFile": "Zu einer Datei wechseln…",
+	"command.blankDiff.switchToRecent": "Zu zuletzt geöffneter Datei wechseln…"
 }

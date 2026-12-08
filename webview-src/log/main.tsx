@@ -1017,6 +1017,7 @@ function App() {
 								logId={init.id}
 								rootName={init.repoRoot === '*' && details?.root ? init.repos.find((r) => r.root === details.root)?.name : undefined}
 								highlightPath={isHistory ? init.scope.path : undefined}
+								affectedPaths={isHistory ? undefined : filters.paths}
 								parentIndex={parentIndex}
 								onParentChange={async (i) => {
 									setParentIndex(i);
