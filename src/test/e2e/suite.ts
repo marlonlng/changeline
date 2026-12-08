@@ -1678,6 +1678,26 @@ async function commitFile(rel: string, content: string, message: string): Promis
 
 const read = (rel: string) => fs.readFileSync(path.join(ws, rel), 'utf8');
 
+/** Waits until VS Code knows a task of .vscode/tasks.json; the file is written again when its change was not noticed. */
+async function tasksPickedUp(name: string): Promise<void> {
+	const file = path.join(ws, '.vscode', 'tasks.json');
+	let touched = Date.now();
+	await waitFor(
+		async () => {
+			if ((await vscode.tasks.fetchTasks()).some((t) => t.name === name)) {
+				return true;
+			}
+			if (Date.now() - touched > 3000) {
+				fs.writeFileSync(file, fs.readFileSync(file));
+				touched = Date.now();
+			}
+			return false;
+		},
+		`tasks.json picked up (${name})`,
+		30000,
+	);
+}
+
 /** A path as the file system spells it (on Windows: long names and the drive letter in upper case), for comparisons. */
 const canon = (p: string) => {
 	try {
@@ -1738,7 +1758,7 @@ test('before-commit checks: analyze code, check TODO, run tests, reformat, optim
 			{ label: 'jg-fail', type: 'shell', command: 'exit 3', presentation: { reveal: 'never' }, problemMatcher: [] },
 			{ label: 'jg-ok', type: 'shell', command: 'exit 0', presentation: { reveal: 'never' }, problemMatcher: [] },
 		] }));
-		await waitFor(async () => (await vscode.tasks.fetchTasks()).some((t) => t.name === 'jg-ok'), 'tasks.json picked up');
+		await tasksPickedUp('jg-ok');
 		await changeOnly('chk.txt', 'x4\n');
 		await setting('commit.testTask', 'jg-fail', vscode.ConfigurationTarget.Workspace);
 		answer = undefined;
@@ -2812,7 +2832,7 @@ test('Merge Conflicts node: Accept Theirs; files created outside VS Code added s
 		const tasksFile = path.join(ws, '.vscode', 'tasks.json');
 		const previous = fs.existsSync(tasksFile) ? fs.readFileSync(tasksFile, 'utf8') : undefined;
 		fs.writeFileSync(tasksFile, JSON.stringify({ version: '2.0.0', tasks: [{ label: 'jg-after', type: 'shell', command: `echo done > "${marker}"`, presentation: { reveal: 'never' }, problemMatcher: [] }] }));
-		await waitFor(async () => (await vscode.tasks.fetchTasks()).some((t) => t.name === 'jg-after'), 'tasks.json picked up');
+		await tasksPickedUp('jg-after');
 		await setting('commit.afterCommitTask', 'jg-after', vscode.ConfigurationTarget.Workspace);
 		const commit = api._test.commit;
 		api._test.services().changelists.includeOnly([repo.absolutePath('outside-created.txt')]);
@@ -3419,7 +3439,7 @@ test('Drop Commits asks for confirmation only while "Ask for confirmation to dro
 	const c = await waitFor(() => api._test.logView.current, 'log controller', 15000);
 	c.setSelection([]);
 	const warned: string[] = [];
-	const restore = stubWindow({ warning: (m) => (warned.push(m), undefined), info: () => undefined });
+	const restore = stubWindow({ warning: (m, items) => (warned.push(m), m.startsWith('Drop commit') ? undefined : items[0]), info: () => undefined });
 	try {
 		await vscode.commands.executeCommand('changeline.log.dropCommits', { logId: c.id, hash: dropped });
 		assert.ok(warned.some((m) => m.startsWith('Drop commit "noask drop me"?')), `asked while the setting is on: ${warned.join(' | ')}`);
@@ -3427,7 +3447,9 @@ test('Drop Commits asks for confirmation only while "Ask for confirmation to dro
 		await setting('confirmDropCommits', false);
 		warned.length = 0;
 		await vscode.commands.executeCommand('changeline.log.dropCommits', { logId: c.id, hash: dropped });
-		await waitFor(async () => (await repo.getCommit('HEAD')).subject === 'noask keep', 'dropped without asking', 15000);
+		await waitFor(async () => (await repo.getCommit('HEAD')).subject === 'noask keep', 'dropped without asking (other questions, e.g. about local changes, answered with their first choice)', 20000, ).catch((e: Error) => {
+			throw new Error(`${e.message}; asked: ${warned.join(' | ')}`);
+		});
 		assert.ok(!warned.some((m) => m.startsWith('Drop commit')), 'no confirmation');
 	} finally {
 		restore();
@@ -5239,7 +5261,7 @@ test('parity: Update copyright, Check malicious dependencies, Check TODO after t
 
 		fs.mkdirSync(path.dirname(tasksFile), { recursive: true });
 		fs.writeFileSync(tasksFile, JSON.stringify({ version: '2.0.0', tasks: [{ label: 'jg-parity-tests', type: 'shell', command: 'exit 0', presentation: { reveal: 'never' }, problemMatcher: [] }] }));
-		await waitFor(async () => (await vscode.tasks.fetchTasks()).some((t) => t.name === 'jg-parity-tests'), 'tasks.json picked up');
+		await tasksPickedUp('jg-parity-tests');
 		picked = 'jg-parity-tests';
 		assert.equal(await commit.chooseTestTask(), 'jg-parity-tests');
 		assert.equal(vscode.workspace.getConfiguration('changeline').get('commit.testTask'), 'jg-parity-tests', 'Choose task sets the test task');

@@ -1048,8 +1048,10 @@ test('log: graph, labels, details, merge parents, text filter, highlight, collap
 	assert.equal(await v.eval(`document.querySelector('button[title="Delete Branch"]').disabled`), false, 'a non-current branch can be deleted');
 	await v.waitFor(`/^In \\d+ branch/.test(document.querySelector('.details-pane .containing')?.textContent ?? '')`, 'branches containing the commit listed without a click');
 	await v.waitFor(`!!document.querySelector('.details-files .jg-file-tree .jg-row.selected') || !!document.querySelector('.details-files .jg-file-tree .jg-row')`, 'changed files listed');
-	await v.eval(`[...document.querySelectorAll('.details-files .jg-file-tree .jg-row')].find((r) => !r.querySelector('.detail'))?.click()`);
-	await v.waitFor(`!document.querySelector('.details-pane button[title="Show Diff"]').disabled`, 'Show Diff enabled for the selected file');
+	await v.waitFor(
+		`(() => { if (!document.querySelector('.details-pane button[title="Show Diff"]').disabled) return true; [...document.querySelectorAll('.details-files .jg-file-tree .jg-row')].find((r) => !r.querySelector('.detail'))?.click(); return false; })()`,
+		'Show Diff enabled for the selected file (clicked again while the file list was rendering)',
+	);
 	await v.click('.details-pane button[title="Show Diff"]');
 	await waitFor(() => vscode.window.tabGroups.all.some((g) => g.tabs.some((tab) => tab.label.startsWith('Diff: '))), 'diff of the changed file from the toolbar');
 	await closeAll();
@@ -2020,6 +2022,7 @@ test('Shelve Changes dialog: summary of the checked files, collapsible directori
 		await d.waitFor(`${summary} === '2 of 2 files selected: 2 modified'`, 'summary of the checked files', 10000, summary);
 		await d.clickText('.checklist .jg-row label', 'shelve-ui/two.txt');
 		await d.waitFor(`${summary} === '1 of 2 files selected: 1 modified'`, 'the summary follows the checkboxes', 10000, summary);
+		await d.waitFor(`[...document.querySelectorAll('.buttons .jg-btn')].some((b) => b.textContent.includes('Group by Directory'))`, 'Group by Directory button rendered');
 		await d.clickText('.buttons .jg-btn', 'Group by Directory');
 		let g = d;
 		await waitFor(async () => {
@@ -2277,6 +2280,7 @@ test('push dialog: commits to push, new branch marker, push to a remote', async 
 	try {
 		await vscode.commands.executeCommand('changeline.push', r);
 		v = await webview(/^Push Commits/);
+		await v.waitFor(`[...document.querySelectorAll('.target-head a.jg-link')].some((a) => a.textContent.includes('Define remote'))`, 'Define remote offered for the branch without a remote');
 		await v.clickText('.target-head a.jg-link', 'Define remote');
 		await v.waitFor(`document.querySelector('.target-link')?.textContent.trim().startsWith('defined :')`, 'remote defined from the push dialog');
 		assert.ok((await r.getRemotes()).some((x) => x.name === 'defined'));
