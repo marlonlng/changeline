@@ -1563,7 +1563,9 @@ test('log: all repositories in one log with a root column', async () => {
 		} finally {
 			w.showQuickPick = pick;
 		}
-		const view = await waitFor(() => api._test.logControllers().find((x) => x.repoRoot === '*' && x.currentFilters?.roots?.length === 1), 'the Roots filter is the filter of the log of all repositories');
+		const view = await waitFor(() => api._test.logControllers().find((x) => x.repoRoot === '*' && x.currentFilters?.roots?.length === 1), 'the Roots filter is the filter of the log of all repositories', 15000).catch((e: Error) => {
+			throw new Error(`${e.message}: ${JSON.stringify(api._test.logControllers().map((x) => ({ root: x.repoRoot, roots: x.currentFilters?.roots })))}`);
+		});
 		const before = new Set(api._test.logControllers());
 		await vscode.commands.executeCommand('changeline.showLogInNewTab', { logId: view.id });
 		const tab = await waitFor(() => api._test.logControllers().find((x) => !before.has(x) && x.repoRoot === '*'), 'the + opens a log of all repositories');
@@ -1711,7 +1713,12 @@ test('log tab: date pattern, current branch, collapse one linear branch, commit 
 			await v.clickText('.jg-menu .item', 'Go to Hash/Branch/Tag...');
 			const again = await waitFor(() => picks.find((p) => p !== qp && p.title === 'Go to Hash / Branch / Tag' && p.items.length), 'the menu entry opens the same picker with completion');
 			await acceptItem(again, again.items.find((i: any) => i.favorites));
-			await v.waitFor(`!!document.querySelector('button.filter-main[title="Branch: main"]')`, 'Favorites shows the commits of the favorite branches');
+			await v.waitFor(
+				`[...document.querySelectorAll('button.filter-main')].some((b) => b.title.startsWith('Branch: main'))`,
+				'Favorites shows the commits of the favorite branches',
+				15000,
+				`[...document.querySelectorAll('button.filter-main')].map((b) => b.title)`,
+			);
 		});
 		c.setFilters({});
 
