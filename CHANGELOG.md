@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0
+
+Parity with the Git workflow of JetBrains IDEs, checked against every page of the version control help and against PhpStorm 2025.3 (see `docs/jetbrains-parity-audit.md`).
+
+- Commit: amend a specific earlier commit (the "last commit" link next to Amend), commit options grouped as in JetBrains with the gear next to the commit buttons, Run Commit Checks, commit checks for copyright, malicious dependencies and TODOs, severity per commit message inspection, Commit All when Nothing Is Staged, line-level partial commits
+- Changelists: changelist conflicts with tracking dialog, colors for inactive changelists and conflicts, changelists created for reverts and cherry-picks, Move Lines to Another Changelist and Rollback Lines at the caret, Select Opened File in Changes View, Remove from VCS, Close Unmodified Tabs
+- Diff and merge: folder diff with synchronize actions and an embedded diff viewer, three-side viewer, blank diff with Switch to a File / Blank Editor / Recent, all-in-one diff, editing in the diff viewer, context menu, command-line diff and merge launchers for Git (`changeline-diff`, `changeline-merge`, also on Windows), external tools
+- Log and history: commit search, hidden revisions in annotations, repository at revision, Show Only Affected Changes, Compare with Latest Repository Version
+- Branches, update and push: worktrees tab and worktree setup, directory mappings with automatic detection, Update Project dialog with Reset to the Remote Branch, Ask for confirmation to drop commits, protected branches with rules from GitHub and GitLab, push dialog file toolbar and remote editing
+- Shelf and patches: Unshelve and Remove, shelve dialog with diff pane, patch dialog with Strip Directory and Set Base Directory, legacy encodings
+- Pull and merge requests: review mode, editing and deleting review comments, suggestions, re-request reviews, worktrees for reviews, GitLab login through the browser for self-managed servers (`changeline.gitlab.oauthApplications`)
+- Windows: fixed file names in titles and dialogs, changelist conflicts, the launchers and finding `code.cmd` in versioned VS Code installs
+- Fixed settings of the diff and merge viewers and the pending review state that could be lost when VS Code stored two values in quick succession
+
 ## 0.3.0
 
 - Diff viewer: two side-by-side editors that scroll together with curved bands between the changes, Synchronize Scrolling, highlight words / lines / split changes / characters / none, ignore whitespace and empty lines or formatting, soft wraps, line numbers and white spaces on demand, Annotate with Git Blame, Open in New Window, commit details for history diffs, a Diff Settings menu
