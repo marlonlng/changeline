@@ -1814,7 +1814,6 @@
 	"last commit": "letzter Commit",
 	"Deleted from file system": "Aus dem Dateisystem gelöscht",
 	"Enable automatic mapping detection": "Zuordnungen automatisch erkennen",
-	"$(gitlab) Log In to gitlab.com...": "$(gitlab) Bei gitlab.com anmelden...",
 	"$(gitlab) Log In to Custom Server...": "$(gitlab) Bei eigenem Server anmelden...",
 	"$(warning) Git credential helper is enabled, so these accounts are not used for Git operations": "$(warning) Der Git Credential Helper ist aktiv, daher werden diese Konten nicht für Git-Operationen verwendet",
 	"Select to change changeline.useCredentialHelper": "Auswählen, um changeline.useCredentialHelper zu ändern",

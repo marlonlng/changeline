@@ -9,13 +9,12 @@ export async function manageAccounts(): Promise<void> {
 		const remove = { iconPath: new vscode.ThemeIcon('trash'), tooltip: vscode.l10n.t('Remove Account') };
 		const makeDefault = { iconPath: new vscode.ThemeIcon('star-empty'), tooltip: vscode.l10n.t('Set as Default for this project') };
 		const label = (a: Account) => `${a.kind === 'gitlab' ? '$(gitlab)' : '$(github)'} ${a.login}`;
-		const items: (vscode.QuickPickItem & { account?: Account; add?: boolean; viaGitHub?: boolean; gitlab?: 'gitlab.com' | 'custom'; credentialHelper?: boolean })[] = list.map((a) => {
+		const items: (vscode.QuickPickItem & { account?: Account; add?: boolean; viaGitHub?: boolean; gitlab?: 'custom'; credentialHelper?: boolean })[] = list.map((a) => {
 			const isDefault = defaultAccount(a.kind, a.host)?.login === a.login;
 			return { label: label(a), description: a.host, detail: isDefault ? vscode.l10n.t('Default account for {0} in this project', a.host) : undefined, account: a, buttons: isDefault ? [remove] : [makeDefault, remove] };
 		});
 		items.push(
 			{ label: vscode.l10n.t('$(github) Log In via GitHub...'), viaGitHub: true },
-			{ label: vscode.l10n.t('$(gitlab) Log In to gitlab.com...'), gitlab: 'gitlab.com' },
 			{ label: vscode.l10n.t('$(gitlab) Log In to Custom Server...'), gitlab: 'custom' },
 			{ label: vscode.l10n.t('$(add) Log In with Token...'), add: true },
 		);
@@ -25,7 +24,7 @@ export async function manageAccounts(): Promise<void> {
 		const qp = vscode.window.createQuickPick<(typeof items)[number]>();
 		qp.title = vscode.l10n.t('GitHub and GitLab Accounts');
 		qp.items = items;
-		const action = await new Promise<{ type: 'add' | 'github' | 'gitlab.com' | 'custom' | 'helper' | 'remove' | 'default'; account?: Account } | undefined>((resolve) => {
+		const action = await new Promise<{ type: 'add' | 'github' | 'custom' | 'helper' | 'remove' | 'default'; account?: Account } | undefined>((resolve) => {
 			qp.onDidAccept(() => {
 				const it = qp.selectedItems[0];
 				resolve(it?.add ? { type: 'add' } : it?.viaGitHub ? { type: 'github' } : it?.gitlab ? { type: it.gitlab } : it?.credentialHelper ? { type: 'helper' } : it?.account ? { type: 'default', account: it.account } : undefined);
@@ -50,9 +49,9 @@ export async function manageAccounts(): Promise<void> {
 			await logInWithToken();
 		} else if (action.type === 'github') {
 			await logInViaGitHub();
-		} else if (action.type === 'gitlab.com' || action.type === 'custom') {
+		} else if (action.type === 'custom') {
 			try {
-				const account = await logInToGitLabAccount(action.type === 'gitlab.com' ? 'https://gitlab.com' : undefined);
+				const account = await logInToGitLabAccount();
 				if (account) {
 					void vscode.window.showInformationMessage(vscode.l10n.t('Logged in to {0} as {1}.', account.host, account.login));
 				}
