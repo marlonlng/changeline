@@ -5699,7 +5699,11 @@ test('parity: Commit this Change asks for the message inline with Amend; Move Li
 		await waitFor(() => doc.getText() === '1\nA\n3\n4\n5\nB\n7\nY\n', 'editor reloaded');
 		const list = cl.create('Lines list');
 		api._test.setDialogResponder((spec) => (spec.fields.some((f) => f.id === 'changelist') ? (dialogs.push(spec.title), { button: 'ok', values: { changelist: 'Lines list', comment: '', active: false } }) : spec.title === 'Rollback Changes' ? (dialogs.push(spec.title), undefined) : undefined));
-		editor.selection = new vscode.Selection(1, 0, 1, 1);
+		const caretAt = async (line: number, from: number, to: number) => {
+			await vscode.window.showTextDocument(doc, { selection: new vscode.Range(line, from, line, to), preserveFocus: false });
+			await waitFor(() => vscode.window.activeTextEditor?.document === doc && vscode.window.activeTextEditor.selection.start.line === line, `caret in line ${line + 1} of the active editor`);
+		};
+		await caretAt(1, 0, 1);
 		await vscode.commands.executeCommand('changeline.moveLinesToChangelist');
 		const { chunkKey, diffLines, splitLines } = await import('../../shared/diff');
 		const oldLines = splitLines('1\nX\n3\n4\n5\n6\n7\nY\n');
@@ -5708,10 +5712,10 @@ test('parity: Commit this Change asks for the message inline with Amend; Move Li
 		assert.equal(cl.chunkListOf(abs, keys[0]), list.id, 'the change at the selection moved');
 		assert.notEqual(cl.chunkListOf(abs, keys[1]), list.id, 'the other change stayed');
 
-		editor.selection = new vscode.Selection(5, 1, 5, 1);
+		await caretAt(5, 1, 1);
 		await vscode.commands.executeCommand('changeline.rollbackLines');
 		assert.equal(doc.getText(), '1\nA\n3\n4\n5\n6\n7\nY\n', 'Rollback Lines reverted only the change at the caret');
-		editor.selection = new vscode.Selection(3, 0, 3, 0);
+		await caretAt(3, 0, 0);
 		await vscode.commands.executeCommand('changeline.rollbackLines');
 		assert.deepEqual(dialogs, ['Move Change to Another Changelist', 'Rollback Changes'], 'without a change at the caret the file is rolled back');
 		const bindings = vscode.extensions.getExtension(EXTENSION_ID)!.packageJSON.contributes.keybindings as { command: string; key: string; when: string }[];
@@ -5774,7 +5778,9 @@ test('parity: changelists created automatically for Revert Commit and a conflict
 		const abs = repo.absolutePath('auto-rs.txt');
 		assert.equal(cl.listOf(abs).name, 'Reverted here');
 		assert.equal(commit.message, `Revert "auto rs change"\n\nThis reverts the changes to auto-rs.txt made in commit ${changed}.`);
-		await waitFor(() => api._test.changesView.includedFiles().map((f) => f.abs).join() === abs, 'only the reverted file is included');
+		await waitFor(() => api._test.changesView.includedFiles().map((f) => f.abs).join() === abs, 'only the reverted file is included').catch((e: Error) => {
+			throw new Error(`${e.message}: ${api._test.changesView.includedFiles().map((f) => f.change.path).join(', ')}`);
+		});
 	} finally {
 		restore();
 		api._test.setDialogResponder(undefined);
