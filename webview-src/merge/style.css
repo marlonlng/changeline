@@ -23,13 +23,16 @@ body.vscode-high-contrast-light {
 }
 
 .merge-view .jg-toolbar select {
-	min-width: 0;
 	max-width: 160px;
-	flex-shrink: 1;
+	flex-shrink: 0;
 }
 
 .merge-view .counter {
 	padding: 0 8px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	min-width: 80px;
 }
 
 .m-titles {

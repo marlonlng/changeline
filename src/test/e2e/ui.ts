@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import type { ChangelineApi } from '../../extension';
 import { EXTENSION_ID, removeTree, runAll, test, waitFor } from './harness';
 import type { DialogOverlay } from '../../webviews/dialogOverlay';
+import { assertLayout } from './layoutCheck';
 import { clickAt, closeCdp, emulateFocus, pressKey, setWindowSize, Webview, webview, workbench } from './webview';
 
 
@@ -1698,8 +1699,9 @@ test('log tab: date pattern, current branch, collapse one linear branch, commit 
 		await v.click('button[title="View Options"]');
 		await v.clickText('.jg-menu .item', 'Commit Details');
 		await v.waitFor(`!!document.querySelector('.details-message')`, 'commit details shown again');
+		await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
 		await v.click('button[title="Show Diff Preview"]');
-		await v.waitFor(`!!document.querySelector('.jg-split-h > .preview-pane')`, 'diff preview on the right');
+		await v.waitFor(`!!document.querySelector('.jg-split-h > .preview-pane')`, 'diff preview on the right', 10000, `JSON.stringify({ width: innerWidth, panes: [...document.querySelectorAll('.jg-split-h > *')].map((e) => e.className + ':' + Math.round(e.getBoundingClientRect().width)) })`);
 		await v.click('button[title="View Options"]');
 		await v.clickText('.jg-menu .item', 'Bottom');
 		await v.waitFor(`!!document.querySelector('.center-pane > .preview-pane.bottom') && !document.querySelector('.jg-split-h > .preview-pane')`, 'diff preview below the commits');
@@ -2894,6 +2896,74 @@ test('Commit icon badge: each changed file once, shelf and stash not added', asy
 
 	s.changelists.remove(second.id);
 	await r.restore(['a.txt', 'b.txt']);
+});
+
+test('layout: no control is clipped, covered, overlapping or too small at 1024×700', async () => {
+	const r = repo();
+	await closeAll();
+	const a = fs.mkdtempSync(path.join(os.tmpdir(), 'layout-a-'));
+	const b = fs.mkdtempSync(path.join(os.tmpdir(), 'layout-b-'));
+	await commitFile('layout.txt', 'one\ntwo\nthree\n', 'layout base');
+	await setWindowSize(1024, 700);
+	try {
+		await vscode.commands.executeCommand('workbench.view.extension.changeline-commit');
+		await vscode.commands.executeCommand('changeline.showLog');
+		await maximizePanel(false);
+		const log = await webview('Log');
+		await log.waitFor(`!!document.querySelector('.commit-row')`, 'commits listed');
+		for (const title of ['Show Branches', 'Show Details']) {
+			await log.eval(`(() => { const b = document.querySelector('button[title="${title}"]'); if (b.getAttribute('aria-pressed') !== 'true') b.click(); })()`);
+		}
+		await log.click('.commit-row');
+		await log.waitFor(`!!document.querySelector('.details-files .jg-row') && !!document.querySelector('.branches-pane .jg-row')`, 'branches and the details of the commit');
+		await assertLayout(log, 'log in the panel');
+		await maximizePanel(true);
+		await log.eval(`(() => { const b = document.querySelector('button[title="Show Diff Preview"]'); if (b.getAttribute('aria-pressed') !== 'true') b.click(); })()`);
+		await log.click('button[title="View Options"]');
+		await log.clickText('.jg-menu .item', 'Right');
+		await log.waitFor(`!!document.querySelector('.preview-pane')`, 'diff preview shown');
+		await assertLayout(log, 'log with the diff preview on the right');
+		await log.click('button[title="View Options"]');
+		await log.waitFor(`!!document.querySelector('.jg-menu')`, 'View Options menu open');
+		await assertLayout(log, 'View Options menu', { scope: '.jg-menu', ignore: ['covered'] });
+		await log.key('Escape');
+		await log.click('button[title="View Options"]');
+		await log.clickText('.jg-menu .item', 'Show Diff Preview');
+		await maximizePanel(false);
+		await vscode.commands.executeCommand('workbench.action.closePanel');
+
+		const view = await webview('Commit');
+		await view.eval(`(() => { const b = document.querySelector('button[title^="Commit Options"]'); if (b.getAttribute('aria-pressed') !== 'true') b.click(); })()`);
+		await view.waitFor(`!!document.querySelector('.options')`, 'commit options open');
+		await assertLayout(view, 'commit message view with the options open');
+		await view.click('button[title^="Commit Options"]');
+
+		fs.writeFileSync(path.join(ws, 'layout.txt'), 'one\nTWO\nthree\n');
+		const file = await changed('layout.txt');
+		await vscode.commands.executeCommand('changeline.changes.open', file);
+		const diff = await webview('Diff: layout.txt');
+		await diff.waitFor(`document.querySelectorAll('.diff-body .ch').length > 0`, 'diff rendered');
+		await assertLayout(diff, 'diff viewer');
+		await closeAll();
+
+		fs.writeFileSync(path.join(a, 'changed.txt'), 'one\n');
+		fs.writeFileSync(path.join(b, 'changed.txt'), 'two\n');
+		fs.writeFileSync(path.join(a, 'only-left.txt'), 'left\n');
+		void vscode.commands.executeCommand('changeline.compareDirectories', vscode.Uri.file(a), [vscode.Uri.file(a), vscode.Uri.file(b)]);
+		const dirs = await webview(/ ↔ /);
+		await dirs.waitFor(`document.querySelectorAll('.entry').length === 2`, 'two files differ');
+		await dirs.eval(`[...document.querySelectorAll('.entry')].find((e) => e.textContent.includes('changed.txt')).dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+		await dirs.waitFor(`document.querySelectorAll('.preview .diff-view .pane.r [data-chunk]').length > 0`, 'the diff of the file below the table', 15000);
+		await assertLayout(dirs, 'compare directories with the diff of a file');
+	} finally {
+		await closeAll();
+		await vscode.commands.executeCommand('workbench.action.closePanel');
+		const [width, height] = (process.env['CHANGELINE_E2E_WINDOW'] ?? '1280x800').split('x').map(Number);
+		await setWindowSize(width, height);
+		await r.restore(['layout.txt']).catch(() => undefined);
+		fs.rmSync(a, { recursive: true, force: true });
+		fs.rmSync(b, { recursive: true, force: true });
+	}
 });
 
 export async function run(): Promise<void> {

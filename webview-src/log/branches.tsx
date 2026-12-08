@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'preact/hooks';
-import { Icon, IconButton } from '../common/components';
+import { Icon, IconButton, PopupMenu, Toolbar } from '../common/components';
 import { getState, patchState } from '../common/rpc';
 import type { RefInfo, RefsPayload } from './types';
 import { t } from '../common/l10n';
@@ -58,6 +58,7 @@ export function BranchesPane(props: {
 	const [group, setGroup] = useState<boolean>(saved.branchGroup ?? true);
 	const [mineOnly, setMineOnly] = useState<boolean>(saved.myBranches ?? false);
 	const [showTags, setShowTags] = useState<boolean>(saved.branchTags ?? true);
+	const [settingsMenu, setSettingsMenu] = useState<{ x: number; y: number } | null>(null);
 	const [filter, setFilter] = useState('');
 	const [multi, setMulti] = useState<string[]>([]);
 	const [focused, setFocused] = useState<RefInfo | undefined>(undefined);
@@ -135,14 +136,15 @@ export function BranchesPane(props: {
 
 	return (
 		<div class="branches-pane">
-			<div class="jg-toolbar">
-				<input type="search" class="branch-filter" placeholder={t('Search branches')} value={filter} onInput={(e) => setFilter((e.target as HTMLInputElement).value)} />
+			<Toolbar>
 				<IconButton
 					icon="add"
 					title={focused ? t('New Branch from \'{0}\'...', focused.shortName) : t('New Branch...')}
 					onClick={() => props.onCommand('changeline.newBranch', focused ? [{ ...refArgs(focused), startPoint: focused.type === 'tag' ? `refs/tags/${focused.shortName}` : focused.shortName }] : undefined)}
 				/>
-				<IconButton icon="repo-fetch" title={t('Fetch')} onClick={() => props.onCommand('changeline.fetch')} />
+				<IconButton icon="arrow-down" title={t('Update Selected')} disabled={!selectedRefs().some((r) => r.type === 'head' && r.upstream)} onClick={() => forSelected('changeline.logBranch.update')} />
+				<IconButton icon="trash" title={t('Delete Branch')} disabled={!selectedRefs().some((r) => !r.current)} onClick={() => forSelected('changeline.logBranch.delete')} />
+				<IconButton icon="git-compare" title={t('Compare with Current')} disabled={!focused || focused.current} onClick={() => focused && props.onCommand('changeline.logBranch.compare', [refArgs(focused)])} />
 				<IconButton
 					icon="account"
 					title={t('Show My Branches')}
@@ -152,31 +154,24 @@ export function BranchesPane(props: {
 						patchState({ myBranches: !mineOnly });
 					}}
 				/>
-				<IconButton icon="arrow-down" title={t('Update Selected')} disabled={!selectedRefs().some((r) => r.type === 'head' && r.upstream)} onClick={() => forSelected('changeline.logBranch.update')} />
-				<IconButton icon="trash" title={t('Delete Branch')} disabled={!selectedRefs().some((r) => !r.current)} onClick={() => forSelected('changeline.logBranch.delete')} />
-				<IconButton icon="git-compare" title={t('Compare with Current')} disabled={!focused || focused.current} onClick={() => focused && props.onCommand('changeline.logBranch.compare', [refArgs(focused)])} />
+				<IconButton icon="repo-fetch" title={t('Fetch')} onClick={() => props.onCommand('changeline.fetch')} />
 				<IconButton icon="star-empty" title={t('Mark / Unmark as Favorite')} disabled={!focused || focused.type === 'tag'} onClick={() => focused && props.onCommand('changeline.logBranch.favorite', [refArgs(focused)])} />
 				<IconButton icon="go-to-search" title={t('Navigate Log to Selected Branch Head')} disabled={!focused} onClick={() => focused && props.onClick(focused.type === 'tag' ? `refs/tags/${focused.shortName}` : focused.shortName)} />
 				<IconButton icon="expand-all" title={t('Expand All')} onClick={() => setAllCollapsed([])} />
 				<IconButton icon="collapse-all" title={t('Collapse All')} onClick={() => setAllCollapsed(nodes.filter((n) => n.kind === 'section' || n.kind === 'folder').map((n) => n.key))} />
+				<span class="spacer" />
 				<IconButton
-					icon="tag"
-					title={t('Show Tags')}
-					active={showTags}
-					onClick={() => {
-						setShowTags(!showTags);
-						patchState({ branchTags: !showTags });
+					icon="settings-gear"
+					title={t('Branches Pane Settings')}
+					overflow={9}
+					onClick={(e) => {
+						const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+						setSettingsMenu({ x: r.left, y: r.bottom + 2 });
 					}}
 				/>
-				<IconButton
-					icon="list-tree"
-					title={t('Group by Directory')}
-					active={group}
-					onClick={() => {
-						setGroup(!group);
-						patchState({ branchGroup: !group });
-					}}
-				/>
+			</Toolbar>
+			<div class="branch-search">
+				<input type="search" class="branch-filter" placeholder={t('Search branches')} value={filter} onInput={(e) => setFilter((e.target as HTMLInputElement).value)} />
 			</div>
 			<div
 				class="jg-scroll branch-list jg-focus-within"
@@ -237,7 +232,7 @@ export function BranchesPane(props: {
 								}
 							}}
 							onDblClick={() => refName && props.onDoubleClick(refName)}
-							title={ref ? `${ref.shortName}${ref.upstream ? ` → ${ref.upstream}` : ''}` : undefined}
+							title={ref ? `${ref.shortName}${ref.upstream ? ` → ${ref.upstream}` : ''}` : n.label}
 						>
 							{n.kind === 'section' || n.kind === 'folder' ? (
 								<>
@@ -273,6 +268,29 @@ export function BranchesPane(props: {
 					);
 				})}
 			</div>
+			{settingsMenu && (
+				<PopupMenu
+					x={settingsMenu.x}
+					y={settingsMenu.y}
+					onClose={() => setSettingsMenu(null)}
+					items={[
+						{
+							label: `${showTags ? '✓ ' : '   '}${t('Show Tags')}`,
+							onClick: () => {
+								setShowTags(!showTags);
+								patchState({ branchTags: !showTags });
+							},
+						},
+						{
+							label: `${group ? '✓ ' : '   '}${t('Group by Directory')}`,
+							onClick: () => {
+								setGroup(!group);
+								patchState({ branchGroup: !group });
+							},
+						},
+					]}
+				/>
+			)}
 		</div>
 	);
 }

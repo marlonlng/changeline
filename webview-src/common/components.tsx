@@ -1,5 +1,5 @@
 import type { ComponentChildren, JSX } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { getState, patchState } from './rpc';
 import { basename, dirname } from './format';
 import { plural, t } from './l10n';
@@ -8,7 +8,7 @@ export function Icon({ name, className, title, style }: { name: string; classNam
 	return <i class={`codicon codicon-${name}${className ? ' ' + className : ''}`} title={title} style={style} />;
 }
 
-export function IconButton(props: { icon: string; title: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; active?: boolean; className?: string }) {
+export function IconButton(props: { icon: string; title: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; active?: boolean; className?: string; overflow?: number | 'never' }) {
 	return (
 		<button
 			class={`jg-icon-btn${props.active ? ' active' : ''}${props.className ? ' ' + props.className : ''}`}
@@ -16,6 +16,7 @@ export function IconButton(props: { icon: string; title: string; onClick?: (e: M
 			aria-label={props.title}
 			aria-pressed={props.active}
 			disabled={props.disabled}
+			data-overflow={props.overflow}
 			onClick={(e) => props.onClick?.(e as unknown as MouseEvent)}
 		>
 			<Icon name={props.icon} />
@@ -23,7 +24,7 @@ export function IconButton(props: { icon: string; title: string; onClick?: (e: M
 	);
 }
 
-export function Checkbox(props: { checked: boolean; onChange: (v: boolean) => void; label?: ComponentChildren; disabled?: boolean; title?: string; indeterminate?: boolean }) {
+export function Checkbox(props: { checked: boolean; onChange: (v: boolean) => void; label?: ComponentChildren; disabled?: boolean; title?: string; indeterminate?: boolean; overflow?: number | 'never' }) {
 	const ref = useRef<HTMLInputElement>(null);
 	useEffect(() => {
 		if (ref.current) {
@@ -31,7 +32,7 @@ export function Checkbox(props: { checked: boolean; onChange: (v: boolean) => vo
 		}
 	}, [props.indeterminate]);
 	return (
-		<label class="jg-check" title={props.title}>
+		<label class="jg-check" title={props.title} data-overflow={props.overflow}>
 			<input ref={ref} type="checkbox" checked={props.checked} disabled={props.disabled} onChange={(e) => props.onChange((e.target as HTMLInputElement).checked)} />
 			{props.label}
 		</label>
@@ -232,6 +233,7 @@ export function FileTree(props: {
 						key={row.key}
 						class={`jg-row${isSel ? ' selected' : ''}${row.file && row.file.path === props.highlight ? ' highlighted' : ''}`}
 						style={{ paddingLeft: `${6 + row.depth * 14}px` }}
+						title={row.file ? row.file.path : row.label}
 						data-vscode-context={ctx}
 						onMouseDown={(e) => {
 							if (e.button === 2 && row.kind === 'file' && !selected.has(row.key)) {
@@ -321,8 +323,27 @@ function fileIcon(status: string): string {
 	}
 }
 
-/** Small popup menu anchored at a position (for split buttons and dropdowns). */
-export function PopupMenu(props: { x: number; y: number; items: ({ label: string; onClick: () => void; icon?: string } | { heading: string } | 'sep')[]; onClose: () => void }) {
+export type MenuItem = { label: string; onClick: () => void; icon?: string; disabled?: boolean } | { heading: string } | 'sep';
+
+/** Small popup menu anchored at a position (for split buttons and dropdowns); it stays inside the window and scrolls when it is taller. */
+export function PopupMenu(props: { x: number; y: number; items: MenuItem[]; onClose: () => void }) {
+	const ref = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		const m = ref.current;
+		if (!m) {
+			return;
+		}
+		m.style.left = `${props.x}px`;
+		m.style.top = `${props.y}px`;
+		m.style.maxHeight = `${Math.max(80, window.innerHeight - 8)}px`;
+		const r = m.getBoundingClientRect();
+		if (r.bottom > window.innerHeight - 4) {
+			m.style.top = `${Math.max(4, window.innerHeight - 4 - r.height)}px`;
+		}
+		if (r.right > window.innerWidth - 4) {
+			m.style.left = `${Math.max(4, window.innerWidth - 4 - r.width)}px`;
+		}
+	});
 	useEffect(() => {
 		const close = () => props.onClose();
 		const key = (e: KeyboardEvent) => e.key === 'Escape' && props.onClose();
@@ -336,7 +357,7 @@ export function PopupMenu(props: { x: number; y: number; items: ({ label: string
 		};
 	}, []);
 	return (
-		<div class="jg-menu" style={{ left: `${props.x}px`, top: `${props.y}px` }} onMouseDown={(e) => e.stopPropagation()}>
+		<div class="jg-menu" ref={ref} style={{ left: `${props.x}px`, top: `${props.y}px` }} onMouseDown={(e) => e.stopPropagation()}>
 			{props.items.map((it, i) =>
 				it === 'sep' ? (
 					<div key={i} class="sep" />
@@ -347,8 +368,11 @@ export function PopupMenu(props: { x: number; y: number; items: ({ label: string
 				) : (
 					<div
 						key={i}
-						class="item"
+						class={`item${it.disabled ? ' disabled' : ''}`}
 						onClick={() => {
+							if (it.disabled) {
+								return;
+							}
 							props.onClose();
 							it.onClick();
 						}}
@@ -358,6 +382,145 @@ export function PopupMenu(props: { x: number; y: number; items: ({ label: string
 					</div>
 				),
 			)}
+		</div>
+	);
+}
+
+const FIELD = 'input[type="search"], input[type="text"], input:not([type]), textarea';
+
+/** The menu entries that stand for a toolbar item moved into the overflow menu. */
+function overflowEntries(el: HTMLElement): MenuItem[] {
+	if (el.classList.contains('sep') || el.classList.contains('spacer') || el.hidden) {
+		return [];
+	}
+	const select = el.matches('select') ? (el as HTMLSelectElement) : el.querySelector('select');
+	if (select && !el.querySelector('button')) {
+		const heading = select.getAttribute('title') || select.getAttribute('aria-label');
+		return [
+			...(heading ? [{ heading }] : []),
+			...[...select.options].map((o) => ({
+				label: `${o.selected ? '✓ ' : '   '}${o.textContent ?? ''}`,
+				disabled: select.disabled || o.disabled,
+				onClick: () => {
+					select.value = o.value;
+					select.dispatchEvent(new Event('input', { bubbles: true }));
+					select.dispatchEvent(new Event('change', { bubbles: true }));
+				},
+			})),
+		];
+	}
+	const check = el.matches('label') ? el.querySelector<HTMLInputElement>('input[type="checkbox"]') : null;
+	if (check) {
+		return [{ label: `${check.checked ? '✓ ' : '   '}${(el.textContent ?? '').trim()}`, disabled: check.disabled, onClick: () => check.click() }];
+	}
+	const button = el.matches('button') ? (el as HTMLButtonElement) : el.querySelector('button');
+	if (!button) {
+		return [];
+	}
+	const label = button.getAttribute('aria-label') || button.getAttribute('title') || (button.textContent ?? '').trim();
+	const icon = [...(button.querySelector('.codicon')?.classList ?? [])].find((c) => c.startsWith('codicon-') && !c.startsWith('codicon-modifier'))?.slice(8);
+	const pressed = button.getAttribute('aria-pressed') === 'true';
+	return [{ label: pressed ? `✓ ${label}` : label, icon, disabled: button.disabled, onClick: () => button.click() }];
+}
+
+/**
+ * Toolbar row whose items move into a "More Actions" menu at its end when they do not fit, first the items with the
+ * lowest `data-overflow` priority, then from the end; `data-overflow="never"` keeps an item (fields shrink instead).
+ */
+export function Toolbar(props: { class?: string; children: ComponentChildren }) {
+	const ref = useRef<HTMLDivElement>(null);
+	const more = useRef<HTMLButtonElement>(null);
+	const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+	useLayoutEffect(() => {
+		const bar = ref.current;
+		if (!bar) {
+			return;
+		}
+		let frame = 0;
+		const layout = () => {
+			frame = 0;
+			const button = more.current!;
+			const items = ([...bar.children] as HTMLElement[]).filter((c) => c !== button && c.getAttribute('role') !== 'menu' && !c.classList.contains('jg-menu'));
+			for (const i of [...items, button]) {
+				i.removeAttribute('data-overflowed');
+			}
+			const cs = getComputedStyle(bar);
+			const gap = parseFloat(cs.columnGap) || 0;
+			const room = bar.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+			const width = (i: HTMLElement) => {
+				if (i.classList.contains('spacer')) {
+					return 0;
+				}
+				const s = getComputedStyle(i);
+				const margins = (parseFloat(s.marginLeft) || 0) + (parseFloat(s.marginRight) || 0);
+				if (s.display === 'none') {
+					return -gap;
+				}
+				if (s.flexShrink !== '0' && (s.minWidth.endsWith('px') || s.overflow !== 'visible')) {
+					return (parseFloat(s.minWidth) || 0) + margins;
+				}
+				return i.getBoundingClientRect().width + margins;
+			};
+			const widths = new Map(items.map((i) => [i, width(i)]));
+			let need = items.reduce((sum, i) => sum + widths.get(i)! + gap, -gap);
+			const moreWidth = button.getBoundingClientRect().width + gap;
+			if (need <= room + 0.5) {
+				button.setAttribute('data-overflowed', '');
+				return;
+			}
+			const rank = (i: HTMLElement) => Number(i.dataset['overflow'] ?? 0) || 0;
+			const candidates = items
+				.map((i, index) => ({ i, index }))
+				.filter(({ i }) => !i.classList.contains('spacer') && !i.hidden && i.dataset['overflow'] !== 'never' && !i.matches(FIELD) && !i.querySelector(FIELD))
+				.sort((a, b) => rank(a.i) - rank(b.i) || b.index - a.index);
+			for (const { i } of candidates) {
+				if (need + moreWidth <= room + 0.5) {
+					break;
+				}
+				i.setAttribute('data-overflowed', '');
+				need -= widths.get(i)! + gap;
+			}
+			const shown = items.filter((i) => !i.hasAttribute('data-overflowed') && !i.classList.contains('spacer'));
+			shown.forEach((i, n) => {
+				if (i.classList.contains('sep') && (n === 0 || n === shown.length - 1 || shown[n + 1]?.classList.contains('sep'))) {
+					i.setAttribute('data-overflowed', '');
+				}
+			});
+		};
+		const schedule = () => {
+			if (!frame) {
+				frame = requestAnimationFrame(layout);
+			}
+		};
+		const ro = new ResizeObserver(schedule);
+		ro.observe(bar);
+		const mo = new MutationObserver(schedule);
+		mo.observe(bar, { childList: true, subtree: true, characterData: true });
+		layout();
+		return () => {
+			ro.disconnect();
+			mo.disconnect();
+			cancelAnimationFrame(frame);
+		};
+	}, []);
+	return (
+		<div class={`jg-toolbar${props.class ? ' ' + props.class : ''}`} ref={ref}>
+			{props.children}
+			<button
+				ref={more}
+				class="jg-icon-btn jg-overflow-btn"
+				title={t('More Actions')}
+				aria-label={t('More Actions')}
+				aria-haspopup="menu"
+				onClick={(e) => {
+					const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+					const hidden = ([...ref.current!.children] as HTMLElement[]).filter((c) => c !== more.current && c.hasAttribute('data-overflowed'));
+					setMenu(menu ? null : { x: r.left, y: r.bottom + 2, items: hidden.flatMap(overflowEntries) });
+				}}
+			>
+				<Icon name="ellipsis" />
+			</button>
+			{menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
 		</div>
 	);
 }

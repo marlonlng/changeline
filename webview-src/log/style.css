@@ -6,6 +6,8 @@ body {
 	display: flex;
 	flex-direction: column;
 	height: 100%;
+	overflow-x: auto;
+	overflow-y: hidden;
 }
 
 .preview-pane {
@@ -30,6 +32,7 @@ body {
 .preview-pane.bottom {
 	flex: none;
 	min-height: 60px;
+	max-height: 60%;
 }
 
 .left-pane,
@@ -45,7 +48,7 @@ body {
 	flex: 1;
 	display: flex;
 	flex-direction: column;
-	min-width: 160px;
+	min-width: 230px;
 	min-height: 0;
 	overflow: hidden;
 }
@@ -60,6 +63,13 @@ body {
 	display: flex;
 	flex-direction: column;
 	height: 100%;
+}
+
+.branch-search {
+	flex: none;
+	display: flex;
+	padding: 3px 6px;
+	border-bottom: 1px solid var(--jg-border);
 }
 
 .branch-filter {
@@ -111,8 +121,6 @@ body {
 
 .filter-bar {
 	gap: 4px;
-	flex-wrap: wrap;
-	row-gap: 2px;
 }
 
 .filter-bar .search {
@@ -123,9 +131,9 @@ body {
 	border: 1px solid var(--vscode-input-border, transparent);
 	border-radius: 2px;
 	padding: 0 2px 0 6px;
-	min-width: 130px;
-	flex: 1 1 160px;
-	max-width: 280px;
+	min-width: 180px;
+	flex: 1 1 220px;
+	max-width: 320px;
 	height: 24px;
 }
 
@@ -196,6 +204,7 @@ body {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	max-width: 300px;
+	min-width: 60px;
 	margin-right: 6px;
 }
 
@@ -365,6 +374,14 @@ body {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	max-width: 220px;
+	min-width: 0;
+	flex: 0 1 auto;
+}
+
+.ref-label .ref-text {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	min-width: 0;
 }
 
 .ref-label .codicon {
@@ -431,6 +448,7 @@ body {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	color: var(--jg-muted);
+	min-width: 48px;
 }
 
 .details-files {

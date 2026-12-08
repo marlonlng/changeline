@@ -6,8 +6,13 @@ body {
 	display: flex;
 	flex-direction: column;
 	height: 100%;
-	padding: 4px 8px 8px;
+	padding: 4px 8px 0;
 	gap: 6px;
+	overflow-y: auto;
+}
+
+.commit-view > * {
+	flex-shrink: 0;
 }
 
 .top-row {
@@ -42,9 +47,12 @@ body {
 	align-items: center;
 }
 
+.commit-view > .message {
+	flex: 1 1 60px;
+	min-height: 46px;
+}
+
 .message {
-	flex: 1;
-	min-height: 60px;
 	resize: none;
 	width: 100%;
 	line-height: 1.4;
@@ -152,6 +160,29 @@ body {
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
+}
+
+.commit-view > .footer {
+	position: sticky;
+	bottom: 0;
+	z-index: 1;
+	margin-top: auto;
+	padding: 2px 0 8px;
+	background: var(--vscode-sideBar-background);
+}
+
+.commit-view.dialog > .footer {
+	background: var(--vscode-editor-background);
+}
+
+@media (max-height: 170px) {
+	.commit-view:not(.dialog) .summary {
+		display: none;
+	}
+
+	.commit-view:not(.dialog) > .footer {
+		padding-bottom: 4px;
+	}
 }
 
 .buttons {

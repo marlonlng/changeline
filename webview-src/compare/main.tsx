@@ -3,7 +3,7 @@ import './style.css';
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CommitInfo, FileChange } from '../../src/shared/types';
-import { FileTree, Icon, IconButton, useSplitter } from '../common/components';
+import { FileTree, Icon, IconButton, Toolbar, useSplitter } from '../common/components';
 import { formatDate } from '../common/format';
 import { call } from '../common/rpc';
 import { plural, t } from '../common/l10n';
@@ -70,7 +70,7 @@ function App() {
 	}
 	return (
 		<div class="compare-view">
-			<div class="jg-toolbar">
+			<Toolbar>
 				<span class="title">{data.title}</span>
 				{data.swappable && <IconButton icon="arrow-swap" title={t('Swap Branches')} onClick={async () => setData(await call<Data>('swap'))} />}
 				<IconButton icon="refresh" title={t('Refresh')} onClick={async () => setData(await call<Data>('refresh'))} />
@@ -87,7 +87,7 @@ function App() {
 					</div>
 				)}
 				<IconButton icon="list-tree" title={t('Group by Directory')} active={groupByDir} onClick={() => setGroupByDir(!groupByDir)} />
-			</div>
+			</Toolbar>
 			{tab === 'commits' ? (
 				<div class="jg-split-h">
 					<div class="sections" style={{ width: `${width}px` }}>

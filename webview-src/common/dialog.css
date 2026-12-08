@@ -213,6 +213,22 @@
 	margin: auto;
 }
 
+.jg-dialog-overlay:not(.measuring) > .jg-dialog {
+	max-height: 100%;
+}
+
+.jg-dialog-overlay > .jg-dialog > * {
+	flex-shrink: 0;
+}
+
+.jg-dialog-overlay > .jg-dialog > .fields {
+	flex-shrink: 1;
+	min-height: 48px;
+	overflow-y: auto;
+	padding: 2px;
+	margin: -2px;
+}
+
 .jg-dialog-overlay.measuring {
 	visibility: hidden;
 }

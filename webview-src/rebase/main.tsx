@@ -3,7 +3,7 @@ import './style.css';
 import { render } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { CommitInfo, FileChange } from '../../src/shared/types';
-import { FileTree, IconButton, useKeys, useSplitter } from '../common/components';
+import { FileTree, IconButton, Toolbar, useKeys, useSplitter } from '../common/components';
 import { formatDate } from '../common/format';
 import { call } from '../common/rpc';
 import { t } from '../common/l10n';
@@ -170,7 +170,7 @@ function App() {
 
 	return (
 		<div class="rebase-view">
-			<div class="jg-toolbar">
+			<Toolbar>
 				{ACTIONS.map((a) => (
 					<button class={`jg-btn action-btn${current?.action === a.id ? ' active' : ''}`} title={`${a.title} (${a.key.toUpperCase()})`} onClick={() => setAction(a.id)}>
 						{a.label}
@@ -187,7 +187,7 @@ function App() {
 						setGroupMessages({});
 					}}
 				/>
-			</div>
+			</Toolbar>
 			<div class="jg-split-h body">
 				<div class="list jg-focus-within" tabIndex={0} style={{ width: `${width}px` }}>
 					{entries.map((e, i) => (

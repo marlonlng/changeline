@@ -228,6 +228,23 @@ async function find(title: string | RegExp, timeout: number): Promise<{ sessionI
 	);
 }
 
+/** All rendered webviews, for checks across every open webview. */
+export async function allWebviews(): Promise<Webview[]> {
+	const c = await connection();
+	await find(/^$-never/, 400).catch(() => undefined);
+	const out: Webview[] = [];
+	for (const s of sessions.values()) {
+		for (const contextId of s.contexts.keys()) {
+			const r = await c.send('Runtime.evaluate', { expression: '[document.title, (document.getElementById("app")?.childElementCount ?? 0) > 0]', contextId, returnByValue: true }, s.sessionId).catch(() => undefined);
+			const [t, rendered] = (r?.result?.value as [string, boolean] | undefined) ?? [];
+			if (typeof t === 'string' && rendered) {
+				out.push(new Webview(c, { sessionId: s.sessionId, contextId }, t, t));
+			}
+		}
+	}
+	return out;
+}
+
 /** All webview frames with their title and size, for failure messages. */
 export async function describeFrames(): Promise<string> {
 	const c = await connection();

@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { runTests } from '@vscode/test-electron';
 
-/** Opens a VS Code instance with a sample repository and captures screenshots of Changeline's UI. */
+/** Opens a VS Code instance with a sample repository and runs `shots.js` (screenshots of Changeline's UI) or the script given after the output folder, e.g. `layoutAudit.js`. */
 async function main() {
 	const root = path.resolve(__dirname, '../../..');
 	const out = process.argv[2] ?? path.join(root, 'screenshots');
@@ -73,8 +73,8 @@ async function main() {
 	try {
 		await runTests({
 			extensionDevelopmentPath: root,
-			extensionTestsPath: path.join(__dirname, 'shots.js'),
-			launchArgs: [ws, `--user-data-dir=${userData}`, '--disable-extensions', '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', '--remote-debugging-port=9333'],
+			extensionTestsPath: path.join(__dirname, process.argv[3] ?? 'shots.js'),
+			launchArgs: [ws, `--user-data-dir=${userData}`, '--disable-extensions', '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', '--remote-debugging-port=9333', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling'],
 			extensionTestsEnv: { CHANGELINE_SHOTS_DIR: out, CHANGELINE_E2E_WORKSPACE: ws, CHANGELINE_CDP_PORT: '9333' },
 		});
 	} finally {

@@ -4,7 +4,7 @@ import './style.css';
 import { render } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { defaultOp, mirrorOp, pathFilter, SyncOp, syncOpsFor } from '../../src/shared/dirDiff';
-import { Icon, IconButton, PopupMenu, useKeys } from '../common/components';
+import { Icon, IconButton, PopupMenu, Toolbar, useKeys } from '../common/components';
 import { call, on } from '../common/rpc';
 import { plural, t } from '../common/l10n';
 import { DiffRpc, DiffViewer } from '../diff/viewer';
@@ -200,13 +200,13 @@ function App() {
 
 	return (
 		<div class="dir-diff">
-			<div class="jg-toolbar">
+			<Toolbar>
 				{(Object.keys(ICON) as State[]).map((s) => (
-					<IconButton icon={ICON[s].icon} title={`${ICON[s].label()} (${counts(s)})`} active={show[s]} onClick={() => setShow({ ...show, [s]: !show[s] })} />
+					<IconButton icon={ICON[s].icon} title={`${ICON[s].label()} (${counts(s)})`} overflow={1} active={show[s]} onClick={() => setShow({ ...show, [s]: !show[s] })} />
 				))}
 				<span class="sep" />
 				<input type="search" placeholder={t('Filter: *.ts & !*.test.ts | docs')} title={t('Wildcards * and ?, ! negates, & and | combine')} value={filter} onInput={(e) => setFilter((e.target as HTMLInputElement).value)} />
-				<select title={t('Compare by')} value={data.compareBy} onChange={(e) => run('compareBy', { by: (e.target as HTMLSelectElement).value })}>
+				<select title={t('Compare by')} data-overflow={1} value={data.compareBy} onChange={(e) => run('compareBy', { by: (e.target as HTMLSelectElement).value })}>
 					<option value="contents">{t('Compare by contents')}</option>
 					<option value="text">{t('Compare by text (ignore line separators)')}</option>
 					<option value="size">{t('Compare by size')}</option>
@@ -219,22 +219,23 @@ function App() {
 				<span class="sep" />
 				<IconButton icon="arrow-right" title={t('Synchronize Selected to the Right')} disabled={!selected.length} onClick={() => run('sync', { paths: selected, to: 'right' })} />
 				<IconButton icon="arrow-left" title={t('Synchronize Selected to the Left')} disabled={!selected.length} onClick={() => run('sync', { paths: selected, to: 'left' })} />
-				<IconButton icon="check" title={t('Synchronize Selected (Enter)')} disabled={!selected.length} onClick={() => synchronize(pair)} />
-				<IconButton icon="check-all" title={t('Synchronize All (Ctrl+Enter)')} disabled={!shown.some((e) => opOf(e) !== 'none')} onClick={() => synchronize(shown)} />
+				<IconButton icon="check" title={t('Synchronize Selected (Enter)')} overflow={2} disabled={!selected.length} onClick={() => synchronize(pair)} />
+				<IconButton icon="check-all" title={t('Synchronize All (Ctrl+Enter)')} overflow={2} disabled={!shown.some((e) => opOf(e) !== 'none')} onClick={() => synchronize(shown)} />
 				<IconButton icon="arrow-circle-right" title={t('Mirror to Right')} disabled={!shown.length} onClick={() => mirror('right')} />
 				<IconButton icon="arrow-circle-left" title={t('Mirror to Left')} disabled={!shown.length} onClick={() => mirror('left')} />
 				<IconButton icon="warning" title={t('Warn When Delete')} active={data.warnWhenDelete} onClick={() => run('setWarnWhenDelete', { on: !data.warnWhenDelete })} />
-				{data.externalDiff && <IconButton icon="link-external" title={data.externalDiffNames.length ? t('Compare with External Tool ({0})', data.externalDiffNames.join(', ')) : t('Compare with External Tool')} onClick={() => call('external')} />}
+				{data.externalDiff && <IconButton overflow={-1} icon="link-external" title={data.externalDiffNames.length ? t('Compare with External Tool ({0})', data.externalDiffNames.join(', ')) : t('Compare with External Tool')} onClick={() => call('external')} />}
 				<IconButton
 					icon="refresh"
 					title={t('Refresh')}
+					overflow={1}
 					onClick={() => {
 						setExcluded(new Set());
 						void run('refresh');
 					}}
 				/>
-				<IconButton icon="question" title={t('Help (F1)')} onClick={() => call('help')} />
-			</div>
+				<IconButton icon="question" title={t('Help (F1)')} overflow={-1} onClick={() => call('help')} />
+			</Toolbar>
 			<div class="heads">
 				<span class="head-path" title={data.left}>
 					<input

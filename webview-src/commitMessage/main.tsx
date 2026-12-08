@@ -383,13 +383,13 @@ function App() {
 					<div class="options-title">{t('Advanced Commit Checks')}</div>
 					<Checkbox checked={st.options.analyzeCode} onChange={(v) => setOption('analyzeCode', v)} label={t('Analyze code')} title={t('Reports the problems of the changed files')} />
 					<div class="option-row">
-						<Checkbox checked={st.options.checkTodo} onChange={(v) => setOption('checkTodo', v)} label={t('Check TODO ({0})', st.todoPattern)} />
+						<Checkbox checked={st.options.checkTodo} onChange={(v) => setOption('checkTodo', v)} label={t('Check TODO ({0})', st.todoPattern)} title={t('Check TODO ({0})', st.todoPattern)} />
 						<button class="jg-link configure-todo" onClick={() => send('configureTodo')}>
 							{t('Configure')}
 						</button>
 					</div>
 					<div class="option-row">
-						<Checkbox checked={st.options.runTests} onChange={(v) => setOption('runTests', v)} label={st.testTask ? t('Run tests ({0})', st.testTask) : t('Run tests (VS Code task)')} />
+						<Checkbox checked={st.options.runTests} onChange={(v) => setOption('runTests', v)} label={st.testTask ? t('Run tests ({0})', st.testTask) : t('Run tests (VS Code task)')} title={st.testTask ? t('Run tests ({0})', st.testTask) : t('Run tests (VS Code task)')} />
 						<button class="jg-link choose-task" onClick={() => send('chooseTestTask')}>
 							{t('Choose task…')}
 						</button>

@@ -3,7 +3,7 @@ import './style.css';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { CommitInfo, FileChange } from '../../src/shared/types';
-import { Checkbox, FileTree, Icon, IconButton, PopupMenu, useKeys, useSplitter } from '../common/components';
+import { Checkbox, FileTree, Icon, IconButton, PopupMenu, Toolbar, useKeys, useSplitter } from '../common/components';
 import { formatDate } from '../common/format';
 import { call } from '../common/rpc';
 import { isProtectedBranch } from '../../src/shared/branchPattern';
@@ -237,14 +237,14 @@ function App() {
 						}
 					}}
 				>
-					<div class="jg-toolbar files-toolbar">
+					<Toolbar class="files-toolbar">
 						<IconButton icon="diff" title={t('Show Diff (Ctrl+D)')} disabled={!selectedFiles.length} onClick={() => showDiff(selectedFiles[0])} />
 						<IconButton icon="go-to-file" title={t('Edit Source (F4)')} disabled={!selectedFiles.length} onClick={() => editSource(selectedFiles[0])} />
 						<span class="sep" />
 						<IconButton icon="expand-all" title={t('Expand All')} disabled={!groupByDir} onClick={() => setCollapseAll({ all: false, n: (collapseAll?.n ?? 0) + 1 })} />
 						<IconButton icon="collapse-all" title={t('Collapse All')} disabled={!groupByDir} onClick={() => setCollapseAll({ all: true, n: (collapseAll?.n ?? 0) + 1 })} />
 						<IconButton icon="list-tree" title={t('Group by Directory')} active={groupByDir} onClick={() => setGroupByDir(!groupByDir)} />
-					</div>
+					</Toolbar>
 					<div class="files jg-scroll">
 						{selectedRange && <div class="jg-muted range-head">{plural(selectedRange.count, 'All changes of {0} commit', 'All changes of {0} commits')}</div>}
 						{selectedCommit || selectedRange ? (

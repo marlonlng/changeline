@@ -5562,6 +5562,7 @@
 		"manifest": "python3 scripts/gen-manifest.py",
 		"test:unit": "tsc -p tsconfig.json && node --test \"out/test/unit/*.test.js\" \"out/test/integration/*.test.js\"",
 		"test:e2e": "node esbuild.mjs && tsc -p tsconfig.json && node out/test/e2e/runTests.js",
+		"audit:layout": "node esbuild.mjs && tsc -p tsconfig.json && node out/test/e2e/runShots.js out/layout-audit layoutAudit.js",
 		"vscode:prepublish": "node esbuild.mjs --production",
 		"package": "vsce package --no-dependencies"
 	},

@@ -4,7 +4,7 @@ import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { detectEol, diffWords, rangesInLine, splitLines, stripEol, TextRange } from '../../src/shared/diff';
 import { ChangeBlock, computeMerge, MergeBlock, resolveSimpleConflict } from '../../src/shared/diff3';
-import { Icon, IconButton, PopupMenu, useKeys } from '../common/components';
+import { Icon, IconButton, PopupMenu, Toolbar, useKeys } from '../common/components';
 import { LinkedPanes } from '../common/linkedPanes';
 import { highlightLines, languageFor, renderSegments, Segment } from '../common/highlight';
 import { call } from '../common/rpc';
@@ -708,13 +708,19 @@ function App() {
 		}
 	});
 
+	const counter = data.readonly
+		? plural(changeIndexes.length, '{0} difference', '{0} differences')
+		: unresolved.length === 0
+			? t('All changes have been processed')
+			: `${plural(unresolved.length, '{0} change left', '{0} changes left')} · ${plural(conflictsLeft, '{0} conflict', '{0} conflicts')}`;
 	return (
 		<div class="merge-view">
-			<div class="jg-toolbar">
-				{data.readonly && <span class="title">{data.title}</span>}
+			<Toolbar>
+				{data.readonly && <span class="title" data-overflow="never">{data.title}</span>}
 				<button
 					class="jg-btn"
 					hidden={!!data.readonly}
+					data-overflow={2}
 					title={t('Apply all non-conflicting changes')}
 					onClick={(e) => {
 						const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -723,17 +729,17 @@ function App() {
 				>
 					<Icon name="wand" /> {t('Apply Non-Conflicting Changes')} <Icon name="chevron-down" />
 				</button>
-				<IconButton icon="sparkle" title={t('Resolve Simple Conflicts (non-conflicting changes and conflicts that merge on word level)')} onClick={resolveSimple} />
+				<IconButton icon="sparkle" title={t('Resolve Simple Conflicts (non-conflicting changes and conflicts that merge on word level)')} overflow={1} onClick={resolveSimple} />
 				<span class="sep" />
-				<IconButton icon="arrow-up" title={t('Previous Change (Shift+F7)')} onClick={() => goTo(-1)} />
-				<IconButton icon="arrow-down" title={t('Next Change (F7)')} onClick={() => goTo(1)} />
+				<IconButton icon="arrow-up" title={t('Previous Change (Shift+F7)')} overflow="never" onClick={() => goTo(-1)} />
+				<IconButton icon="arrow-down" title={t('Next Change (F7)')} overflow="never" onClick={() => goTo(1)} />
 				<span class="sep" />
-				<select title={t('Whitespace')} value={settings.whitespace} disabled={changed} onChange={(e) => updateSettings({ whitespace: (e.target as HTMLSelectElement).value as MergeSettings['whitespace'] })}>
+				<select title={t('Whitespace')} data-overflow={1} value={settings.whitespace} disabled={changed} onChange={(e) => updateSettings({ whitespace: (e.target as HTMLSelectElement).value as MergeSettings['whitespace'] })}>
 					<option value="none">{t('Do not ignore')}</option>
 					<option value="trim">{t('Trim whitespaces')}</option>
 					<option value="all">{t('Ignore whitespaces')}</option>
 				</select>
-				<select title={t('Highlighting')} value={settings.highlight} onChange={(e) => updateSettings({ highlight: (e.target as HTMLSelectElement).value as MergeSettings['highlight'] })}>
+				<select title={t('Highlighting')} data-overflow={1} value={settings.highlight} onChange={(e) => updateSettings({ highlight: (e.target as HTMLSelectElement).value as MergeSettings['highlight'] })}>
 					<option value="words">{t('Highlight words')}</option>
 					<option value="lines">{t('Highlight lines')}</option>
 					<option value="none">{t('Do not highlight')}</option>
@@ -751,25 +757,22 @@ function App() {
 				>
 					<Icon name="diff" /> {t('Compare Contents')} <Icon name="chevron-down" />
 				</button>
-				{data.externalMerge && <IconButton icon="link-external" title={data.externalNames?.length ? t('Merge in External Tool ({0})', data.externalNames.join(', ')) : t('Merge in External Tool')} onClick={() => call('external')} />}
+				{data.externalMerge && <IconButton overflow={-1} icon="link-external" title={data.externalNames?.length ? t('Merge in External Tool ({0})', data.externalNames.join(', ')) : t('Merge in External Tool')} onClick={() => call('external')} />}
 				{data.canAi && <IconButton icon="sparkle-filled" title={t('Resolve with AI')} disabled={busy || conflictsLeft === 0} onClick={() => void resolveWithAi()} />}
 				<IconButton
 					icon="settings-gear"
 					title={t('Merge Settings')}
+					overflow={2}
 					onClick={(e) => {
 						const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
 						setGear({ x: Math.max(0, r.right - 300), y: r.bottom + 2 });
 					}}
 				/>
 				<span class="spacer" />
-				<span class="jg-muted counter">
-					{data.readonly
-						? plural(changeIndexes.length, '{0} difference', '{0} differences')
-						: unresolved.length === 0
-							? t('All changes have been processed')
-							: `${plural(unresolved.length, '{0} change left', '{0} changes left')} · ${plural(conflictsLeft, '{0} conflict', '{0} conflicts')}`}
+				<span class="jg-muted counter" data-overflow="never" title={counter}>
+					{counter}
 				</span>
-			</div>
+			</Toolbar>
 			<div class="m-titles" style={{ '--lnw': lnw } as any}>
 				<div class="title">{data.leftTitle}</div>
 				<div />

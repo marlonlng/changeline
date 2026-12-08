@@ -47,9 +47,8 @@ body.vscode-high-contrast-light {
 }
 
 .diff-view .jg-toolbar select {
-	min-width: 0;
 	max-width: 160px;
-	flex-shrink: 1;
+	flex-shrink: 0;
 }
 
 .diff-view .jg-toolbar .file-select {
@@ -92,7 +91,7 @@ body.vscode-high-contrast-light {
 
 .titles {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 52px minmax(0, 1fr);
+	grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr);
 	border-bottom: 1px solid var(--jg-border);
 	flex: none;
 	padding-right: var(--jg-overview-width);
@@ -149,7 +148,7 @@ body.vscode-high-contrast-light {
 
 .diff-body.side {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 52px minmax(0, 1fr);
+	grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr);
 	grid-template-rows: minmax(0, 1fr);
 }
 

@@ -4,7 +4,7 @@ import { chunkForLineChange, LineChange } from '../../src/shared/lineChanges';
 import { linkIssues } from '../../src/shared/issueLinks';
 import { filterMentions, mergeMentions, MentionUser } from '../../src/shared/mentions';
 import { Annotations, applyAppendMode, buildBlocks, buildModel, DiffData, markClass, Problem, renderSides, renderUnified, RevisionInfo, Settings, swapSides, watchAppendMode } from '../common/diffRender';
-import { Checkbox, Icon, IconButton, PopupMenu, useKeys } from '../common/components';
+import { Checkbox, Icon, IconButton, PopupMenu, Toolbar, useKeys } from '../common/components';
 import { basename, dirname, fullDate } from '../common/format';
 import { plural, t } from '../common/l10n';
 import { LinkedPanes } from '../common/linkedPanes';
@@ -812,12 +812,12 @@ export function DiffViewer({ rpc, embedded }: { rpc: DiffRpc; embedded?: boolean
 	if (allInOne) {
 		return (
 			<div class="diff-view">
-				<div class="jg-toolbar">
+				<Toolbar>
 					<IconButton icon="arrow-up" title={t('Previous Difference (Shift+F7)')} onClick={() => aioGo(-1)} />
 					<IconButton icon="arrow-down" title={t('Next Difference (F7)')} onClick={() => aioGo(1)} />
 					<span class="sep" />
 					<IconButton icon="list-flat" title={t('All-in-One Diff')} active onClick={() => update({ allInOne: false })} />
-					<select title={t('Whitespace')} value={s.whitespace} onChange={(e) => update({ whitespace: (e.target as HTMLSelectElement).value as WhitespaceMode })}>
+					<select title={t('Whitespace')} data-overflow={1} value={s.whitespace} onChange={(e) => update({ whitespace: (e.target as HTMLSelectElement).value as WhitespaceMode })}>
 						<option value="none">{t('Do not ignore')}</option>
 						<option value="trim">{t('Trim whitespaces')}</option>
 						<option value="all">{t('Ignore whitespaces')}</option>
@@ -825,15 +825,15 @@ export function DiffViewer({ rpc, embedded }: { rpc: DiffRpc; embedded?: boolean
 						<option value="formatting">{t('Ignore formatting')}</option>
 						<option value="imports">{t('Ignore imports and formatting')}</option>
 					</select>
-					<select title={t('Highlighting')} value={s.highlight} onChange={(e) => update({ highlight: (e.target as HTMLSelectElement).value as HighlightMode })}>
+					<select title={t('Highlighting')} data-overflow={1} value={s.highlight} onChange={(e) => update({ highlight: (e.target as HTMLSelectElement).value as HighlightMode })}>
 						<option value="words">{t('Highlight words')}</option>
 						<option value="lines">{t('Highlight lines')}</option>
 						<option value="chars">{t('Highlight characters')}</option>
 						<option value="none">{t('Do not highlight')}</option>
 					</select>
 					<span class="spacer" />
-					<span class="jg-muted counter">{plural(data.files.length, '{0} file', '{0} files')}</span>
-				</div>
+					<span class="jg-muted counter" data-overflow={-2}>{plural(data.files.length, '{0} file', '{0} files')}</span>
+				</Toolbar>
 				<AllInOne
 					files={aioFiles}
 					settings={s}
@@ -848,33 +848,33 @@ export function DiffViewer({ rpc, embedded }: { rpc: DiffRpc; embedded?: boolean
 
 	return (
 		<div class={`diff-view${embedded ? ' embedded' : ''}`} ref={rootRef}>
-			<div class="jg-toolbar">
-				<IconButton icon="arrow-up" title={t('Previous Difference (Shift+F7)')} disabled={!chunkCount && !embedded} onClick={() => go(-1)} />
-				<IconButton icon="arrow-down" title={t('Next Difference (F7)')} disabled={!chunkCount && !embedded} onClick={() => go(1)} />
+			<Toolbar>
+				<IconButton icon="arrow-up" title={t('Previous Difference (Shift+F7)')} overflow="never" disabled={!chunkCount && !embedded} onClick={() => go(-1)} />
+				<IconButton icon="arrow-down" title={t('Next Difference (F7)')} overflow="never" disabled={!chunkCount && !embedded} onClick={() => go(1)} />
 				{data.files.length > 1 && (
 					<>
 						<span class="sep" />
-						<IconButton icon="arrow-left" title={t('Previous File (Alt+Left)')} disabled={data.fileIndex === 0} onClick={() => navigate(data.fileIndex - 1)} />
-						<select class="file-select" value={data.fileIndex} onChange={(e) => navigate(Number((e.target as HTMLSelectElement).value))}>
+						<IconButton icon="arrow-left" title={t('Previous File (Alt+Left)')} overflow={3} disabled={data.fileIndex === 0} onClick={() => navigate(data.fileIndex - 1)} />
+						<select class="file-select" title={t('File')} data-overflow={2} value={data.fileIndex} onChange={(e) => navigate(Number((e.target as HTMLSelectElement).value))}>
 							{data.files.map((f, i) => (
 								<option value={i}>
 									{basename(f.path)} {dirname(f.path) ? `(${dirname(f.path)})` : ''}
 								</option>
 							))}
 						</select>
-						<IconButton icon="arrow-right" title={t('Next File (Alt+Right)')} disabled={data.fileIndex >= data.files.length - 1} onClick={() => navigate(data.fileIndex + 1)} />
-						<span class="jg-muted counter">
+						<IconButton icon="arrow-right" title={t('Next File (Alt+Right)')} overflow={3} disabled={data.fileIndex >= data.files.length - 1} onClick={() => navigate(data.fileIndex + 1)} />
+						<span class="jg-muted counter" data-overflow={-2}>
 							{data.fileIndex + 1}/{data.files.length}
 						</span>
 						<IconButton icon="list-flat" title={t('All-in-One Diff')} onClick={() => update({ allInOne: true })} />
 					</>
 				)}
 				<span class="sep" />
-				<select title={t('Viewer')} value={s.sideBySide ? 'side' : 'unified'} onChange={(e) => update({ sideBySide: (e.target as HTMLSelectElement).value === 'side' })}>
+				<select title={t('Viewer')} data-overflow={1} value={s.sideBySide ? 'side' : 'unified'} onChange={(e) => update({ sideBySide: (e.target as HTMLSelectElement).value === 'side' })}>
 					<option value="side">{t('Side-by-side viewer')}</option>
 					<option value="unified">{t('Unified viewer')}</option>
 				</select>
-				<select title={t('Whitespace')} value={s.whitespace} onChange={(e) => update({ whitespace: (e.target as HTMLSelectElement).value as WhitespaceMode })}>
+				<select title={t('Whitespace')} data-overflow={1} value={s.whitespace} onChange={(e) => update({ whitespace: (e.target as HTMLSelectElement).value as WhitespaceMode })}>
 					<option value="none">{t('Do not ignore')}</option>
 					<option value="trim">{t('Trim whitespaces')}</option>
 					<option value="all">{t('Ignore whitespaces')}</option>
@@ -882,7 +882,7 @@ export function DiffViewer({ rpc, embedded }: { rpc: DiffRpc; embedded?: boolean
 					<option value="formatting">{t('Ignore formatting')}</option>
 					<option value="imports">{t('Ignore imports and formatting')}</option>
 				</select>
-				<select title={t('Highlighting')} value={s.highlight} onChange={(e) => update({ highlight: (e.target as HTMLSelectElement).value as HighlightMode })}>
+				<select title={t('Highlighting')} data-overflow={1} value={s.highlight} onChange={(e) => update({ highlight: (e.target as HTMLSelectElement).value as HighlightMode })}>
 					<option value="words">{t('Highlight words')}</option>
 					<option value="lines">{t('Highlight lines')}</option>
 					<option value="split">{t('Highlight split changes')}</option>
@@ -894,6 +894,7 @@ export function DiffViewer({ rpc, embedded }: { rpc: DiffRpc; embedded?: boolean
 				<IconButton
 					icon="settings-gear"
 					title={t('Diff Settings')}
+					overflow={2}
 					onClick={(e) => {
 						const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
 						setMenu({ x: Math.max(0, r.right - 240), y: r.bottom + 2 });
@@ -901,12 +902,13 @@ export function DiffViewer({ rpc, embedded }: { rpc: DiffRpc; embedded?: boolean
 				/>
 				<span class="spacer" />
 				{data.capabilities.include && (
-					<Checkbox checked={data.included} onChange={(v) => act('includeFile', { included: v })} label={t('Include into commit')} />
+					<Checkbox checked={data.included} onChange={(v) => act('includeFile', { included: v })} label={t('Include into commit')} overflow={2} />
 				)}
-				<span class="jg-muted counter">{data.binary ? t('binary') : identical ? t('no differences') : plural(chunkCount, '{0} difference', '{0} differences')}</span>
+				<span class="jg-muted counter" data-overflow={-2}>{data.binary ? t('binary') : identical ? t('no differences') : plural(chunkCount, '{0} difference', '{0} differences')}</span>
 				{!swapped && !!allProblems?.length && (
 					<button
 						class={`jg-btn problems-btn level-${problemsLevel}`}
+						data-overflow={1}
 						title={`${t('Next Problem (F2), Previous Problem (Shift+F2)')}\n${t('Highlighting level: {0}', levelLabel(problemsLevel))}`}
 						onClick={(e) => {
 							const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -936,10 +938,10 @@ export function DiffViewer({ rpc, embedded }: { rpc: DiffRpc; embedded?: boolean
 					</>
 				)}
 				{!!data.repoName && <IconButton icon="history" title={t('Show History')} onClick={() => call('showHistory')} />}
-				<IconButton icon="split-horizontal" title={t('Open in VS Code Diff Editor')} onClick={() => call('openNative')} />
+				<IconButton icon="split-horizontal" title={t('Open in VS Code Diff Editor')} overflow={-1} onClick={() => call('openNative')} />
 				{data.externalDiff && <IconButton icon="link-external" title={data.externalDiffNames?.length ? t('Show Diff in External Tool ({0})', data.externalDiffNames.join(', ')) : t('Show Diff in External Tool')} onClick={() => call('openExternal')} />}
-				<IconButton icon="question" title={t('Help (F1)')} onClick={() => call('help')} />
-			</div>
+				<IconButton icon="question" title={t('Help (F1)')} overflow={-1} onClick={() => call('help')} />
+			</Toolbar>
 			{error && <div class="banner jg-error">{error}</div>}
 			{data.commit && (
 				<div class="diff-commit-info">

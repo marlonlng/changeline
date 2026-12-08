@@ -210,6 +210,31 @@ select {
 	padding: 2px 6px;
 	border-bottom: 1px solid var(--jg-border);
 	flex: none;
+	position: relative;
+	min-width: 0;
+}
+
+.jg-toolbar > [data-overflowed] {
+	position: absolute !important;
+	top: 2px;
+	right: 6px;
+	visibility: hidden !important;
+	pointer-events: none !important;
+}
+
+.jg-toolbar > .jg-overflow-btn[data-overflowed] {
+	display: none !important;
+}
+
+.jg-toolbar select {
+	flex-shrink: 0;
+}
+
+.jg-toolbar > input[type='search'],
+.jg-toolbar > input[type='text'] {
+	flex: 1 1 160px;
+	min-width: 100px;
+	max-width: 280px;
 }
 
 .jg-toolbar .sep {
@@ -414,6 +439,8 @@ select {
 	box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
 	border-radius: 4px;
 	padding: 4px 0;
+	overflow-y: auto;
+	max-width: calc(100vw - 8px);
 }
 
 .jg-menu .item {
@@ -427,9 +454,14 @@ select {
 	align-items: center;
 }
 
-.jg-menu .item:hover {
+.jg-menu .item:hover:not(.disabled) {
 	background: var(--vscode-menu-selectionBackground, var(--jg-selected));
 	color: var(--vscode-menu-selectionForeground, var(--jg-selected-fg));
+}
+
+.jg-menu .item.disabled {
+	opacity: 0.5;
+	cursor: default;
 }
 
 .jg-menu .heading {

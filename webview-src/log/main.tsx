@@ -3,7 +3,8 @@ import './style.css';
 import { render } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { collapseLinearBranches, GraphRow, layoutGraph, linearRuns } from '../../src/shared/graph';
-import { Icon, IconButton, PopupMenu, useSplitter } from '../common/components';
+import { CENTER_MIN_WIDTH, fitPanes } from '../../src/shared/paneLayout';
+import { Icon, IconButton, PopupMenu, Toolbar, useSplitter } from '../common/components';
 import { formatDate, fullDate } from '../common/format';
 import { call, getState, on, patchState } from '../common/rpc';
 import { BranchesPane } from './branches';
@@ -113,7 +114,7 @@ const HISTORY_OPTIONS: (keyof ViewOptions)[] = ['showDetails', 'showHash', 'comm
 
 function FilterButton(props: { label: string; icon: string; compact: boolean; value?: string; onClick: () => void; onClear: () => void }) {
 	return (
-		<span class={`filter-btn${props.value ? ' active' : ''}`}>
+		<span class={`filter-btn${props.value ? ' active' : ''}`} data-overflow={1}>
 			<button class="filter-main" onClick={props.onClick} title={props.value ? `${props.label}: ${props.value}` : t('Filter by {0}', props.label)}>
 				{props.compact ? <Icon name={props.icon} /> : props.label}
 				{props.value && !props.compact ? `: ${props.value}` : ''} <Icon name="chevron-down" />
@@ -663,13 +664,19 @@ function App() {
 	const selectedSet = new Set(selected);
 	const me = init.user.name;
 	const showBranches = opts.showBranches && !isHistory;
-	const bw = Math.min(branchWidth, Math.max(120, totalWidth * 0.24));
-	const dw = Math.min(detailsWidth, Math.max(180, totalWidth * 0.36));
 	const showPreview = opts.showDetails && opts.showDiffPreview;
-	const previewRight = showPreview && !opts.previewBottom;
-	const previewBelow = showPreview && opts.previewBottom;
-	const pw = Math.min(previewWidth, Math.max(240, totalWidth * 0.45));
+	const panes = fitPanes(totalWidth, {
+		branches: showBranches ? Math.min(branchWidth, Math.max(120, totalWidth * 0.24)) : 0,
+		details: opts.showDetails ? Math.min(detailsWidth, Math.max(180, totalWidth * 0.36)) : 0,
+		preview: showPreview && !opts.previewBottom ? Math.min(previewWidth, Math.max(240, totalWidth * 0.45)) : 0,
+	});
+	const bw = panes.branches;
+	const dw = panes.details;
+	const pw = panes.preview;
+	const previewRight = showPreview && !opts.previewBottom && pw > 0;
+	const previewBelow = showPreview && !previewRight;
 	const centerWidth = totalWidth - (showBranches ? bw : 0) - (opts.showDetails ? dw : 0) - (previewRight ? pw : 0);
+	const minWidth = (showBranches ? bw : 0) + CENTER_MIN_WIDTH + (opts.showDetails ? dw : 0) + (previewRight ? pw : 0);
 	const showAuthor = opts.showAuthorCol && centerWidth > 470;
 	const showDate = opts.showDateCol && centerWidth > 360;
 	const showHashCol = opts.showHash && centerWidth > 600;
@@ -707,7 +714,7 @@ function App() {
 					return (
 						<span class={`ref-label ${l.kind}${named ? '' : ' icon-only'}`} title={l.title} data-vscode-context={ctx}>
 							<Icon name={l.kind === 'tag' ? 'tag' : l.kind === 'head' ? 'target' : 'git-branch'} />
-							{named && l.text}
+							{named && <span class="ref-text">{l.text}</span>}
 						</span>
 					);
 				})}
@@ -716,7 +723,7 @@ function App() {
 
 	return (
 		<div class="log-view" ref={rootRef}>
-			<div class="jg-split-h">
+			<div class="jg-split-h" style={{ minWidth: `${minWidth}px` }}>
 				{showBranches && (
 					<>
 						<div class="left-pane" style={{ width: `${bw}px` }}>
@@ -733,13 +740,14 @@ function App() {
 					</>
 				)}
 				<div class="center-pane">
-					<div class="jg-toolbar filter-bar">
+					<Toolbar class="filter-bar">
 						{!isHistory && (
-							<IconButton icon="layout-sidebar-left" title={t('Show Branches')} active={opts.showBranches} onClick={() => setOpt({ showBranches: !opts.showBranches })} />
+							<IconButton icon="layout-sidebar-left" title={t('Show Branches')} active={opts.showBranches} overflow={3} onClick={() => setOpt({ showBranches: !opts.showBranches })} />
 						)}
 						{init.repos.length > 1 && !isHistory && (
 							<select
 								class="repo-select"
+								data-overflow={1}
 								value={init.repoRoot}
 								title={t('Repository')}
 								onChange={async (e) => {
@@ -759,7 +767,7 @@ function App() {
 							</select>
 						)}
 						{isHistory && (
-							<span class="history-title" title={init.scope.path}>
+							<span class="history-title" title={init.scope.path} data-overflow={-5}>
 								<Icon name="history" /> {init.scope.title ?? init.scope.path}
 							</span>
 						)}
@@ -863,7 +871,7 @@ function App() {
 							/>
 						)}
 						<span class="spacer" />
-						{loading && <span class="codicon codicon-loading codicon-modifier-spin" title={t('Loading')} />}
+						{loading && <span class="codicon codicon-loading codicon-modifier-spin" title={t('Loading')} data-overflow={-6} />}
 						<IconButton icon="refresh" title={t('Refresh (Ctrl+F5)')} onClick={() => void load(filters, false, [])} />
 						{init.panel && <IconButton icon="add" title={t('Open Another Log Tab')} onClick={() => call('command', { command: 'changeline.showLogInNewTab', args: [{ logId: init.id }] })} />}
 						<IconButton icon="go-to-search" title={t('Go to Hash/Branch/Tag (Ctrl+F)')} onClick={() => call('goTo')} />
@@ -876,13 +884,14 @@ function App() {
 						<IconButton
 							icon="settings-gear"
 							title={t('View Options')}
+							overflow={2}
 							onClick={(e) => {
 								const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
 								setMenu({ x: Math.max(0, r.right - 240), y: r.bottom + 2 });
 							}}
 						/>
-						<IconButton icon="layout-sidebar-right" title={t('Show Details')} active={opts.showDetails} onClick={() => setOpt({ showDetails: !opts.showDetails })} />
-					</div>
+						<IconButton icon="layout-sidebar-right" title={t('Show Details')} active={opts.showDetails} overflow={2} onClick={() => setOpt({ showDetails: !opts.showDetails })} />
+					</Toolbar>
 					{error && <div class="banner jg-error">{error}</div>}
 					<div class="table-header" style={{ gridTemplateColumns: gridCols }}>
 						{showRootCol && <div class="th">{t('Repository')}</div>}

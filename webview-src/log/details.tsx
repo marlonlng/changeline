@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { FileTree, Icon, IconButton, useSplitter } from '../common/components';
+import { FileTree, Icon, IconButton, Toolbar, useSplitter } from '../common/components';
 import { fullDate } from '../common/format';
 import { call, getState, patchState } from '../common/rpc';
 import type { Details } from './types';
@@ -188,10 +188,13 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 			void call('command', { command, args: [fileContext(f)] });
 		}
 	};
+	const title = single ? plural(d.files.length, '{0} file changed', '{0} files changed') : `${plural(d.commits.length, '{0} commit selected', '{0} commits selected')} · ${plural(d.files.length, '{0} file', '{0} files')}`;
 	return (
 		<div class="details-pane">
-			<div class="jg-toolbar">
-				<span class="details-title">{single ? plural(d.files.length, '{0} file changed', '{0} files changed') : `${plural(d.commits.length, '{0} commit selected', '{0} commits selected')} · ${plural(d.files.length, '{0} file', '{0} files')}`}</span>
+			<Toolbar>
+				<span class="details-title" data-overflow="never" title={title}>
+					{title}
+				</span>
 				<span class="spacer" />
 				{single && single.parents.length > 1 && (
 					<select class="parent-select" value={props.parentIndex} title={t('Merge commit: show changes relative to')} onChange={(e) => props.onParentChange(Number((e.target as HTMLSelectElement).value))}>
@@ -204,11 +207,11 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 						))}
 					</select>
 				)}
-				<IconButton icon="diff" title={t('Show Diff')} disabled={!selected.length} onClick={() => runOnSelection('changeline.logFile.showDiff')} />
+				<IconButton icon="diff" title={t('Show Diff')} overflow={2} disabled={!selected.length} onClick={() => runOnSelection('changeline.logFile.showDiff')} />
 				<IconButton icon="discard" title={t('Revert Selected Changes')} disabled={!selected.length || !single} onClick={() => runOnSelection('changeline.logFile.revertSelectedChanges')} />
 				<IconButton icon="history" title={t('History Up to Here')} disabled={selected.length !== 1 || !single} onClick={() => runOnSelection('changeline.logFile.historyUpToHere')} />
-				{groupByDir && <IconButton icon="expand-all" title={t('Expand All')} onClick={() => setCollapseAll({ all: false, n: (collapseAll?.n ?? 0) + 1 })} />}
-				{groupByDir && <IconButton icon="collapse-all" title={t('Collapse All')} onClick={() => setCollapseAll({ all: true, n: (collapseAll?.n ?? 0) + 1 })} />}
+				{groupByDir && <IconButton icon="expand-all" title={t('Expand All')} overflow={-1} onClick={() => setCollapseAll({ all: false, n: (collapseAll?.n ?? 0) + 1 })} />}
+				{groupByDir && <IconButton icon="collapse-all" title={t('Collapse All')} overflow={-1} onClick={() => setCollapseAll({ all: true, n: (collapseAll?.n ?? 0) + 1 })} />}
 				{props.onToggleDiffPreview && <IconButton icon="diff-single" title={t('Show Diff Preview')} active={props.diffPreview} onClick={props.onToggleDiffPreview} />}
 				{!!props.affectedPaths?.length && (
 					<IconButton
@@ -230,7 +233,7 @@ export function DetailsPane(props: { details?: Details; loading: boolean; logId:
 						patchState({ detailsGroup: !groupByDir });
 					}}
 				/>
-			</div>
+			</Toolbar>
 			<div
 				class="jg-scroll details-files"
 				onKeyDown={(e) => {

@@ -3,7 +3,7 @@ import './style.css';
 import MarkdownIt from 'markdown-it';
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { Checkbox, FileTree, Icon, IconButton, PopupMenu, useKeys, useSplitter } from '../common/components';
+import { Checkbox, FileTree, Icon, IconButton, PopupMenu, Toolbar, useKeys, useSplitter } from '../common/components';
 import { formatDate } from '../common/format';
 import { linkMentions } from '../common/diffRender';
 import { call, on } from '../common/rpc';
@@ -395,7 +395,7 @@ function App() {
 
 	return (
 		<div class="pr-view">
-			<div class="jg-toolbar">
+			<Toolbar>
 				{init.repos.length > 1 && (
 					<select
 						value={init.repoRoot}
@@ -453,7 +453,7 @@ function App() {
 				<IconButton icon="refresh" title={t('Refresh')} onClick={() => void load()} />
 				<IconButton icon="add" title={t('Create {0} Request...', init.hosting.kind === 'gitlab' ? 'Merge' : 'Pull')} onClick={() => call('create')} />
 				<IconButton icon="link-external" title={t('Open {0}', init.hosting.name)} onClick={() => call('open', { url: init.hosting!.webUrl })} />
-			</div>
+			</Toolbar>
 			{error && (
 				<div class="banner jg-error">
 					{error}{' '}

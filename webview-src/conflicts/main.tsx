@@ -99,7 +99,7 @@ function App() {
 										}}
 										onDblClick={() => (f.ours !== 'deleted' && f.theirs !== 'deleted' ? run('merge', { root: g.root, path: f.path }) : undefined)}
 									>
-										<span class="name-cell">
+										<span class="name-cell" title={f.path}>
 											<Icon name="warning" className="st-U" />
 											<span class="name st-U">{basename(f.path)}</span>
 											<span class="detail">{dirname(f.path)}</span>
@@ -114,7 +114,7 @@ function App() {
 									<div class="resolved-title jg-muted">{t('Resolved')}</div>
 									{g.resolved.map((p) => (
 										<div class="jg-row trow resolved" key={`r${p}`}>
-											<span class="name-cell">
+											<span class="name-cell" title={p}>
 												<Icon name="check" />
 												<span class="name">{basename(p)}</span>
 												<span class="detail">{dirname(p)}</span>

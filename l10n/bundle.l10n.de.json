@@ -1836,5 +1836,8 @@
 	"No recent files.": "Keine zuletzt geöffneten Dateien.",
 	"Switch to Recent": "Zu zuletzt geöffneter Datei wechseln",
 	"Exclude from Results": "Aus den Ergebnissen ausschließen",
-	"Show Only Affected Changes": "Nur betroffene Änderungen anzeigen"
+	"Show Only Affected Changes": "Nur betroffene Änderungen anzeigen",
+	"More Actions": "Weitere Aktionen",
+	"Branches Pane Settings": "Einstellungen des Branches-Bereichs",
+	"File": "Datei"
 }
